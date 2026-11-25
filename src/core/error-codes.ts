@@ -39,6 +39,7 @@ type DomainPrefix =
     | 'REVIEW'        // reviews & ratings — products AND deliveries
     | 'SYSTEM'        // operations surface: maintenance mode, cache controls
     | 'APP'           // first-party mobile app distribution (the agent APK download)
+    | 'TEAM'          // team accounts — staff of a vendor or agency business
     | 'INTERNAL'      // INTERNAL_SERVER_ERROR
     | 'NOT'           // NOT_FOUND — router-level only
     | 'REQUEST'       // body-parser rejections — global handler only (Phase 16)
@@ -2364,6 +2365,77 @@ export const ERROR_CODES = Object.freeze({
     LISTING_SETTINGS_INVALID: 'LISTING_SETTINGS_INVALID',
     /** 422 — a lead report naming reveals that are not on this lead. */
     LISTING_REPORT_INVALID: 'LISTING_REPORT_INVALID',
+
+    // ── TEAM ACCOUNTS (modules/team — TEAM-ACCOUNTS-PLAN § 3.7) ──────────────
+    // Staff of a vendor or agency business. The AUTH_* ones are raised by `requireAuth`, the
+    // permission middleware and the workspace sign-in; the TEAM_* ones by the team API.
+    /**
+     * 403 — the session lacks the permission the route declares. `details.required` names
+     * the catalog key (the only detail an `authorization` refusal may carry).
+     */
+    AUTH_TEAM_PERMISSION_FORBIDDEN: 'AUTH_TEAM_PERMISSION_FORBIDDEN',
+    /**
+     * 401 — the token's `tm` claim names a team row that does not exist, belongs to another
+     * user, or is for another business type. Re-authenticating is the remedy.
+     */
+    AUTH_TEAM_SESSION_INVALID: 'AUTH_TEAM_SESSION_INVALID',
+    /**
+     * 403 — the team member is suspended (by the owner, an administrator, or the plan's staff
+     * limit). The session for THIS workspace is over; the person's other workspaces are not.
+     */
+    AUTH_TEAM_MEMBER_SUSPENDED: 'AUTH_TEAM_MEMBER_SUSPENDED',
+    /** 403 — the team member was removed, or left. Same shape as the suspension, and final. */
+    AUTH_TEAM_MEMBER_REMOVED: 'AUTH_TEAM_MEMBER_REMOVED',
+    /** 401 — the workspace ticket is unknown, already used, or older than five minutes. */
+    AUTH_WORKSPACE_TICKET_INVALID: 'AUTH_WORKSPACE_TICKET_INVALID',
+    /** 403 — the workspace is not in the caller's list, or is suspended. */
+    AUTH_WORKSPACE_UNAVAILABLE: 'AUTH_WORKSPACE_UNAVAILABLE',
+    /** 401 — the cross-app handoff code is unknown, already used, or older than a minute. */
+    AUTH_HANDOFF_CODE_INVALID: 'AUTH_HANDOFF_CODE_INVALID',
+    /** 409 — the plan's staff limit is reached. `details: { limit, used }`; pending invitations count. */
+    TEAM_SEAT_LIMIT_REACHED: 'TEAM_SEAT_LIMIT_REACHED',
+    /** 409 — that person already holds a seat (or a live invitation) in this business. */
+    TEAM_ALREADY_MEMBER: 'TEAM_ALREADY_MEMBER',
+    /** 422 — the owner invited their own address. */
+    TEAM_CANNOT_INVITE_SELF: 'TEAM_CANNOT_INVITE_SELF',
+    /**
+     * 404 — no such invitation. ALSO answered for an expired, revoked or already-used one:
+     * the three are deliberately not distinguished, so a token cannot be probed.
+     */
+    TEAM_INVITE_NOT_FOUND: 'TEAM_INVITE_NOT_FOUND',
+    /**
+     * 403 — the signed-in account does not hold the exact invited email / phone (D-6).
+     * `details.hint` says to sign in with the invited address; the address itself is not echoed.
+     */
+    TEAM_INVITE_ADDRESS_MISMATCH: 'TEAM_INVITE_ADDRESS_MISMATCH',
+    /** 422 — WhatsApp invitations are switched off until the template is approved. Nothing was sent. */
+    TEAM_WHATSAPP_INVITE_UNAVAILABLE: 'TEAM_WHATSAPP_INVITE_UNAVAILABLE',
+    /** 409 — the custom role is still held by a team member; `details.members` counts them. */
+    TEAM_ROLE_IN_USE: 'TEAM_ROLE_IN_USE',
+    /** 409 — this business already has a role with that name. */
+    TEAM_ROLE_NAME_TAKEN: 'TEAM_ROLE_NAME_TAKEN',
+    /** 404 — no such team member in this business (never 403: existence is not confirmed). */
+    TEAM_MEMBER_NOT_FOUND: 'TEAM_MEMBER_NOT_FOUND',
+    /** 404 — no such custom role in this business. */
+    TEAM_ROLE_NOT_FOUND: 'TEAM_ROLE_NOT_FOUND',
+    /** 409 — the member is not in the status this verb needs (a compare-and-set miss). `details.status`. */
+    TEAM_MEMBER_STATUS_CONFLICT: 'TEAM_MEMBER_STATUS_CONFLICT',
+    /** 422 — a role names a permission (or a member a role / topic) the catalog does not hold. `details.keys`. */
+    TEAM_PERMISSION_UNKNOWN: 'TEAM_PERMISSION_UNKNOWN',
+    /** 422 — a custom role names a permission only the owner can hold. `details.keys`. */
+    TEAM_PERMISSION_OWNER_ONLY: 'TEAM_PERMISSION_OWNER_ONLY',
+    /** 422 — the scope names a location this business does not have. */
+    TEAM_LOCATION_UNKNOWN: 'TEAM_LOCATION_UNKNOWN',
+    /** 409 — the address / depot being deleted is in a team member's scope. `details.members`. */
+    TEAM_LOCATION_IN_USE: 'TEAM_LOCATION_IN_USE',
+    /** 409 — the business (or the owner's account) cannot close while staff remain (D-8/Q-9). */
+    TEAM_MEMBERS_REMAIN: 'TEAM_MEMBERS_REMAIN',
+    /** 409 — that part of the order was already confirmed or marked "cannot fulfil". */
+    ORDER_PART_ALREADY_DECIDED: 'ORDER_PART_ALREADY_DECIDED',
+    /** 404 — no such part on this order, or it is outside the caller's locations. */
+    ORDER_PART_NOT_FOUND: 'ORDER_PART_NOT_FOUND',
+    /** 403 — cancelling is whole-order, and the caller does not cover every location of it (Q-1b). */
+    ORDER_CANCEL_NEEDS_ALL_LOCATIONS: 'ORDER_CANCEL_NEEDS_ALL_LOCATIONS',
 
     // ── MIDDLEWARE / ROUTER FALLBACKS — DO NOT USE IN SERVICES ───────────────
     INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',  // assigned by global handler

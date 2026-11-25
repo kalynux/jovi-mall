@@ -67,6 +67,13 @@ export const MODELS = Object.freeze({
   // An administrator's request to close ONE role of a user, awaiting that user's
   // confirmation — ADR-A10, modules/role-closure.
   ROLE_CLOSURE_REQUEST: 'RoleClosureRequest',
+  // Team accounts (modules/team): the people working inside one vendor or agency
+  // business, the business's own custom roles, the append-only record of who had
+  // access when (kept), and who did what (12-month TTL).
+  TEAM_MEMBER: 'TeamMember',
+  TEAM_ROLE: 'TeamRole',
+  TEAM_MEMBER_EVENT: 'TeamMemberEvent',
+  TEAM_ACTIVITY: 'TeamActivity',
   FILE: 'File',
   FILE_REFERENCE: 'FileReference',
   FILE_CLEANUP_AUDIT: 'FileCleanupAudit',
@@ -349,6 +356,10 @@ export const COLLECTIONS = Object.freeze({
   COMBINED_DELIVERY_REQUEST: 'combined_delivery_requests',
   DELIVERY_FEE_REFUND: 'delivery_fee_refunds',
   ROLE_CLOSURE_REQUEST: 'role_closure_requests',
+  TEAM_MEMBER: 'team_members',
+  TEAM_ROLE: 'team_roles',
+  TEAM_MEMBER_EVENT: 'team_member_events',
+  TEAM_ACTIVITY: 'team_activity',
   FILE: 'files',
   FILE_REFERENCE: 'file_references',
   FILE_CLEANUP_AUDIT: 'file_cleanup_audit',

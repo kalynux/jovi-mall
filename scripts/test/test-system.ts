@@ -2012,8 +2012,11 @@ assert('MIGRATIONS covers every migrate:*/backfill:* binding, and every row has 
 // saved listing and a referred provider's second reward.
 // ⚠ 36 -> 37 with `backfill:provider-country` (2026-11-08): a DATA backfill — providers never see
 // onboarding Step 1, so every one registered before then has no country. Among the data rows.
-assert('all thirty-seven are registered — the count is the count on disk', () =>
-    MIGRATIONS.length === 37);
+// ⚠ 37 -> 38 with `migrate:team-indexes` (TEAM-ACCOUNTS-PLAN WP-0, 2026-11-25): four new
+// collections, three partial-unique guards and the activity log's 12-month TTL. An index build,
+// above the catch-all.
+assert('all thirty-eight are registered — the count is the count on disk', () =>
+    MIGRATIONS.length === 38);
 
 // The catch-all is LAST, and unlike the general index-after-data rule below this is a
 // dependency on the OTHER INDEX MIGRATIONS: it builds only what the declared-vs-live diff

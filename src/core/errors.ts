@@ -977,6 +977,39 @@ export const DEFAULT_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = Object
     [ERROR_CODES.LISTING_SETTINGS_INVALID]: 'These listing settings are not valid',
     [ERROR_CODES.LISTING_REPORT_INVALID]: 'This report names contact reveals that are not part of this lead',
 
+    // ── Team accounts ─────────────────────────────────────────────────────────
+    [ERROR_CODES.AUTH_TEAM_PERMISSION_FORBIDDEN]: 'Your role in this business does not allow this',
+    [ERROR_CODES.AUTH_TEAM_SESSION_INVALID]: 'This session is no longer valid. Sign in again',
+    [ERROR_CODES.AUTH_TEAM_MEMBER_SUSPENDED]: 'Your access to this business has been suspended',
+    [ERROR_CODES.AUTH_TEAM_MEMBER_REMOVED]: 'You are no longer part of this business',
+    [ERROR_CODES.AUTH_WORKSPACE_TICKET_INVALID]: 'That sign-in step has expired. Sign in again',
+    [ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE]: 'That workspace is not available to you',
+    [ERROR_CODES.AUTH_HANDOFF_CODE_INVALID]: 'That link has expired. Switch workspace again',
+    [ERROR_CODES.TEAM_SEAT_LIMIT_REACHED]: 'Your plan’s team limit is reached. Upgrade the plan or remove someone first',
+    [ERROR_CODES.TEAM_ALREADY_MEMBER]: 'This person is already in your team or already invited',
+    [ERROR_CODES.TEAM_CANNOT_INVITE_SELF]: 'You cannot invite yourself',
+    [ERROR_CODES.TEAM_INVITE_NOT_FOUND]: 'This invitation is not valid any more',
+    [ERROR_CODES.TEAM_INVITE_ADDRESS_MISMATCH]:
+        'This invitation was sent to a different email or phone number. Sign in with the account it was sent to',
+    [ERROR_CODES.TEAM_WHATSAPP_INVITE_UNAVAILABLE]:
+        'Invitations by WhatsApp are not available yet. Send this one by email',
+    [ERROR_CODES.TEAM_ROLE_IN_USE]: 'This role is still given to someone. Change their role first',
+    [ERROR_CODES.TEAM_ROLE_NAME_TAKEN]: 'You already have a role with that name',
+    [ERROR_CODES.TEAM_MEMBER_NOT_FOUND]: 'Team member not found',
+    [ERROR_CODES.TEAM_ROLE_NOT_FOUND]: 'Role not found',
+    [ERROR_CODES.TEAM_MEMBER_STATUS_CONFLICT]: 'This team member’s status has changed. Refresh and try again',
+    [ERROR_CODES.TEAM_PERMISSION_UNKNOWN]: 'That permission, role or notification does not exist',
+    [ERROR_CODES.TEAM_PERMISSION_OWNER_ONLY]: 'That permission can only be held by the owner',
+    [ERROR_CODES.TEAM_LOCATION_UNKNOWN]: 'That location is not one of this business’s locations',
+    [ERROR_CODES.TEAM_LOCATION_IN_USE]:
+        'Team members are limited to this location. Change their locations before deleting it',
+    [ERROR_CODES.TEAM_MEMBERS_REMAIN]:
+        'This business still has team members or pending invitations. Remove them before closing it',
+    [ERROR_CODES.ORDER_PART_ALREADY_DECIDED]: 'This part of the order has already been answered',
+    [ERROR_CODES.ORDER_PART_NOT_FOUND]: 'Order part not found',
+    [ERROR_CODES.ORDER_CANCEL_NEEDS_ALL_LOCATIONS]:
+        'Cancelling an order needs access to every location it ships from. Ask the owner or a manager',
+
     // ── System operations (Phase 14) ──────────────────────────────────────────
     // The maintenance message is the one default here written for a CUSTOMER rather than an
     // operator — it is what a shopper sees mid-checkout. The operator's own reason is carried

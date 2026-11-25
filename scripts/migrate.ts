@@ -371,6 +371,15 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: 'A CUSTOMER CAN BE CHARGED TWICE FOR ONE CONTACT — the unique (lead_id, field) on listing_reveals is the reveal\'s only idempotency guard under a double tap, and listing search has no text index without it',
     },
+    // TEAM-ACCOUNTS-PLAN WP-0 (2026-11-16). Four new collections, no data. Named, above the
+    // catch-all, because four of its indexes are uniqueness guards a pre-check cannot replace
+    // and one is the activity log's retention.
+    {
+        name: 'migrate:team-indexes',
+        file: 'scripts/migrate-team-indexes.ts',
+        dryRun: true,
+        note: 'ONE PERSON CAN HOLD TWO SEATS IN ONE BUSINESS — two acceptances of one invitation both pass the pre-check, and the partial unique team_one_seat_per_user is the only thing that stops it; and without team_activity_ttl the activity log is never trimmed to the 12 months the owner chose',
+    },
     // ── The catch-all, and it must stay LAST of all ──────────────────────────
     // Every row above builds a named handful somebody reasoned about. This one builds
     // everything the SCHEMAS declare that the database does not have — ~350 indexes on a

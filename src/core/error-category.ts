@@ -151,6 +151,18 @@ export const CATEGORY_OVERRIDES: Partial<Record<ErrorCode, CategoryOverride>> = 
         category: ERROR_CATEGORIES.AUTHENTICATION,
         reason: 'Same as AUTH_ACCOUNT_SUSPENDED, one axis down: the vendor role entity is switched off',
     },
+    [ERROR_CODES.AUTH_TEAM_MEMBER_SUSPENDED]: {
+        category: ERROR_CATEGORIES.AUTHENTICATION,
+        reason:
+            'Same shape as AUTH_VENDOR_SUSPENDED for a team member: the session for this workspace is '
+            + 'over, so the remedy is leaving it (the workspace picker), not asking for another resource',
+    },
+    [ERROR_CODES.AUTH_TEAM_MEMBER_REMOVED]: {
+        category: ERROR_CATEGORIES.AUTHENTICATION,
+        reason:
+            'Same as AUTH_TEAM_MEMBER_SUSPENDED and final: the team row is gone, so no request in this '
+            + 'workspace will ever authorize again',
+    },
     [ERROR_CODES.AUTH_ROLE_CLOSED]: {
         category: ERROR_CATEGORIES.AUTHENTICATION,
         reason:
