@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
-import { ShipmentRepository } from './shipment.repository';
+import { AgencyShipmentListFilters, ShipmentRepository } from './shipment.repository';
 import { AgentShipmentScope } from './shipment.validator';
+import { toShipmentRegionFieldsDto } from './domain/shipment-regions';
 import { IShipment, IShipmentFeeComponents, ShipmentStatus, ShipmentRejectionReason, IShipmentHandover, IShipmentHandoverPickup, AgentCancellationReason, IShipmentAgentCancellation, IShipmentDeliveryFailure, ShipmentFailureReason } from './shipment.model';
 import { createAppError } from '../../core/errors';
 import { ERROR_CODES } from '../../core/error-codes';
@@ -329,10 +330,13 @@ export class ShipmentService {
     /**
      * List shipments assigned to an agency (requirement #1), newest first.
      * Each entry carries the vendor (#4) and a redacted customer/order summary.
+     *
+     * `filters.dropoffRegion` / `pickupRegion` / `depot` (WP-7) narrow by where the
+     * delivery goes and where it is collected — see `findByAgencyPaginated`.
      */
     async listForAgency(
         agencyId: string,
-        filters: { status?: ShipmentStatus; q?: string } = {},
+        filters: AgencyShipmentListFilters = {},
         pagination: PaginationOptions = { page: 1, limit: 20 }
     ): Promise<Page<any>> {
         const page = await this.shipmentRepo.findByAgencyPaginated(agencyId, filters, pagination);
@@ -466,6 +470,9 @@ export class ShipmentService {
                           earningUnavailable: earning?.earningUnavailable ?? null,
                       }
                     : {
+                          // The values the region / depot filters match on (WP-7) —
+                          // region KEYS and depot ids; empty on a shipment that predates them.
+                          ...toShipmentRegionFieldsDto(shipment),
                           // Null on a prepaid shipment — there is no cash to collect.
                           cod: codMap.get(shipmentId) ?? null,
                           agencyEarning: agencyEarning?.agencyEarning ?? null,
@@ -1147,6 +1154,8 @@ export class ShipmentService {
             // ceiling). Agency only — it is the agency's own price list; null on shipments priced
             // before the formula existed.
             ...(viewer.role === 'agency' ? { feeComponents: toFeeComponentsDto(shipment.fee_components) } : {}),
+            // WP-7: what the agency's region / depot filters match on. Agency only.
+            ...(viewer.role === 'agency' ? toShipmentRegionFieldsDto(shipment) : {}),
             rejection: shipment.rejection ? {
                 reason: shipment.rejection.reason,
                 note: shipment.rejection.note ?? null,

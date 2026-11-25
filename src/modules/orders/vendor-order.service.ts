@@ -12,6 +12,8 @@ import { COLLECTIONS } from '../../core/database/collections';
 import { ShipmentRepository } from '../shipments/shipment.repository';
 import { IShipment, ShipmentModel } from '../shipments/shipment.model';
 import { ShipmentService } from '../shipments/shipment.service';
+import { computeShipmentRegionFields } from '../shipments/domain/shipment-regions';
+import { MagazinRepository } from '../magazin/repositories/magazin.repository';
 import { deliveryFeeProposalService } from '../delivery-fee-proposals/services/delivery-fee-proposal.service';
 import { changeAgencyFeeService } from '../delivery-fee-proposals/services/change-agency-fee.service';
 import { OrderService } from './order.service';
@@ -140,6 +142,7 @@ export class VendorOrderService {
     private timelineRepo: OrderTimelineRepository;
     private noteRepo: VendorOrderNoteRepository;
     private shipmentRepo: ShipmentRepository;
+    private magazinRepo: MagazinRepository;
     private shipmentService: ShipmentService;
     private orderService: OrderService;
     private productRepository: IProductRepository;
@@ -151,6 +154,7 @@ export class VendorOrderService {
         this.timelineRepo = new OrderTimelineRepository();
         this.noteRepo = new VendorOrderNoteRepository();
         this.shipmentRepo = new ShipmentRepository();
+        this.magazinRepo = new MagazinRepository();
         this.shipmentService = new ShipmentService();
         this.orderService = new OrderService();
         this.productRepository = new ProductRepositoryMongo();
@@ -1413,9 +1417,20 @@ export class VendorOrderService {
             destinationAgencyId: deliveryAgencyId,
         }, session);
 
+        // The depots of the two agencies whose shipments change here — what a depot-stored
+        // item's pickup resolves against, for the region / depot filter fields (WP-7). Read
+        // in the session like every other read in this transaction.
+        const depotsByAgency = await this.magazinRepo.findHqAddressListsByAgencyIds(
+            [deliveryAgencyId, ...(source ? [source.agency_id.toString()] : [])],
+            session
+        );
+
         // Move the items onto the destination agency's open shipment for this order, or a
         // fresh one (the dispatch source of truth).
         let destShipment = await this.shipmentRepo.findGroupableByOrderAndAgency(orderId, deliveryAgencyId, session);
+        // Merging into a shipment that already carries items: its filter fields are
+        // re-derived once the loop has added these (a fresh one is created with them).
+        const mergedIntoExisting = !!destShipment;
         for (const item of items) {
             const shipmentItem = {
                 order_item_id: item._id,
@@ -1441,12 +1456,27 @@ export class VendorOrderService {
                     // row (a customer fee is never inferred — see `orders/domain/delivery-payer.ts`).
                     delivery_payer: (order as any).delivery_payer ?? null,
                     customer_delivery_fee: 0,
+                    // Every item of this move lands on this shipment (the rest of the loop
+                    // adds to it), so its region / depot filter fields are those of the
+                    // whole set — computed in ONE place, `shipments/domain/shipment-regions.ts`.
+                    ...computeShipmentRegionFields({
+                        order,
+                        orderItemIds: itemIds,
+                        agencyDepots: depotsByAgency.get(deliveryAgencyId),
+                    }),
                     items: [shipmentItem]
                 }, session);
             }
         }
         const destinationId = destShipment!._id!.toString();
         const destinationStatus = destShipment!.status;
+        if (mergedIntoExisting) {
+            await this.shipmentRepo.setRegionFields(destinationId, computeShipmentRegionFields({
+                order,
+                orderItemIds: destShipment!.items.map((si) => si.order_item_id),
+                agencyDepots: depotsByAgency.get(deliveryAgencyId),
+            }), session);
+        }
 
         // Detach the items from the source (the repository deletes it once empty).
         let remainingSource: IShipment | null = null;
@@ -1466,6 +1496,14 @@ export class VendorOrderService {
                 await deliveryFeeProposalService.withdrawPendingInSession(source, 'shipment_moved', session);
                 await shipmentAssignmentOfferRepository.cancelPendingForShipment(sourceShipmentId, session);
                 await shipmentAssignmentSessionRepository.deleteForShipment(sourceShipmentId, session);
+            } else {
+                // The source keeps some items: a pickup may have left with the ones that
+                // moved, so its region / depot filter fields follow what it still carries.
+                await this.shipmentRepo.setRegionFields(sourceShipmentId, computeShipmentRegionFields({
+                    order,
+                    orderItemIds: remainingSource.items.map((si) => si.order_item_id),
+                    agencyDepots: depotsByAgency.get(remainingSource.agency_id.toString()),
+                }), session);
             }
         }
 

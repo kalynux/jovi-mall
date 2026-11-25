@@ -204,12 +204,18 @@ export class MagazinRepository {
       .filter((id): id is string => !!id);
   }
 
+  /**
+   * `session` (optional): read inside a caller's transaction — the change of agency resolves
+   * depot pickups for a shipment's region / depot filter fields (WP-7) there, and every read
+   * in that transaction joins it (`test:change-agency-tx`). Omitted, nothing changes.
+   */
   async findHqAddressListsByAgencyIds(
     agencyIds: Array<string>,
+    session?: ClientSession,
   ): Promise<Map<string, IAgencyMagazin['headquarters_addresses']>> {
     const ids = [...new Set(agencyIds.filter((id): id is string => !!id))];
     if (ids.length === 0) return new Map();
-    const rows = await AgencyMagazinModel.find({ agency_id: { $in: ids } })
+    const rows = await AgencyMagazinModel.find({ agency_id: { $in: ids } }, null, { session: session ?? undefined })
       .select('agency_id headquarters_addresses')
       .lean()
       .exec();

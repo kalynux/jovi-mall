@@ -38,6 +38,7 @@ import { vendorOrderPricingService, regionOfGeo } from './services/vendor-order-
 import { PricingLine } from './domain/vendor-order-pricing';
 import { customerDeliveryFeeOf, DeliveryFeePayment, orderItemsGrossOf } from './domain/delivery-payer';
 import { MagazinRepository } from '../magazin/repositories/magazin.repository';
+import { computeShipmentRegionFields } from '../shipments/domain/shipment-regions';
 import {
   AGENT_IDENTITY_VISIBLE_FROM,
   CustomerShipmentDto,
@@ -1340,6 +1341,16 @@ export class OrderService {
 
       const pricedByAgency = new Map(pricing.shipments.map((s) => [s.agencyId, s]));
 
+      // The depots of every agency holding a depot-stored line here, for the shipment's
+      // region / depot filter fields below (WP-7). One batched read; none when no line is
+      // collected from a depot. Read in the checkout's session, like the writes around it.
+      const depotsByAgency = await this.magazinRepo.findHqAddressListsByAgencyIds(
+        Object.entries(agencyGroups)
+          .filter(([, group]) => group.some(({ orderItem }) => orderItem.delivery?.pickup_location?.source === 'agency_storage'))
+          .map(([agencyId]) => agencyId),
+        session
+      );
+
       // CREATE SHIPMENTS & UPDATE ORDER ITEMS
       for (const [agencyId, groupItems] of Object.entries(agencyGroups)) {
         const shipmentItems = groupItems.map(({ index }) => {
@@ -1363,6 +1374,13 @@ export class OrderService {
           agency_id: agencyId as any,
           status: 'pending',
           items: shipmentItems,
+          // Where it goes and where it is collected, for the agency's region / depot
+          // filters (WP-7) — computed in ONE place, `shipments/domain/shipment-regions.ts`.
+          ...computeShipmentRegionFields({
+            order,
+            orderItemIds: shipmentItems.map((item) => item.order_item_id),
+            agencyDepots: depotsByAgency.get(agencyId),
+          }),
           delivery_payer: pricing.payer,
           delivery_fee_snapshot: priced.fee,
           customer_delivery_fee: pricing.payer === 'customer' ? priced.fee : 0,

@@ -14,7 +14,8 @@
 
 ## Endpoints
 
-- [`GET /api/agency/shipments`](#list) — shipments assigned to this agency
+- [`GET /api/agency/shipments`](#list) — shipments assigned to this agency (filters: status, search, **drop-off region, pickup region, depot**)
+- [`GET /api/agency/regions`](#regions) — the regions of this agency's country, for the two region filters
 - [`GET /api/agency/shipments/:id`](#detail) — full shipment detail
 - [`PATCH /api/agency/shipments/:id/status`](#status) — advance a shipment (picked up, in transit, delivered by agent, failed/retry)
 - [`POST /api/agency/shipments/:id/reject`](#reject) — decline an assigned shipment
@@ -223,8 +224,18 @@ same arithmetic the collection will snapshot; treat a `null` status as "no agent
 - `q` (string, optional, **min 2 chars**, max 100) — free-text search over the customer's name and
   phone, the product titles on the shipment, the order number and the tracking number. Identical to
   the agent list's search — see [agent/shipments.md](../agent/shipments.md#list) for the full table.
+- `dropoffRegion` (string, optional) — only shipments going **to** this region. A region **key**
+  from [`GET /api/agency/regions`](#regions) (`centre`, `far_north`).
+- `pickupRegion` (string, optional) — only shipments collected **from** this region. Same keys.
+  A shipment with several pickups matches when **any** of them is in the region.
+- `depot` (string, optional) — only shipments with at least one item collected from this depot of
+  yours. A depot `id` from [`GET /api/agency/magazin`](magazin.md) (`headquarters_addresses[].id`).
 - `page` (integer, optional, default 1)
 - `limit` (integer, optional, default 20, max 100)
+
+Every filter is optional and they combine (**AND**) with each other and with `status` / `q`. See
+[Region and depot filters](#region-filters) below for the rules — in particular that shipments
+created **before 2026-11-16 match none of the three**.
 
 Each row also carries `pickup` (where the parcel is collected, with coordinates) and
 `deliveryAddress` (the drop-off geocoded at checkout), plus the three money fields below. The
@@ -247,6 +258,9 @@ agency-scoped data; `agencyEarning.agentCut` is the agency's view of the same nu
       "updatedAt": "2026-07-05T09:00:00.000Z",
       "orderNumber": "ORD-2026-000123",
       "paymentMethod": "cash_on_delivery",
+      "dropoffRegion": "littoral",
+      "pickupRegions": ["littoral"],
+      "pickupDepotIds": [],
       "cod": {
         "expectedAmount": 12500,
         "itemsAmount": 11000,
@@ -343,6 +357,78 @@ has one, otherwise the product's first image, and it is read **live** rather tha
 the order — a vendor who replaces their photo changes what you see. The full per-item gallery is on
 the [detail](#detail).
 
+<a name="region-filters"></a>
+#### Region and depot filters (2026-11-16)
+
+Three fields on every row (and on the [detail](#detail)) say where the delivery goes and where it is
+collected, and the three query filters match on exactly these values:
+
+| Field | Filter | Meaning |
+|---|---|---|
+| `dropoffRegion` (string \| null) | `?dropoffRegion=` | the customer's region, as a region **key**. `null` when the drop-off has no recognisable region |
+| `pickupRegions` (string[]) | `?pickupRegion=` | the region key of every pickup of this shipment, without duplicates. `[]` when none is known |
+| `pickupDepotIds` (string[]) | `?depot=` | the ids of **your depots** this shipment is collected from. `[]` when every item is collected at the vendor's own address |
+
+Rules a filter bar should know:
+
+- **Keys, not names.** A region filter takes the `key` from [`GET /api/agency/regions`](#regions)
+  (`far_north`), never the display name (`Far North`, `Extrême-Nord`). A value that is not shaped
+  like a key (spaces, accents, upper case is folded) is a `400`; a well-formed key that names no
+  region of your country simply returns an empty list.
+- **Any pickup matches.** One shipment can be collected at two places — two vendor addresses, or a
+  vendor address and one of your depots. It is listed under **each** of its pickup regions and each
+  of its depots.
+- **The primary depot is a real id.** A product stored with you without a chosen depot is collected
+  from your **primary** depot (the first one on your Magazin). Its id is what `pickupDepotIds`
+  carries, so filtering by the primary depot finds those shipments too — there is no "no depot"
+  value to ask for.
+- **`pickupDepotIds` is fixed when the shipment is created.** It is a filter value, not the pickup
+  address: `pickup` above is still resolved live. If you reorder your depots later, shipments
+  already created keep the depot they were created with.
+- **When items move, the fields follow.** A vendor (or an administrator) moving items to or from one
+  of your shipments re-derives all three for what the shipment now carries.
+- ⚠ **Shipments created before 2026-11-16 carry none of the three** — `dropoffRegion: null`,
+  `pickupRegions: []`, `pickupDepotIds: []` — and there is **no backfill**, so they match **no**
+  region or depot filter. With no filter set they are listed exactly as before. Do not present an
+  empty filtered list as "no deliveries in this region" for a date range that reaches back past
+  that day.
+- A `400` on `depot` means the value is not a 24-character id. A depot id that is not one of yours
+  returns an empty list, not an error.
+
+<a name="regions"></a>
+### GET /api/agency/regions
+
+**Description**: The regions of the country your agency is registered in — the values the
+`dropoffRegion` and `pickupRegion` filters take. Takes no parameters.
+
+**Success Response** (`200 OK`):
+```json
+{
+  "success": true,
+  "data": {
+    "country": "CM",
+    "regions": [
+      { "key": "adamaoua", "label": "Adamaoua", "name": { "en": "Adamaoua", "fr": "Adamaoua" } },
+      { "key": "centre", "label": "Centre", "name": { "en": "Centre", "fr": "Centre" } },
+      { "key": "far_north", "label": "Far North", "name": { "en": "Far North", "fr": "Extrême-Nord" } },
+      { "key": "littoral", "label": "Littoral", "name": { "en": "Littoral", "fr": "Littoral" } }
+    ]
+  }
+}
+```
+
+(Cameroon has ten; four are shown.)
+
+| Field | Meaning |
+|---|---|
+| `country` | your registered country (ISO-2), or `null` while it is not set yet |
+| `regions[].key` | **what to send** as `dropoffRegion` / `pickupRegion`, and what `dropoffRegion` / `pickupRegions` hold |
+| `regions[].label` | the English name — the spelling addresses are stored with |
+| `regions[].name` | the name per language (`en`, `fr`); show the one matching your interface |
+
+`regions` is `[]` — never an error — when your country is not set yet (onboarding not finished) or
+has no region list. The same keys are the ones your `coverage_areas` use ([magazin.md](magazin.md)).
+
 ---
 
 <a name="detail"></a>
@@ -357,6 +443,10 @@ the [list](#money). One field is detail-only: **`orderValue`** is the value of t
 which is not the same as `cod.expectedAmount` — an order can split into several shipments across
 several agencies, and `cod.expectedAmount` is only this shipment's share of the cash. Do not conflate
 them.
+
+`dropoffRegion`, `pickupRegions` and `pickupDepotIds` (2026-11-16) are on the detail too, with the
+meaning given under [Region and depot filters](#region-filters) — omitted from the example below
+for brevity.
 
 The `vendor` block is present on **every** shipment, including one whose items were already sitting
 in your own magazin (`pickup.mode: "storage_based"`) — `businessName` is the vendor's store name, and

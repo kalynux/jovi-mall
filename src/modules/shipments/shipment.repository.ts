@@ -6,6 +6,7 @@ import { CustomerModel } from '../customers/customer.model';
 import { OrderModel } from '../orders/order.model';
 import { ProductModel } from '../catalog/models/product.model';
 import { TrackingNumberGenerator } from './utils/tracking-number.generator';
+import { ShipmentRegionFields } from './domain/shipment-regions';
 // Imported from the config module directly rather than through the `../agents`
 // barrel: that barrel pulls in the agent services, which import this file.
 import { ACTIVE_SHIPMENT_STATUSES } from '../agents/config/agent.config';
@@ -51,6 +52,18 @@ export interface GuardedStatusChange {
   requireNoPendingDeliveryFeeProposal?: boolean;
 }
 
+/** What `GET /api/agency/shipments` can narrow by. See `findByAgencyPaginated`. */
+export interface AgencyShipmentListFilters {
+  status?: ShipmentStatus;
+  q?: string;
+  /** Canonical region key of the customer's drop-off. */
+  dropoffRegion?: string;
+  /** Canonical region key — matches when ANY of the shipment's pickups is in it. */
+  pickupRegion?: string;
+  /** An agency depot id — matches when ANY item is collected from it. */
+  depot?: string;
+}
+
 export class ShipmentRepository {
   /**
    * Create a shipment. Pass a `session` to enrol the write in a transaction
@@ -60,8 +73,14 @@ export class ShipmentRepository {
    * third one cannot forget: every shipment carries a number from the instant it
    * exists. Any `tracking_number` in `data` is ignored — the field is generated,
    * never supplied (see TrackingNumberGenerator).
+   *
+   * `ShipmentRegionFields` is REQUIRED by type (WP-7): the agency's region and depot
+   * filters read them, so a creator that did not call `computeShipmentRegionFields`
+   * (`domain/shipment-regions.ts`) does not compile — the same "a third one cannot
+   * forget" rule as the tracking number, enforced the only way a caller-computed value
+   * can be.
    */
-  async create(data: Partial<IShipment>, session?: ClientSession): Promise<IShipment> {
+  async create(data: Partial<IShipment> & ShipmentRegionFields, session?: ClientSession): Promise<IShipment> {
     const payload: Partial<IShipment> = {
       ...data,
       tracking_number: await TrackingNumberGenerator.generate(data.agency_id!.toString(), session),
@@ -218,16 +237,33 @@ export class ShipmentRepository {
    * dispatch. An agency must never see a shipment before the vendor has
    * explicitly dispatched it (see VendorOrderService.dispatchToAgency) or
    * auto-redirect kicked in on payment.
+   *
+   * `dropoffRegion` / `pickupRegion` / `depot` (WP-7) read the fields
+   * `domain/shipment-regions.ts` writes. The last two match an ARRAY, so a shipment with
+   * several pickups matches when ANY of them does. `depot` needs no "or the primary"
+   * branch: a null `agency_address_id` was resolved to the real depot id when the
+   * shipment was written. A shipment predating the fields carries none and matches no
+   * such filter — there is no backfill.
    */
   async findByAgencyPaginated(
     agencyId: string,
-    filters: { status?: ShipmentStatus; q?: string } = {},
+    filters: AgencyShipmentListFilters = {},
     pagination: PaginationOptions = { page: 1, limit: 20 }
   ): Promise<Page<IShipment>> {
     const { page, limit } = pagination;
     const scope: FilterQuery<IShipment> = { agency_id: agencyId, status: { $ne: 'pending' } };
     // A requested filter narrows the set, but can never re-include 'pending'.
     if (filters.status && filters.status !== 'pending') scope.status = filters.status;
+    if (filters.dropoffRegion) scope.dropoff_region = filters.dropoffRegion;
+    if (filters.pickupRegion) scope.pickup_regions = filters.pickupRegion;
+    if (filters.depot) {
+      // A malformed id names no depot. Answer "nothing" rather than drop the filter — a
+      // filter silently ignored WIDENS the list, which is the wrong direction to fail in.
+      if (!Types.ObjectId.isValid(filters.depot)) {
+        return { data: [], meta: { total: 0, page, limit, pages: 0 } };
+      }
+      scope.pickup_depot_ids = new Types.ObjectId(filters.depot);
+    }
     const filter = await this.applySearch(scope, filters.q);
 
     const [total, docs] = await Promise.all([
@@ -426,6 +462,27 @@ export class ShipmentRepository {
     }
 
     return updated;
+  }
+
+  /**
+   * Rewrite a shipment's region / depot filter fields (WP-7) after its ITEMS changed — the
+   * change of agency merges items into an open shipment (`addItem`) and takes them off
+   * another (`removeItem`), and either one can add or remove a pickup. The caller passes
+   * what `computeShipmentRegionFields` returns for the items the shipment now carries, in
+   * the same transaction as the move.
+   */
+  async setRegionFields(shipmentId: string, fields: ShipmentRegionFields, session?: ClientSession): Promise<void> {
+    await ShipmentModel.updateOne(
+      { _id: shipmentId },
+      {
+        $set: {
+          dropoff_region: fields.dropoff_region,
+          pickup_regions: fields.pickup_regions,
+          pickup_depot_ids: fields.pickup_depot_ids,
+        },
+      },
+      { session: session ?? undefined }
+    );
   }
 
   /**

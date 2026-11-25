@@ -139,6 +139,36 @@ export function assertHeadquartersInCountry(
 }
 
 /**
+ * The canonical region KEY an address names (`centre`, `far_north`), or null.
+ *
+ * THE region resolver: the region is matched leniently (`matchCountryRegion`), then the
+ * city, then the neighbourhood, are looked up in the country's city lists.
+ * {@link canonicalizeAddressRegion} pins a stored address with it, and a shipment's
+ * `dropoff_region` / `pickup_regions` (`shipments/domain/shipment-regions.ts`) are its
+ * keys — one function, so what an address was pinned to and what a delivery is filtered
+ * by cannot disagree.
+ *
+ * Never throws. Null when the country is unknown to the dataset, or nothing names one of
+ * its regions. `fallbackCountry` is read only when the components carry no country code
+ * of their own (a legacy plain-text address).
+ */
+export function addressRegionKey(
+    components:
+        | { region?: string | null; city?: string | null; neighbourhood?: string | null; country_code?: string | null }
+        | null
+        | undefined,
+    fallbackCountry?: string | null,
+): string | null {
+    const country = components?.country_code || fallbackCountry || null;
+    if (!country || !isKnownCountry(country)) return null;
+    return (
+        matchCountryRegion(components?.region, country) ??
+        regionKeyForCity(components?.city, country) ??
+        regionKeyForCity(components?.neighbourhood, country)
+    );
+}
+
+/**
  * Pin a customer address's region to one of its country's regions, or refuse it.
  *
  * ── Why ──────────────────────────────────────────────────────────────────────
@@ -171,10 +201,7 @@ export function canonicalizeAddressRegion<T extends GeoAddressInput | IGeoAddres
     const country = components.country_code ?? null;
     if (!country || !isKnownCountry(country)) return geo;
 
-    const key =
-        matchCountryRegion(components.region, country) ??
-        regionKeyForCity(components.city, country) ??
-        regionKeyForCity(components.neighbourhood, country);
+    const key = addressRegionKey(components);
 
     if (!key) {
         throw createAppError(

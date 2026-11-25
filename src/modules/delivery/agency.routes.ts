@@ -110,9 +110,20 @@ router.post('/profile/policy-documents', uploadAgencyPolicyDocuments, AgencyProf
 
 /**
  * GET /api/agency/shipments
- * Shipments assigned to this agency (requirement #1). Query: status?, page?, limit?
+ * Shipments assigned to this agency (requirement #1).
+ * Query: status?, q?, dropoffRegion?, pickupRegion?, depot?, page?, limit?
+ * The three delivery filters (TEAM-ACCOUNTS-PLAN WP-7) take a region KEY from
+ * GET /api/agency/regions and a depot id from the agency's Magazin; `pickupRegion` and
+ * `depot` match when ANY of the shipment's pickups does.
  */
 router.get('/shipments', ShipmentController.listForAgency);
+
+/**
+ * GET /api/agency/regions
+ * The regions (key + label) of the agency's registered country — the values the
+ * `dropoffRegion` / `pickupRegion` filters above take. Empty when the country is not set.
+ */
+router.get('/regions', ShipmentController.listRegionsForAgency);
 
 /**
  * GET /api/agency/shipments/:id

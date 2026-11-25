@@ -371,6 +371,15 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: 'A CUSTOMER CAN BE CHARGED TWICE FOR ONE CONTACT — the unique (lead_id, field) on listing_reveals is the reveal\'s only idempotency guard under a double tap, and listing search has no text index without it',
     },
+    // TEAM-ACCOUNTS-PLAN WP-7 (2026-11-16). Two non-unique indexes and no data — there is no
+    // backfill, so nothing above has to run first. Named, above the catch-all, so the pair
+    // behind the agency's region filters is visible in `migrate:status` by name.
+    {
+        name: 'migrate:shipment-region-indexes',
+        file: 'scripts/migrate-shipment-region-indexes.ts',
+        dryRun: true,
+        note: "AN AGENCY'S REGION FILTER READS EVERY SHIPMENT IT EVER CARRIED — `?dropoffRegion=` and `?pickupRegion=` on the shipment list have no index, so each filtered page scans the agency's whole history and sorts it in memory",
+    },
     // TEAM-ACCOUNTS-PLAN WP-0 (2026-11-16). Four new collections, no data. Named, above the
     // catch-all, because four of its indexes are uniqueness guards a pre-check cannot replace
     // and one is the activity log's retention.
