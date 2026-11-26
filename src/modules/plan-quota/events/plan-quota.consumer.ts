@@ -57,6 +57,9 @@ export function registerPlanQuotaConsumer(
                     filesReleased: outcome.filesReleased,
                     listingsSuspended: outcome.listingsSuspended,
                     listingsRestored: outcome.listingsRestored,
+                    teamInvitesRevoked: outcome.teamInvitesRevoked,
+                    teamMembersSuspended: outcome.teamMembersSuspended,
+                    teamMembersRestored: outcome.teamMembersRestored,
                 },
                 'plan quota: enforced after plan change',
             );
@@ -79,7 +82,9 @@ export function registerPlanQuotaConsumer(
      *
      * ⚠ Published by catalog (a product archive, a file delete) and by listings (a listing
      * archive — SERVICE-LISTINGS-PLAN O-16), consumed here, precisely so **neither imports
-     * plan-quota**. Payload `{ ownerType, ownerId }`; the pass recomputes every axis. This
+     * plan-quota**. The team module (WP-4: a member removed / leaving frees a seat) may
+     * publish it too, for the same reason; until it does, the nightly sweep's holding set
+     * brings a `plan_quota`-suspended member back. Payload `{ ownerType, ownerId }`; the pass recomputes every axis. This
      * module reaches into catalog (and listings) for what it sweeps; an import the other way
      * would close the cycle. Same shape as billing → agents via `plan.activated`.
      *
@@ -96,7 +101,12 @@ export function registerPlanQuotaConsumer(
 
             const outcome = await enforcement.reconcileOwner(ownerType, ownerId);
             if (!outcome.enforced) return;
-            if (outcome.productsRestored === 0 && outcome.filesReleased === 0 && outcome.listingsRestored === 0) return;
+            if (
+                outcome.productsRestored === 0 &&
+                outcome.filesReleased === 0 &&
+                outcome.listingsRestored === 0 &&
+                outcome.teamMembersRestored === 0
+            ) return;
 
             logger().info(
                 {
@@ -105,6 +115,7 @@ export function registerPlanQuotaConsumer(
                     productsRestored: outcome.productsRestored,
                     filesReleased: outcome.filesReleased,
                     listingsRestored: outcome.listingsRestored,
+                    teamMembersRestored: outcome.teamMembersRestored,
                 },
                 'plan quota: released after capacity was freed',
             );

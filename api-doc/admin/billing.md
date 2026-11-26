@@ -194,6 +194,7 @@ Limit fields are **role-specific** and `null` when not applicable: vendor plans 
   "credit_allowance": 500,
   "max_unterminated_shipments": 5000,
   "live_tracking_enabled": true,
+  "max_team_members": 10,
   "is_active": true,
   "sort_order": 2
 }
@@ -214,6 +215,7 @@ Field rules:
   - `max_unterminated_shipments` (integer ≥ 0 | `null`) — **agency & agent**; `null` = unlimited. For **agent** plans this becomes the agent's concurrent-delivery cap (hard). For **agency** plans it is a soft cap (alert only).
   - `max_cod_pool` (integer ≥ 0 | `null`) — ⚠ **No longer drives anything since 2026-10-02** — every verified agent's COD pool is the platform default (500 000), whatever their plan; see [FRONTEND-CHANGELOG-cod-limits.md](../FRONTEND-CHANGELOG-cod-limits.md). The field stays on plans, dormant. Historically: **agent** only (since 2026-09-21). The COD pool a **KYC-verified** agent on this tier may carry across every agency, in XAF. Seeded Free 500 000 · Plus 1 000 000 · Pro 2 000 000. ⚠ **`null` = NO COD, not unlimited** (the one limit here that fails closed, because it is cash). A value above the platform's `AGENT_COD_THRESHOLD_MAX` (5 000 000) is clamped. ~~Editing it in place re-syncs every agent~~ — the consumer that did this was deleted 2026-10-02; editing it changes nothing. An unverified agent's pool is 0 whatever this says; an administrator's pin (`PUT /internal/admin/agents/:agentId/cod-threshold`) replaces it for that agent.
   - `live_tracking_enabled` (boolean, default `true`) — agency/agent; keep `true` (future free-tier gate).
+  - `max_team_members` (integer ≥ 0, **not nullable**, default `0`) — **vendor & agency** (since 2026-11, TEAM-ACCOUNTS-PLAN WP-3). Staff seats: active + suspended team members plus unexpired invitations; the owner is not counted. ⚠ **`0` = no staff, and `null` is refused** — there is no "unlimited", the opposite of `max_cod_pool` (null = zero) and of the capacity limits (null = unlimited). Seeded sellers & agencies 3 / 10 / 50, providers 1 / 3 / 10, agents 0. **Editing it in place re-tiers every subscriber**: the plan-quota sweep sees the changed value as drift and suspends the newest staff past a lowered limit (`plan_quota`), or brings `plan_quota` suspensions back oldest-first under a raised one — pending invitations over the limit are cancelled first. Ignored on agent plans.
 - `is_active` (boolean, optional, default `true`) — set `false` to define a tier that is not yet purchasable.
 - `sort_order` (integer, optional).
 

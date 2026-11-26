@@ -16,6 +16,18 @@ import { ListingQuotaRepository, listingQuotaRepository } from '../../repositori
 import { CreditWalletRepository } from '../../../billing/repositories/credit-wallet.repository';
 import { LISTING_REVEAL_FIRST_COST } from '../../../billing/config/credit.config';
 import { OwnerVendorKindResolver, resolveOwnerVendorKind } from '../../../billing/services/owner-vendor-kind';
+import { TransactionManager, transactionManager } from '../../../../core/database/transaction.manager';
+import { TeamMemberRepository, teamMemberRepository } from '../../../team/repositories/team-member.repository';
+import {
+    TeamMemberEventRepository,
+    teamMemberEventRepository,
+} from '../../../team/repositories/team-member-event.repository';
+import { emitViewerRevoked } from '../../../team/events/viewer-revoked.emitter';
+import type { TeamBusinessType } from '../../../team/domain/team-permission.catalog';
+import { planTeamSeats } from '../team-seat-quota';
+
+/** The plan-quota sweep is nobody: no person acted on a seat it moves. */
+const SYSTEM_ACTOR = { userId: null, source: 'system' } as const;
 
 /** What one reconcile pass did. Reporting only — the truth is on the rows themselves. */
 export interface PlanQuotaOutcome {
@@ -35,6 +47,12 @@ export interface PlanQuotaOutcome {
     listingsAllowed: number;
     /** Total metered bytes still served after the pass. */
     bytesAllowed: number;
+    /** TEAM SEATS (vendor + agency, WP-3); 0 for agents and for a business with no team. */
+    teamInvitesRevoked: number;
+    teamMembersSuspended: number;
+    teamMembersRestored: number;
+    /** Seats held after the pass: seated members (pinned included) + live invitations kept. */
+    teamSeatsAllowed: number;
 }
 
 /**
@@ -89,6 +107,10 @@ export class PlanQuotaEnforcementService {
         private readonly listingRepo: ListingQuotaRepository = listingQuotaRepository,
         private readonly kindOf: OwnerVendorKindResolver = resolveOwnerVendorKind,
         private readonly walletRepo: CreditWalletRepository = new CreditWalletRepository(),
+        private readonly teamRepo: TeamMemberRepository = teamMemberRepository,
+        private readonly teamEvents: TeamMemberEventRepository = teamMemberEventRepository,
+        private readonly tx: TransactionManager = transactionManager,
+        private readonly clock: () => Date = () => new Date(),
     ) { }
 
     /**
@@ -110,6 +132,10 @@ export class PlanQuotaEnforcementService {
             listingsSuspended: 0,
             listingsRestored: 0,
             listingsAllowed: 0,
+            teamInvitesRevoked: 0,
+            teamMembersSuspended: 0,
+            teamMembersRestored: 0,
+            teamSeatsAllowed: 0,
         };
 
         if (!Types.ObjectId.isValid(ownerId)) return empty;
@@ -142,6 +168,14 @@ export class PlanQuotaEnforcementService {
             ? { blocked: 0, released: await this.releaseAllFiles(ownerType, ownerId), allowedBytes: 0 }
             : await this.applyStorageQuota(ownerType, ownerId, maxStorageBytes);
 
+        // Team seats (TEAM-ACCOUNTS-PLAN WP-3): vendor and agency owners only — an agent has no
+        // team, and its stamp stays null so a legacy row never drifts. ⚠ `0` = no staff and the
+        // field is never null; a plan missing it reads 0 (the schema default).
+        const maxTeamMembers = ownerType === 'agent' ? null : (plan.max_team_members ?? 0);
+        const team = maxTeamMembers === null
+            ? { invitesRevoked: 0, suspended: 0, restored: 0, allowed: 0 }
+            : await this.applyTeamSeatQuota(ownerType as TeamBusinessType, ownerId, maxTeamMembers);
+
         await PlanQuotaStateModel.updateOne(
             { owner_type: ownerType, owner_id: new Types.ObjectId(ownerId) },
             {
@@ -150,9 +184,11 @@ export class PlanQuotaEnforcementService {
                     enforced_max_products: maxProducts,
                     enforced_max_storage_bytes: maxStorageBytes,
                     enforced_max_listings: maxListings,
+                    enforced_max_team_members: maxTeamMembers,
                     enforced_at: new Date(),
                     products_suspended: products.suspended,
                     listings_suspended: listings.suspended,
+                    team_members_suspended: team.suspended,
                     files_blocked: files.blocked,
                     bytes_blocked: 0,
                 },
@@ -173,6 +209,123 @@ export class PlanQuotaEnforcementService {
             listingsSuspended: listings.suspended,
             listingsRestored: listings.restored,
             listingsAllowed: listings.allowed,
+            teamInvitesRevoked: team.invitesRevoked,
+            teamMembersSuspended: team.suspended,
+            teamMembersRestored: team.restored,
+            teamSeatsAllowed: team.allowed,
+        };
+    }
+
+    // ── Team seats (vendor + agency — TEAM-ACCOUNTS-PLAN WP-3, D-4/Q-7) ──────────
+
+    /**
+     * Bring one business's team inside `limit` seats: revoke live invitations over the limit
+     * (newest first), suspend the newest active members past it (`plan_quota`), restore
+     * `plan_quota` suspensions oldest-first while there is room. Owner- and admin-suspended
+     * members are pinned — they hold a seat and are never touched. The judgement is
+     * `planTeamSeats` (pure); this is the plumbing.
+     *
+     * ⚠ **Each transition is its own transaction**, holding the compare-and-set AND its
+     * `team_member_events` row (actor `system`) — and, for agency staff losing access, the
+     * `viewer.revoked` call site — so the history can never disagree with the access. One
+     * transaction per row rather than one for the whole team for the reason the products sweep
+     * gives: a failure on one must not roll back the others, and the sweep re-derives from the
+     * rows next time anyway. A CAS miss (the owner changed the row meanwhile) writes nothing.
+     *
+     * Order: revocations, then suspensions, then restores — so a pass that dies half-way has
+     * only ever freed seats, never over-filled them.
+     */
+    private async applyTeamSeatQuota(
+        businessType: TeamBusinessType,
+        businessId: string,
+        limit: number,
+    ): Promise<{ invitesRevoked: number; suspended: number; restored: number; allowed: number }> {
+        const rows = await this.teamRepo.listSeatRowsForQuota(businessType, businessId);
+        if (rows.length === 0) return { invitesRevoked: 0, suspended: 0, restored: 0, allowed: 0 };
+
+        const now = this.clock();
+        const plan = planTeamSeats(rows, limit, now);
+        const userIdOf = new Map(rows.map((r) => [r.id, r.userId]));
+
+        let invitesRevoked = 0;
+        for (const memberId of plan.revokeInvites) {
+            const done = await this.tx.runInTransactionWithRetry(async (session) => {
+                const row = await this.teamRepo.revokeInvitationForQuota(businessType, businessId, memberId, now, session);
+                if (!row) return false;
+                await this.teamEvents.record(
+                    {
+                        businessType,
+                        businessId,
+                        memberId,
+                        type: 'invite_revoked',
+                        actor: SYSTEM_ACTOR,
+                        before: { status: 'invited' },
+                        after: { status: 'removed', reason: 'invite_revoked_quota' },
+                    },
+                    session,
+                );
+                return true;
+            });
+            if (done) invitesRevoked += 1;
+        }
+
+        let suspended = 0;
+        for (const memberId of plan.suspend) {
+            const done = await this.tx.runInTransactionWithRetry(async (session) => {
+                const row = await this.teamRepo.suspendForQuota(businessType, businessId, memberId, now, session);
+                if (!row) return false;
+                await this.teamEvents.record(
+                    {
+                        businessType,
+                        businessId,
+                        memberId,
+                        type: 'quota_suspended',
+                        actor: SYSTEM_ACTOR,
+                        before: { status: 'active' },
+                        after: { status: 'suspended', reason: 'plan_quota', limit },
+                    },
+                    session,
+                );
+                // D-10: a suspended agency staff member is cut off the live map at once.
+                const viewerUserId = row.user_id?.toString() ?? userIdOf.get(memberId) ?? null;
+                if (businessType === 'agency' && viewerUserId) {
+                    await emitViewerRevoked(
+                        { agencyId: businessId, viewerUserId, viewerTeamMemberId: memberId, reason: 'plan_quota' },
+                        session,
+                    );
+                }
+                return true;
+            });
+            if (done) suspended += 1;
+        }
+
+        let restored = 0;
+        for (const memberId of plan.restore) {
+            const done = await this.tx.runInTransactionWithRetry(async (session) => {
+                const row = await this.teamRepo.restoreFromQuota(businessType, businessId, memberId, session);
+                if (!row) return false;
+                await this.teamEvents.record(
+                    {
+                        businessType,
+                        businessId,
+                        memberId,
+                        type: 'quota_restored',
+                        actor: SYSTEM_ACTOR,
+                        before: { status: 'suspended', reason: 'plan_quota' },
+                        after: { status: 'active', limit },
+                    },
+                    session,
+                );
+                return true;
+            });
+            if (done) restored += 1;
+        }
+
+        return {
+            invitesRevoked,
+            suspended,
+            restored,
+            allowed: plan.seatedAllowed.length + plan.invitesKept.length,
         };
     }
 

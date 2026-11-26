@@ -30,7 +30,8 @@ import { BillingOwnerType, BILLING_OWNER_TYPES } from '../../billing/billing.typ
  * *tightened* for an entire tier at once.
  *
  * The counters are reporting only. They are what the sweep last did, not a source of
- * truth — the truth is `Product.suspension.reason` and `File.quotaBlockedAt`, and a
+ * truth — the truth is `Product.suspension.reason`, `File.quotaBlockedAt`, the listing
+ * suspension and `team_members.suspended_reason`, and a
  * recompute always re-derives from those rather than from anything stored here.
  */
 export interface IPlanQuotaState extends Document {
@@ -48,12 +49,21 @@ export interface IPlanQuotaState extends Document {
      * which the drift check reads as `null`.
      */
     enforced_max_listings?: number | null;
+    /**
+     * The plan's `max_team_members` (TEAM-ACCOUNTS-PLAN WP-3) — the fourth stamped value, so an
+     * administrator editing a plan's staff limit in place is caught by the drift check. A NUMBER
+     * for vendors and agencies (⚠ `0` = no staff, never null on the plan), `null` for agents.
+     * Missing on rows written before WP-3, which the drift check reads as `null` — so every
+     * vendor/agency owner drifts ONCE after the deploy and gets the seat step, by design.
+     */
+    enforced_max_team_members?: number | null;
 
     enforced_at: Date;
 
     // ── Reporting only — never read back as input ────────────────────────────────
     products_suspended: number;
     listings_suspended?: number;
+    team_members_suspended?: number;
     files_blocked: number;
     bytes_blocked: number;
 
@@ -70,11 +80,13 @@ const PlanQuotaStateSchema = new Schema<IPlanQuotaState>(
         enforced_max_products: { type: Number, default: null },
         enforced_max_storage_bytes: { type: Number, default: null },
         enforced_max_listings: { type: Number, default: null },
+        enforced_max_team_members: { type: Number, default: null },
 
         enforced_at: { type: Date, required: true },
 
         products_suspended: { type: Number, default: 0, min: 0 },
         listings_suspended: { type: Number, default: 0, min: 0 },
+        team_members_suspended: { type: Number, default: 0, min: 0 },
         files_blocked: { type: Number, default: 0, min: 0 },
         bytes_blocked: { type: Number, default: 0, min: 0 },
     },

@@ -102,6 +102,7 @@ pre-split.
       "max_unterminated_shipments": null,
       "max_cod_pool": null,
       "live_tracking_enabled": true,
+      "maxTeamMembers": 3,
       "is_active": true,
       "sort_order": 1
     }
@@ -127,6 +128,7 @@ pre-split.
 | `max_unterminated_shipments` | number \| null | Agency (**soft** cap) and agent (**hard** cap). `null` = unlimited. |
 | `max_cod_pool` | number \| null | ⚠ **Do not render as a plan benefit since 2026-10-02** — every verified agent carries the same 500 000, whatever their plan; the field is dormant. **Agent plans only** (since 2026-09-21): the cash-on-delivery money (XAF) an agent on this tier may carry once their identity is verified. Free 500 000 · Plus 1 000 000 · Pro 2 000 000. ⚠ `null` means **no COD**, never "unlimited". `null` on every vendor and agency plan. |
 | `live_tracking_enabled` | boolean | `true` on every tier today. Read it, don't build copy on it. |
+| `maxTeamMembers` | number | **Since 2026-11 (team accounts).** Staff the owner may have — members plus pending invitations; the owner is not counted. Sellers and agencies 3 / 10 / 50, providers 1 / 3 / 10, agents 0. ⚠ **Never `null`, and `0` means "no staff"** — there is no "unlimited" value, unlike the other limits here. camelCase among snake_case siblings, like `vendorKind` / `maxActiveListings` (the DTO's newer fields). |
 | `is_active` | boolean | Whether the tier is buyable today — see below. |
 | `sort_order` | number | Display order within the role. |
 

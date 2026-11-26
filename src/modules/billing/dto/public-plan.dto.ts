@@ -45,11 +45,18 @@ export interface PublicPlanDto {
    * agency or agent plan. A vendor plan seeded with no kind reports `'seller'` (`planVendorKindOf`).
    *
    * ⚠ camelCase among snake_case siblings, deliberately: the contract names it `vendorKind`
-   * everywhere on the wire (§ C-1), and these two are the only fields this DTO gained since.
+   * everywhere on the wire (§ C-1), and these two — plus `maxTeamMembers` (WP-3) — are the only
+   * fields this DTO gained since; new fields are camelCase.
    */
   vendorKind: VendorKind | null;
   /** Provider plans: listings occupying a slot. `null` = unlimited (and on every non-provider plan). */
   maxActiveListings: number | null;
+  /**
+   * TEAM-ACCOUNTS-PLAN WP-3: staff the owner may invite (members + pending invitations; the
+   * owner is not counted). ⚠ `0` means **no staff** and it is never null — unlike the capacity
+   * limits above, there is no "unlimited". Agent plans report 0.
+   */
+  maxTeamMembers: number;
 
   /**
    * Whether this tier can be bought TODAY. `false` covers two different
@@ -79,6 +86,7 @@ export function toPublicPlanDto(plan: IPricingPlan): PublicPlanDto {
     live_tracking_enabled: plan.live_tracking_enabled,
     vendorKind: planVendorKindOf(plan),
     maxActiveListings: plan.max_active_listings ?? null,
+    maxTeamMembers: plan.max_team_members ?? 0,
     is_active: plan.is_active,
     sort_order: plan.sort_order,
   };

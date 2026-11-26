@@ -44,3 +44,12 @@ export {
     planCountCutoff,
     planSizeCutoff,
 } from './domain/quota-cutoff';
+// The team-seat axis — vendor + agency (TEAM-ACCOUNTS-PLAN WP-3).
+export {
+    TeamSeatRow,
+    TeamSeatPlan,
+    TEAM_QUOTA_SUSPENSION_REASON,
+    isLiveInvitation,
+    toTeamSeatCandidate,
+    planTeamSeats,
+} from './domain/team-seat-quota';

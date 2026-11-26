@@ -25,6 +25,8 @@ export interface CreatePlanInput {
   vendor_kind?: VendorKind | null;
   /** Provider plans: listing slots (`null` = unlimited). */
   max_active_listings?: number | null;
+  /** Staff seats (TEAM-ACCOUNTS-PLAN WP-3). 0 = no staff; null is not used (unlike `max_cod_pool`). */
+  max_team_members?: number;
 }
 
 /**
