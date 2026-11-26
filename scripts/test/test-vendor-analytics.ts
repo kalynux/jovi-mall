@@ -170,7 +170,9 @@ section('5. Agency and agent analytics (same rules)');
     assert('no `$lte` on a period bound', !/\$lte/.test(src));
     const agencyRoutes = readFileSync(join(__dirname, '../../src/modules/delivery/agency.routes.ts'), 'utf8');
     const agentRoutes = readFileSync(join(__dirname, '../../src/modules/delivery/agent.routes.ts'), 'utf8');
-    assert('GET /api/agency/analytics is mounted', /router\.get\('\/analytics', DeliveryAnalyticsController\.agency\)/.test(agencyRoutes));
+    // `requirePermission('money.read'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1):
+    // the agency's analytics carry earnings and the COD cash position.
+    assert('GET /api/agency/analytics is mounted', /router\.get\('\/analytics', requirePermission\('money\.read'\), DeliveryAnalyticsController\.agency\)/.test(agencyRoutes));
     assert('GET /api/agent/analytics is mounted', /router\.get\('\/analytics', DeliveryAnalyticsController\.agent\)/.test(agentRoutes));
 }
 

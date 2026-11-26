@@ -9,6 +9,10 @@ import { requireVendorKind } from '../../../../api/middlewares/vendor-kind.middl
  * own; the guard lets a non-vendor session through untouched (`requireRole` is not its job).
  */
 const CALENDAR_SELLER_ONLY = requireVendorKind('seller');
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): connect / disconnect / test are `calendar.connect`
+// (owner-only); the status read is `bookings.read`. These handlers key on `req.auth.user.id`,
+// i.e. the PERSON — WP-9 moves booking-side reads to the business owner's user id.
+import { requirePermission } from '../../../../api/middlewares/team-permission.middleware';
 import { OAuthStateService } from '../../../auth/services/oauth-state.service';
 import { ConnectedCalendarAccount } from './connected-account.model';
 import { VendorModel } from '../../../vendors/vendor.model';
@@ -120,6 +124,7 @@ router.get(
   '/connect',
   requireAuth,
   CALENDAR_SELLER_ONLY,
+  requirePermission.ownerOnly(),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.auth!.user.id;
 
@@ -152,6 +157,7 @@ router.post(
   '/connect-url',
   requireAuth,
   CALENDAR_SELLER_ONLY,
+  requirePermission.ownerOnly(),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.auth!.user.id;
     const raw = (req.body as { returnTo?: unknown } | undefined)?.returnTo;
@@ -274,6 +280,7 @@ router.get(
   '/status',
   requireAuth,
   CALENDAR_SELLER_ONLY,
+  requirePermission('bookings.read'),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.auth?.user.id;
     if (!userId) return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401, 'Unauthorized'));
@@ -300,6 +307,7 @@ router.post(
   '/disconnect',
   requireAuth,
   CALENDAR_SELLER_ONLY,
+  requirePermission.ownerOnly(),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.auth?.user.id;
     if (!userId) return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401, 'Unauthorized'));
@@ -317,6 +325,7 @@ router.get(
   '/test',
   requireAuth,
   CALENDAR_SELLER_ONLY,
+  requirePermission.ownerOnly(),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.auth?.user.id;
     if (!userId) return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401, 'Unauthorized'));

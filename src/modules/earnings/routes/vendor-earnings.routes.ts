@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorEarningsController } from '../controllers/vendor-earnings.controller';
 import { PayoutRequestController } from '../controllers/payout-request.controller';
 import { EarningsExplanationsController } from '../controllers/earnings-explanations.controller';
@@ -25,15 +26,17 @@ router.use(requireRole(['vendor']));
 const SELLER = requireVendorKind('seller');
 
 // Balances only. Earnings history moved to the unified GET /vendor/transactions feed.
-router.get('/earnings', SELLER, VendorEarningsController.getEarnings);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1), also PER ROUTE for the same bare-/vendor reason:
+// reads are `money.read`, the payout REQUEST is `payouts.request` (both financial — by name only).
+router.get('/earnings', SELLER, requirePermission('money.read'), VendorEarningsController.getEarnings);
 
 // Why money was taken back (refunds, seller-cancel fees, a lost dispute) and damage claims that
 // compensated the vendor — 2026-10-22.
-router.get('/earnings/adjustments', SELLER, EarningsExplanationsController.listMyAdjustments);
-router.get('/earnings/agency-claims', SELLER, EarningsExplanationsController.listVendorClaims);
+router.get('/earnings/adjustments', SELLER, requirePermission('money.read'), EarningsExplanationsController.listMyAdjustments);
+router.get('/earnings/agency-claims', SELLER, requirePermission('money.read'), EarningsExplanationsController.listVendorClaims);
 
 // Request a payout of the entire available balance; opens a PAYOUT_REQUEST ticket.
-router.post('/earnings/payout', SELLER, PayoutRequestController.requestPayout);
-router.get('/earnings/payout', SELLER, PayoutRequestController.getCurrent);
+router.post('/earnings/payout', SELLER, requirePermission('payouts.request'), PayoutRequestController.requestPayout);
+router.get('/earnings/payout', SELLER, requirePermission('money.read'), PayoutRequestController.getCurrent);
 
 export default router;

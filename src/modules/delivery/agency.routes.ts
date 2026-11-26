@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { DeliveryAnalyticsController } from '../earnings/analytics/delivery-analytics.controller';
 import { AgencyProfileController, uploadAgencyPolicyDocuments } from './controllers/agency-profile.controller';
 import { AgencyNetworkController } from './controllers/agency-network.controller';
@@ -17,6 +18,9 @@ const router = Router();
 
 router.use(requireAuth);
 router.use(requireRole(['agency']));
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): declared PER ROUTE. Never `router.use(requirePermission…)`
+// here — this router is mounted at bare /agency, so its `use` would run for every later /agency/*
+// mount too. `test:team-routes` requires exactly one declaration on each route below.
 
 // ─── Agency Creation ──────────────────────────────────────────────────────────
 
@@ -25,28 +29,29 @@ router.use(requireRole(['agency']));
  * Initialize agency onboarding (sets agency_name on existing doc).
  * Body: { agency_name: string }
  */
-router.post('/', AgencyProfileController.createAgency);
+router.post('/', requirePermission.ownerOnly(), AgencyProfileController.createAgency);
 
 // ─── Profile ──────────────────────────────────────────────────────────────────
 
 /** GET /api/agency/profile */
-router.get('/profile', AgencyProfileController.getProfile);
+router.get('/profile', requirePermission('magazin.edit'), AgencyProfileController.getProfile);
 
 /** PATCH /api/agency/profile */
-router.patch('/profile', AgencyProfileController.updateProfile);
+// Owner-only: the body carries payout_details and kyc_details (both owner-only, § 3.2).
+router.patch('/profile', requirePermission.ownerOnly(), AgencyProfileController.updateProfile);
 
 /**
  * GET /api/agency/assignment-settings
  * The stored auto-assignment toggle. Response: { autoAssignEnabled: boolean }
  */
-router.get('/assignment-settings', AgencyAssignmentController.getSettings);
+router.get('/assignment-settings', requirePermission('shipments.read'), AgencyAssignmentController.getSettings);
 
 /**
  * PATCH /api/agency/assignment-settings
  * Toggle auto-assignment: when on, a shipment handed to this agency is
  * auto-offered to the top-ranked eligible agent. Body: { autoAssignEnabled: boolean }
  */
-router.patch('/assignment-settings', AgencyAssignmentController.updateSettings);
+router.patch('/assignment-settings', requirePermission('shipments.dispatch'), AgencyAssignmentController.updateSettings);
 
 // ─── Onboarding ───────────────────────────────────────────────────────────────
 
@@ -54,35 +59,35 @@ router.patch('/assignment-settings', AgencyAssignmentController.updateSettings);
  * GET /api/agency/onboarding/status
  * Full onboarding state: current step, progress %, completed/missing fields, warnings
  */
-router.get('/onboarding/status', AgencyProfileController.getOnboardingStatus);
+router.get('/onboarding/status', requirePermission.personal(), AgencyProfileController.getOnboardingStatus);
 
 /**
  * PUT /api/agency/onboarding/logistics
  * Step 1 (Required): coverage_areas (min 1), headquarters_addresses (min 1; first = primary)
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/logistics', AgencyProfileController.completeLogisticsSetup);
+router.put('/onboarding/logistics', requirePermission('magazin.edit'), AgencyProfileController.completeLogisticsSetup);
 
 /**
  * PUT /api/agency/onboarding/payout
  * Step 2 (Required): payout_details
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/payout', AgencyProfileController.completePayoutSetup);
+router.put('/onboarding/payout', requirePermission.ownerOnly(), AgencyProfileController.completePayoutSetup);
 
 /**
  * PUT /api/agency/onboarding/branding
  * Step 3 (Optional/Skippable): { skip?: boolean, logo_file_id?, timezone? }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/branding', AgencyProfileController.completeBrandingSetup);
+router.put('/onboarding/branding', requirePermission('magazin.edit'), AgencyProfileController.completeBrandingSetup);
 
 /**
  * PUT /api/agency/onboarding/policies
  * Step 4 (Required): { policies: { pricing, returns, damage } }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/policies', AgencyProfileController.completePolicySetup);
+router.put('/onboarding/policies', requirePermission('magazin.edit'), AgencyProfileController.completePolicySetup);
 
 /**
  * POST /api/agency/profile/policy-documents
@@ -91,7 +96,7 @@ router.put('/onboarding/policies', AgencyProfileController.completePolicySetup);
  * Returns public URLs to submit via `policies.documents` on the policy-setup
  * or profile-update endpoints.
  */
-router.post('/profile/policy-documents', uploadAgencyPolicyDocuments, AgencyProfileController.uploadPolicyDocuments);
+router.post('/profile/policy-documents', requirePermission('magazin.edit'), uploadAgencyPolicyDocuments, AgencyProfileController.uploadPolicyDocuments);
 
 // ─── Agents (roster & invites) ──────────────────────────────────────────────
 
@@ -116,14 +121,14 @@ router.post('/profile/policy-documents', uploadAgencyPolicyDocuments, AgencyProf
  * GET /api/agency/regions and a depot id from the agency's Magazin; `pickupRegion` and
  * `depot` match when ANY of the shipment's pickups does.
  */
-router.get('/shipments', ShipmentController.listForAgency);
+router.get('/shipments', requirePermission('shipments.read'), ShipmentController.listForAgency);
 
 /**
  * GET /api/agency/regions
  * The regions (key + label) of the agency's registered country — the values the
  * `dropoffRegion` / `pickupRegion` filters above take. Empty when the country is not set.
  */
-router.get('/regions', ShipmentController.listRegionsForAgency);
+router.get('/regions', requirePermission('shipments.read'), ShipmentController.listRegionsForAgency);
 
 /**
  * GET /api/agency/shipments/:id
@@ -131,7 +136,7 @@ router.get('/regions', ShipmentController.listRegionsForAgency);
  * location (#3), assigned agent, status history, and the order's merged
  * multi-agency timeline.
  */
-router.get('/shipments/:id', ShipmentController.getDetailForAgency);
+router.get('/shipments/:id', requirePermission('shipments.read'), ShipmentController.getDetailForAgency);
 
 /**
  * GET /api/agency/shipments/:id/delivery-proof/file
@@ -145,21 +150,21 @@ router.get('/shipments/:id', ShipmentController.getDetailForAgency);
  * There is no agency upload/delete twin, deliberately — the proof is the AGENT's record of
  * what they did. The agency reads it; it does not author it.
  */
-router.get('/shipments/:id/delivery-proof/file', AgencyDeliveryProofController.download);
+router.get('/shipments/:id/delivery-proof/file', requirePermission('shipments.read'), AgencyDeliveryProofController.download);
 
 /**
  * PATCH /api/agency/shipments/:id/status
  * Agency-driven status transition (requirement #10).
  * Body: { status: 'picked_up' | 'in_transit' | 'agent_delivered' | 'failed' | 'returned' }
  */
-router.patch('/shipments/:id/status', ShipmentController.updateStatus);
+router.patch('/shipments/:id/status', requirePermission('shipments.dispatch'), ShipmentController.updateStatus);
 
 /**
  * POST /api/agency/shipments/:id/reject
  * Reject an assigned (not yet picked up) shipment with a scoped reason (requirement #2).
  * Body: { reason: 'out_of_coverage_area' | 'capacity_exceeded' | 'invalid_address' | 'vendor_item_not_ready' | 'other' }
  */
-router.post('/shipments/:id/reject', ShipmentController.reject);
+router.post('/shipments/:id/reject', requirePermission('shipments.dispatch'), ShipmentController.reject);
 
 /**
  * Delivery-fee proposals (modules/delivery-fee-proposals) — renegotiate THIS shipment's fee
@@ -169,16 +174,16 @@ router.post('/shipments/:id/reject', ShipmentController.reject);
  *   POST /api/agency/shipments/:id/delivery-fee-proposals                 { proposedFee, reason }
  *   POST /api/agency/shipments/:id/delivery-fee-proposals/:proposalId/withdraw
  */
-router.get('/shipments/:id/delivery-fee-proposals', AgencyDeliveryFeeProposalController.list);
-router.post('/shipments/:id/delivery-fee-proposals', AgencyDeliveryFeeProposalController.create);
-router.post('/shipments/:id/delivery-fee-proposals/:proposalId/withdraw', AgencyDeliveryFeeProposalController.withdraw);
+router.get('/shipments/:id/delivery-fee-proposals', requirePermission('shipments.read'), AgencyDeliveryFeeProposalController.list);
+router.post('/shipments/:id/delivery-fee-proposals', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.create);
+router.post('/shipments/:id/delivery-fee-proposals/:proposalId/withdraw', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.withdraw);
 // Edit any pending proposal on this shipment (its agent's too — it becomes agency-owned).
-router.patch('/shipments/:id/delivery-fee-proposals/:proposalId', AgencyDeliveryFeeProposalController.edit);
+router.patch('/shipments/:id/delivery-fee-proposals/:proposalId', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.edit);
 // 2026-10-14 — the one who PAYS the delivery (vendor or customer) proposed a fee: accept or decline
 // it, with the version you saw. Pickup waits for the answer. The inbox lists every such proposal.
-router.get('/delivery-fee-proposals', AgencyDeliveryFeeProposalInboxController.list);
-router.post('/shipments/:id/delivery-fee-proposals/:proposalId/approve', AgencyDeliveryFeeProposalController.approve);
-router.post('/shipments/:id/delivery-fee-proposals/:proposalId/reject', AgencyDeliveryFeeProposalController.reject);
+router.get('/delivery-fee-proposals', requirePermission('shipments.read'), AgencyDeliveryFeeProposalInboxController.list);
+router.post('/shipments/:id/delivery-fee-proposals/:proposalId/approve', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.approve);
+router.post('/shipments/:id/delivery-fee-proposals/:proposalId/reject', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.reject);
 
 /**
  * Combined delivery-price requests (ADR-A11 D-8): a customer asks for ONE price on several of
@@ -187,8 +192,8 @@ router.post('/shipments/:id/delivery-fee-proposals/:proposalId/reject', AgencyDe
  *   GET  /api/agency/combined-delivery-requests?status=&page=&limit=
  *   POST /api/agency/combined-delivery-requests/:requestId/respond   { fees:[{shipmentId,proposedFee}] } | { decline: true }, note?
  */
-router.get('/combined-delivery-requests', AgencyCombinedDeliveryRequestController.list);
-router.post('/combined-delivery-requests/:requestId/respond', AgencyCombinedDeliveryRequestController.respond);
+router.get('/combined-delivery-requests', requirePermission('shipments.read'), AgencyCombinedDeliveryRequestController.list);
+router.post('/combined-delivery-requests/:requestId/respond', requirePermission('shipments.dispatch'), AgencyCombinedDeliveryRequestController.respond);
 
 /**
  * PATCH /api/agency/shipments/:id/assign-agent
@@ -196,7 +201,7 @@ router.post('/combined-delivery-requests/:requestId/respond', AgencyCombinedDeli
  * No longer a direct assignment: it creates an OFFER the agent must accept
  * (unless the agent has auto-accept enabled). Body: { agentId: string }
  */
-router.patch('/shipments/:id/assign-agent', AgencyAssignmentController.offerAgent);
+router.patch('/shipments/:id/assign-agent', requirePermission('shipments.dispatch'), AgencyAssignmentController.offerAgent);
 
 /**
  * POST /api/agency/shipments/assign-agent
@@ -207,26 +212,26 @@ router.patch('/shipments/:id/assign-agent', AgencyAssignmentController.offerAgen
  * agent's free slots (nothing is offered then). The agent gets ONE grouped notification.
  * A literal second segment, so it never collides with `/shipments/:id`.
  */
-router.post('/shipments/assign-agent', AgencyAssignmentController.offerAgentBulk);
+router.post('/shipments/assign-agent', requirePermission('shipments.dispatch'), AgencyAssignmentController.offerAgentBulk);
 
 /**
  * POST /api/agency/shipments/:id/auto-assign
  * Let the system pick: rank eligible agents (closest to pickup, free capacity,
  * trust, COD-clearable) and offer the top one now.
  */
-router.post('/shipments/:id/auto-assign', AgencyAssignmentController.autoAssign);
+router.post('/shipments/:id/auto-assign', requirePermission('shipments.dispatch'), AgencyAssignmentController.autoAssign);
 
 /**
  * GET /api/agency/shipments/:id/assignment-candidates
  * Preview the ranked candidate agents for this shipment (with score breakdown).
  */
-router.get('/shipments/:id/assignment-candidates', AgencyAssignmentController.previewCandidates);
+router.get('/shipments/:id/assignment-candidates', requirePermission('shipments.dispatch'), AgencyAssignmentController.previewCandidates);
 
 /**
  * POST /api/agency/shipments/:id/offer/cancel
  * Withdraw the shipment's live offer, returning it to the agency queue.
  */
-router.post('/shipments/:id/offer/cancel', AgencyAssignmentController.cancelOffer);
+router.post('/shipments/:id/offer/cancel', requirePermission('shipments.dispatch'), AgencyAssignmentController.cancelOffer);
 
 /**
  * POST /api/agency/shipments/:id/reassign
@@ -236,7 +241,7 @@ router.post('/shipments/:id/offer/cancel', AgencyAssignmentController.cancelOffe
  * been picked up (manual only — the shipment enters `handing_over` until the new
  * agent picks it up); omit it pre-pickup to auto-assign. `reason` is mandatory.
  */
-router.post('/shipments/:id/reassign', AgencyAssignmentController.reassign);
+router.post('/shipments/:id/reassign', requirePermission('shipments.dispatch'), AgencyAssignmentController.reassign);
 
 // NOTE: PATCH /shipments/:id/tracking-number is GONE. A shipment's tracking
 // number is generated when the shipment is created and is read-only — it is
@@ -256,7 +261,7 @@ router.post('/shipments/:id/reassign', AgencyAssignmentController.reassign);
  * one GET /api/tracking/visible-agents grants, which is what geo-tracker gates
  * that subscription on. See api-doc/agency/live-tracking.md.
  */
-router.get('/tracking/board', TrackingController.getAgencyBoard);
+router.get('/tracking/board', requirePermission('tracking.view'), TrackingController.getAgencyBoard);
 
 // ─── Analytics (2026-09-27) ───────────────────────────────────────────────────
 
@@ -266,7 +271,9 @@ router.get('/tracking/board', TrackingController.getAgencyBoard);
  * outcomes, COD cash position, a per-agent breakdown, payouts. See
  * `api-doc/agency/analytics.md`.
  */
-router.get('/analytics', DeliveryAnalyticsController.agency);
+// `money.read`, not `analytics.read`: this one response carries earnings, net, payouts and the
+// COD cash position. A money-free projection for `analytics.read` is not built (open question).
+router.get('/analytics', requirePermission('money.read'), DeliveryAnalyticsController.agency);
 
 // ─── COD (cash management) ────────────────────────────────────────────────────
 
@@ -275,100 +282,101 @@ router.get('/analytics', DeliveryAnalyticsController.agency);
  * The agency's cash position: liability to the platform, cash out with each
  * agent, and collected cash not yet covered by a confirmed remittance.
  */
-router.get('/cod/summary', AgencyCodController.summary);
+router.get('/cod/summary', requirePermission('cod.manage'), AgencyCodController.summary);
 
 /**
  * GET /api/agency/cod/limit
  * The agency's COD cash limit (default 1 000 000, or an administrator's pin) and its
  * live exposure: in-flight COD shipments + collected cash not yet remitted (2026-10-02).
  */
-router.get('/cod/limit', AgencyCodController.limit);
+router.get('/cod/limit', requirePermission('cod.manage'), AgencyCodController.limit);
 
 /**
  * POST /api/agency/cod/deposits
  * Record cash physically received from one of this agency's agents.
  * Body: { agentId, amount, note? }
  */
-router.post('/cod/deposits', AgencyCodController.recordDeposit);
+router.post('/cod/deposits', requirePermission('cod.manage'), AgencyCodController.recordDeposit);
 
 /**
  * GET /api/agency/cod/deposits — deposit history.
  * Query: agentId?, status?, page?, limit? — `?status=declared` is the inbox of
  * hand-overs agents have declared and this agency has not yet answered.
  */
-router.get('/cod/deposits', AgencyCodController.listDeposits);
+router.get('/cod/deposits', requirePermission('cod.manage'), AgencyCodController.listDeposits);
 
 /**
  * GET /api/agency/cod/deposits/:id/proof/file
  * The proof image the agent attached to a declared hand-over — what the agency checks
  * before confirming or rejecting it.
  */
-router.get('/cod/deposits/:id/proof/file', AgencyCodController.downloadDepositProof);
+router.get('/cod/deposits/:id/proof/file', requirePermission('cod.manage'), AgencyCodController.downloadDepositProof);
 
 /**
  * POST /api/agency/cod/deposits/:id/confirm
  * Confirm a hand-over an agent declared. This is where the money moves.
  */
-router.post('/cod/deposits/:id/confirm', AgencyCodController.confirmDeposit);
+router.post('/cod/deposits/:id/confirm', requirePermission('cod.manage'), AgencyCodController.confirmDeposit);
 
 /**
  * POST /api/agency/cod/deposits/:id/reject
  * Reject a declared hand-over (nothing arrived / not that much). Body: { reason }
  */
-router.post('/cod/deposits/:id/reject', AgencyCodController.rejectDeposit);
+router.post('/cod/deposits/:id/reject', requirePermission('cod.manage'), AgencyCodController.rejectDeposit);
 
 /**
  * POST /api/agency/cod/remittances
  * Declare a cash transfer to the platform (admin confirms receipt).
  * multipart/form-data: `file` (proof image, REQUIRED) + { amount, reference?, note? }
  */
-router.post('/cod/remittances', uploadCodCashProof, AgencyCodController.declareRemittance);
+router.post('/cod/remittances', requirePermission('cod.manage'), uploadCodCashProof, AgencyCodController.declareRemittance);
 
 /** GET /api/agency/cod/remittances/:id/proof/file — the proof image of this agency's remittance. */
-router.get('/cod/remittances/:id/proof/file', AgencyCodController.downloadRemittanceProof);
+router.get('/cod/remittances/:id/proof/file', requirePermission('cod.manage'), AgencyCodController.downloadRemittanceProof);
 
 /** GET /api/agency/cod/remittances — remittance history. Query: status?, page?, limit? */
-router.get('/cod/remittances', AgencyCodController.listRemittances);
+router.get('/cod/remittances', requirePermission('cod.manage'), AgencyCodController.listRemittances);
 
 /**
  * POST /api/agency/cod/discrepancies
  * Flag a cash problem with one of this agency's agents (applies trust penalty).
  * Body: { agentId, type: 'cash_shortfall' | 'other', amount?, note }
  */
-router.post('/cod/discrepancies', AgencyCodController.raiseDiscrepancy);
+router.post('/cod/discrepancies', requirePermission('cod.manage'), AgencyCodController.raiseDiscrepancy);
 
 /** GET /api/agency/cod/discrepancies — this agency's flags. Query: status?, agentId?, page?, limit? */
-router.get('/cod/discrepancies', AgencyCodController.listDiscrepancies);
+router.get('/cod/discrepancies', requirePermission('cod.manage'), AgencyCodController.listDiscrepancies);
 
 // ─── Notifications (multi-channel; see agency-notification.model.ts) ─────────
 
 /** GET /api/agency/notifications */
-router.get('/notifications', AgencyNotificationController.listNotifications);
+router.get('/notifications', requirePermission.personal(), AgencyNotificationController.listNotifications);
 
 /** PATCH /api/agency/notifications/:id/read */
-router.patch('/notifications/:id/read', AgencyNotificationController.markAsRead);
+router.patch('/notifications/:id/read', requirePermission.personal(), AgencyNotificationController.markAsRead);
 
 /** POST /api/agency/notifications/read-all */
-router.post('/notifications/read-all', AgencyNotificationController.markAllAsRead);
+router.post('/notifications/read-all', requirePermission.personal(), AgencyNotificationController.markAllAsRead);
 
 /** GET /api/agency/notification-preferences */
-router.get('/notification-preferences', AgencyNotificationController.getPreferences);
+router.get('/notification-preferences', requirePermission.personal(), AgencyNotificationController.getPreferences);
 
 /** PATCH /api/agency/notification-preferences */
-router.patch('/notification-preferences', AgencyNotificationController.updatePreferences);
+// The business's secondary channel is the OWNER's choice; staff must not change it (§ 7).
+router.patch('/notification-preferences', requirePermission.ownerOnly(), AgencyNotificationController.updatePreferences);
 
 /**
  * POST /api/agency/devices — register/refresh an FCM device token.
  * DELETE /api/agency/devices — unregister a device token (e.g. on logout).
  * Reuses the existing, already role-agnostic DeviceTokenController as-is.
  */
-router.post('/devices', DeviceTokenController.register);
-router.delete('/devices', DeviceTokenController.unregister);
+router.post('/devices', requirePermission.personal(), DeviceTokenController.register);
+router.delete('/devices', requirePermission.personal(), DeviceTokenController.unregister);
 
 // ─── Legacy / Backward Compatibility ──────────────────────────────────────────
 
 /** GET /api/agency/profile/completion-status (kept for backward compat) */
-router.get('/profile/completion-status', AgencyProfileController.getCompletionStatus);
+router.get('/profile/completion-status', requirePermission.personal(), AgencyProfileController.getCompletionStatus);
 
 /**
  * GET /api/agency/vendors (legacy — narrower than the connections view)
@@ -379,13 +387,13 @@ router.get('/profile/completion-status', AgencyProfileController.getCompletionSt
  * override never appears here. See GET /api/agency/vendor-connections?status=active
  * for the full "who's connected to me" view.
  */
-router.get('/vendors', AgencyNetworkController.listVendors);
+router.get('/vendors', requirePermission('vendors.manage'), AgencyNetworkController.listVendors);
 
 /**
  * GET /api/agency/products (legacy)
  * Products this agency is set up to deliver: explicit per-product override to
  * this agency OR inherited via a vendor's default. Read-only.
  */
-router.get('/products', AgencyNetworkController.listProducts);
+router.get('/products', requirePermission('vendors.manage'), AgencyNetworkController.listProducts);
 
 export default router;

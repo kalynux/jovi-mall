@@ -5,6 +5,7 @@ import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
 import { asyncHandler } from '../../../api/middlewares/async-handler';
 import { requireAuth } from '../../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { payLinkService } from '../services/pay-link.service';
 import { InitiatePaymentRequestSchema, VerifyPaymentSchema, AuthorizePaymentSchema } from '../validators/payment.validators';
 import { deriveProviderOrThrow } from '../services/payment-routing.service';
@@ -201,7 +202,10 @@ router.get('/session/:token', asyncHandler(async (req: Request, res: Response) =
  * A second call REPLACES the first — see `PayLinkService.mint`. That is how "the customer
  * lost the message" is answered safely.
  */
-router.post('/:transactionId/pay-link', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): `billing.manage` on the two authenticated routes. A
+// vendor/agency session owns a transaction through its ROLE ENTITY, and the business's own
+// transactions are plan purchases and top-ups. Customer sessions pass untouched.
+router.post('/:transactionId/pay-link', requireAuth, requirePermission('billing.manage'), asyncHandler(async (req: Request, res: Response) => {
   const { transactionId } = req.params;
   await assertTransactionOwnedByCaller(transactionId, req);
 
@@ -229,7 +233,7 @@ router.post('/:transactionId/pay-link', requireAuth, asyncHandler(async (req: Re
  *   transaction: { ... }
  * }
  */
-router.get('/:transactionId', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+router.get('/:transactionId', requireAuth, requirePermission('billing.manage'), asyncHandler(async (req: Request, res: Response) => {
   const { transactionId } = req.params;
 
   const transaction = await assertTransactionOwnedByCaller(transactionId, req, '-rawGatewayPayloads');

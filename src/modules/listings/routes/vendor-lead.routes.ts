@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorLeadController } from '../controllers/vendor-lead.controller';
 
 /**
@@ -20,9 +21,11 @@ router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): PROVIDER — leads are a provider's.
 router.use(requireVendorKind('provider'));
 
-router.get('/', VendorLeadController.list);
-router.post('/:leadId/call-me', VendorLeadController.callMe);
-router.post('/:leadId/message', VendorLeadController.message);
-router.post('/:leadId/report', VendorLeadController.report);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): `leads.read` — § 3.2 puts the leads AND the lead
+// reports under it, and there is no leads.manage key.
+router.get('/', requirePermission('leads.read'), VendorLeadController.list);
+router.post('/:leadId/call-me', requirePermission('leads.read'), VendorLeadController.callMe);
+router.post('/:leadId/message', requirePermission('leads.read'), VendorLeadController.message);
+router.post('/:leadId/report', requirePermission('leads.read'), VendorLeadController.report);
 
 export default router;

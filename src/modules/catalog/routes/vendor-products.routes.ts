@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { uploadSingle } from '../../../api/middlewares/upload.middleware';
 import { VendorProductController } from '../controllers/vendor-product.controller';
 import { VendorProductShareController } from '../controllers/vendor-product-share.controller';
@@ -46,7 +47,7 @@ router.use(requireVendorKind('seller'));
  * - page: number
  * - limit: number
  */
-router.get('/', VendorProductController.listProducts);
+router.get('/', requirePermission('catalog.read'), VendorProductController.listProducts);
 
 /**
  * POST /api/vendor/products
@@ -62,7 +63,7 @@ router.get('/', VendorProductController.listProducts);
  *   serviceConfig?
  * }
  */
-router.post('/', VendorProductController.createProduct);
+router.post('/', requirePermission('catalog.manage'), VendorProductController.createProduct);
 
 /**
  * ==========================================
@@ -82,26 +83,26 @@ router.post('/', VendorProductController.createProduct);
  * Declared before '/:id/...' routes: '/simple' is a literal single segment and
  * would otherwise be a candidate for the ':id' parameter on any same-shape route.
  */
-router.post('/simple', VendorSimpleProductController.createSimpleProduct);
+router.post('/simple', requirePermission('catalog.manage'), VendorSimpleProductController.createSimpleProduct);
 
 /**
  * PATCH /api/vendor/products/:id/simple
  * Edit a simple product and its single variant from one flat body.
  * 409 CATALOG_PRODUCT_NOT_SIMPLE_MODE on an advanced product.
  */
-router.patch('/:id/simple', requireProductEditable, VendorSimpleProductController.updateSimpleProduct);
+router.patch('/:id/simple', requirePermission('catalog.manage'), requireProductEditable, VendorSimpleProductController.updateSimpleProduct);
 
 /**
  * POST /api/vendor/products/:id/convert-to-advanced
  * Unlock the full variant/option API for a simple product. Idempotent, one-way.
  */
-router.post('/:id/convert-to-advanced', requireProductEditable, VendorSimpleProductController.convertToAdvanced);
+router.post('/:id/convert-to-advanced', requirePermission('catalog.manage'), requireProductEditable, VendorSimpleProductController.convertToAdvanced);
 
 /**
  * GET /api/vendor/products/:id
  * Get a single product
  */
-router.get('/:id', VendorProductController.getProduct);
+router.get('/:id', requirePermission('catalog.read'), VendorProductController.getProduct);
 
 /**
  * PATCH /api/vendor/products/:id
@@ -117,7 +118,7 @@ router.get('/:id', VendorProductController.getProduct);
  *   serviceConfig?
  * }
  */
-router.patch('/:id', requireProductEditable, VendorProductController.updateProduct);
+router.patch('/:id', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.updateProduct);
 
 /**
  * PATCH /api/vendor/products/:id/status
@@ -129,7 +130,7 @@ router.patch('/:id', requireProductEditable, VendorProductController.updateProdu
  * - Cannot activate digital product without asset
  * - Cannot activate service product without duration
  */
-router.patch('/:id/status', requireProductEditable, VendorProductController.changeStatus);
+router.patch('/:id/status', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.changeStatus);
 
 /**
  * PATCH /api/vendor/products/:id/default-variant
@@ -140,7 +141,7 @@ router.patch('/:id/status', requireProductEditable, VendorProductController.chan
  * The default variant is auto-set to the first created variant.
  * Use this endpoint to manually reassign it.
  */
-router.patch('/:id/default-variant', requireProductEditable, VendorProductController.setDefaultVariant);
+router.patch('/:id/default-variant', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.setDefaultVariant);
 
 /**
  * POST /api/vendor/products/:id/duplicate
@@ -151,7 +152,7 @@ router.patch('/:id/default-variant', requireProductEditable, VendorProductContro
  * - title = "Original title (copy)"
  * - slug = intelligent collision prevention (original-slug-copy, -copy-2, etc.)
  */
-router.post('/:id/duplicate', requireProductEditable, VendorProductController.duplicateProduct);
+router.post('/:id/duplicate', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.duplicateProduct);
 
 /**
  * POST /:id/share — body `{ channel: 'whatsapp' | 'telegram' }`.
@@ -164,7 +165,7 @@ router.post('/:id/duplicate', requireProductEditable, VendorProductController.du
  * Not behind `requireProductEditable`: sharing reads a product, it does not edit one, and
  * an `active` product is exactly the one a vendor wants to send.
  */
-router.post('/:id/share', VendorProductShareController.share);
+router.post('/:id/share', requirePermission('catalog.manage'), VendorProductShareController.share);
 
 /**
  * DELETE /api/vendor/products/:id
@@ -176,7 +177,7 @@ router.post('/:id/share', VendorProductShareController.share);
  * "archive"; giving it permanent-delete semantics would turn each of those buttons into an
  * irreversible delete. Permanent deletion is the separate route below.
  */
-router.delete('/:id', requireProductEditable, VendorProductController.archiveProduct);
+router.delete('/:id', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.archiveProduct);
 
 /**
  * DELETE /api/vendor/products/:id/permanent — body `{ confirm: true }`
@@ -187,7 +188,7 @@ router.delete('/:id', requireProductEditable, VendorProductController.archivePro
  * Behind `requireProductEditable`: a vectorisation in flight would call back onto a
  * product that no longer exists.
  */
-router.delete('/:id/permanent', requireProductEditable, VendorProductController.deleteProductPermanently);
+router.delete('/:id/permanent', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.deleteProductPermanently);
 
 /**
  * ==========================================
@@ -199,7 +200,7 @@ router.delete('/:id/permanent', requireProductEditable, VendorProductController.
  * GET /api/vendor/products/:id/vectorisation/status
  * Read the current vectorisation snapshot for a product.
  */
-router.get('/:id/vectorisation/status', VendorProductController.getVectorisationStatus);
+router.get('/:id/vectorisation/status', requirePermission('catalog.read'), VendorProductController.getVectorisationStatus);
 
 /**
  * PATCH /api/vendor/products/:id/vectorisation
@@ -216,7 +217,7 @@ router.get('/:id/vectorisation/status', VendorProductController.getVectorisation
  *
  * Blocked while vectorisationStatus === 'pending'.
  */
-router.patch('/:id/vectorisation', requireProductEditable, VendorProductController.setVectorisation);
+router.patch('/:id/vectorisation', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.setVectorisation);
 
 /**
  * POST /api/vendor/products/:id/vectorisation/retry
@@ -224,7 +225,7 @@ router.patch('/:id/vectorisation', requireProductEditable, VendorProductControll
  *
  * Blocked while vectorisationStatus === 'pending'.
  */
-router.post('/:id/vectorisation/retry', requireProductEditable, VendorProductController.retryVectorisation);
+router.post('/:id/vectorisation/retry', requirePermission('catalog.manage'), requireProductEditable, VendorProductController.retryVectorisation);
 
 /**
  * ==========================================
@@ -240,7 +241,7 @@ router.post('/:id/vectorisation/retry', requireProductEditable, VendorProductCon
  *   productIds: string[]
  * }
  */
-router.post('/bulk/archive', VendorProductController.bulkArchive);
+router.post('/bulk/archive', requirePermission('catalog.manage'), VendorProductController.bulkArchive);
 
 /**
  * POST /api/vendor/products/bulk/status
@@ -253,7 +254,7 @@ router.post('/bulk/archive', VendorProductController.bulkArchive);
  * 
  * NOTE: Uses validation if status is 'active'
  */
-router.post('/bulk/status', VendorProductController.bulkStatusChange);
+router.post('/bulk/status', requirePermission('catalog.manage'), VendorProductController.bulkStatusChange);
 
 /**
  * ==========================================
@@ -274,6 +275,7 @@ router.post('/bulk/status', VendorProductController.bulkStatusChange);
  */
 router.post(
     '/:productId/variants/:variantId/digital/asset',
+    requirePermission('catalog.manage'),
     requireProductEditable,
     uploadSingle,
     VendorDigitalAssetController.uploadAsset,
@@ -286,6 +288,7 @@ router.post(
  */
 router.put(
     '/:productId/variants/:variantId/digital/asset',
+    requirePermission('catalog.manage'),
     requireProductEditable,
     uploadSingle,
     VendorDigitalAssetController.replaceAsset,
@@ -298,6 +301,7 @@ router.put(
  */
 router.delete(
     '/:productId/variants/:variantId/digital/asset',
+    requirePermission('catalog.manage'),
     requireProductEditable,
     VendorDigitalAssetController.removeAsset,
 );
@@ -309,6 +313,7 @@ router.delete(
  */
 router.patch(
     '/:productId/variants/:variantId/digital/config',
+    requirePermission('catalog.manage'),
     requireProductEditable,
     VendorDigitalAssetController.updateDigitalConfig,
 );
@@ -331,7 +336,7 @@ import { VendorVariantController } from '../controllers/vendor-variant.controlle
  *   optionValueIds?
  * }
  */
-router.post('/:id/variants', requireProductEditable, VendorVariantController.createVariant);
+router.post('/:id/variants', requirePermission('catalog.manage'), requireProductEditable, VendorVariantController.createVariant);
 
 /**
  * GET /api/vendor/products/:id/variants
@@ -339,13 +344,13 @@ router.post('/:id/variants', requireProductEditable, VendorVariantController.cre
  * 
  * Query: status?, page?, limit?
  */
-router.get('/:id/variants', VendorVariantController.listVariants);
+router.get('/:id/variants', requirePermission('catalog.read'), VendorVariantController.listVariants);
 
 /**
  * GET /api/vendor/products/:productId/variants/:variantId
  * Get a single variant
  */
-router.get('/:productId/variants/:variantId', VendorVariantController.getVariant);
+router.get('/:productId/variants/:variantId', requirePermission('catalog.read'), VendorVariantController.getVariant);
 
 /**
  * PATCH /api/vendor/products/:productId/variants/:variantId
@@ -353,7 +358,7 @@ router.get('/:productId/variants/:variantId', VendorVariantController.getVariant
  * 
  * Body: partial variant updates
  */
-router.patch('/:productId/variants/:variantId', requireProductEditable, VendorVariantController.updateVariant);
+router.patch('/:productId/variants/:variantId', requirePermission('catalog.manage'), requireProductEditable, VendorVariantController.updateVariant);
 
 /**
  * PATCH /api/vendor/products/:productId/variants/:variantId/service/config
@@ -362,6 +367,7 @@ router.patch('/:productId/variants/:variantId', requireProductEditable, VendorVa
  */
 router.patch(
     '/:productId/variants/:variantId/service/config',
+    requirePermission('catalog.manage'),
     requireProductEditable,
     VendorVariantController.updateServiceConfig,
 );
@@ -376,6 +382,7 @@ router.patch(
  */
 router.patch(
     '/:productId/variants/:variantId/status',
+    requirePermission('catalog.manage'),
     requireProductEditable,
     VendorVariantController.changeStatus,
 );
@@ -384,7 +391,7 @@ router.patch(
  * DELETE /api/vendor/products/:productId/variants/:variantId
  * Archive a variant (soft delete)
  */
-router.delete('/:productId/variants/:variantId', requireProductEditable, VendorVariantController.archiveVariant);
+router.delete('/:productId/variants/:variantId', requirePermission('catalog.manage'), requireProductEditable, VendorVariantController.archiveVariant);
 
 /**
  * ==========================================
@@ -400,13 +407,13 @@ import { VendorOptionController } from '../controllers/vendor-option.controller'
  * 
  * Body: { name, position? }
  */
-router.post('/:productId/options', requireProductEditable, VendorOptionController.createOption);
+router.post('/:productId/options', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.createOption);
 
 /**
  * GET /api/vendor/products/:productId/options
  * List all options for a product
  */
-router.get('/:productId/options', VendorOptionController.listOptions);
+router.get('/:productId/options', requirePermission('catalog.read'), VendorOptionController.listOptions);
 
 /**
  * PATCH /api/vendor/products/:productId/options/:optionId
@@ -414,7 +421,7 @@ router.get('/:productId/options', VendorOptionController.listOptions);
  * 
  * Body: { name?, position? }
  */
-router.patch('/:productId/options/:optionId', requireProductEditable, VendorOptionController.updateOption);
+router.patch('/:productId/options/:optionId', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.updateOption);
 
 /**
  * PUT /api/vendor/products/:productId/options/reorder
@@ -422,13 +429,13 @@ router.patch('/:productId/options/:optionId', requireProductEditable, VendorOpti
  * 
  * Body: { optionIds: string[] }
  */
-router.put('/:productId/options/reorder', requireProductEditable, VendorOptionController.reorderOptions);
+router.put('/:productId/options/reorder', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.reorderOptions);
 
 /**
  * DELETE /api/vendor/products/:productId/options/:optionId
  * Delete an option (cascade deletes its values)
  */
-router.delete('/:productId/options/:optionId', requireProductEditable, VendorOptionController.deleteOption);
+router.delete('/:productId/options/:optionId', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.deleteOption);
 
 /**
  * POST /api/vendor/products/:productId/options/:optionId/values
@@ -436,7 +443,7 @@ router.delete('/:productId/options/:optionId', requireProductEditable, VendorOpt
  * 
  * Body: { value }
  */
-router.post('/:productId/options/:optionId/values', requireProductEditable, VendorOptionController.createOptionValue);
+router.post('/:productId/options/:optionId/values', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.createOptionValue);
 
 /**
  * POST /api/vendor/products/:productId/options/:optionId/values/bulk
@@ -444,13 +451,13 @@ router.post('/:productId/options/:optionId/values', requireProductEditable, Vend
  * 
  * Body: { values: string[] }
  */
-router.post('/:productId/options/:optionId/values/bulk', requireProductEditable, VendorOptionController.bulkCreateOptionValues);
+router.post('/:productId/options/:optionId/values/bulk', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.bulkCreateOptionValues);
 
 /**
  * GET /api/vendor/products/:productId/options/:optionId/values
  * List all values for an option
  */
-router.get('/:productId/options/:optionId/values', VendorOptionController.listOptionValues);
+router.get('/:productId/options/:optionId/values', requirePermission('catalog.read'), VendorOptionController.listOptionValues);
 
 /**
  * PATCH /api/vendor/products/:productId/options/:optionId/values/:valueId
@@ -460,13 +467,13 @@ router.get('/:productId/options/:optionId/values', VendorOptionController.listOp
  * 
  * Safe operation — does not affect variant optionValueIds or optionSignature.
  */
-router.patch('/:productId/options/:optionId/values/:valueId', requireProductEditable, VendorOptionController.updateOptionValue);
+router.patch('/:productId/options/:optionId/values/:valueId', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.updateOptionValue);
 
 /**
  * DELETE /api/vendor/products/:productId/options/:optionId/values/:valueId
  * Delete an option value
  */
-router.delete('/:productId/options/:optionId/values/:valueId', requireProductEditable, VendorOptionController.deleteOptionValue);
+router.delete('/:productId/options/:optionId/values/:valueId', requirePermission('catalog.manage'), requireProductEditable, VendorOptionController.deleteOptionValue);
 
 
 /**
@@ -486,19 +493,19 @@ import { VendorShippingController } from '../controllers/vendor-shipping.control
  *   originZipCode, handlingDays, shippingEnabled
  * }
  */
-router.post('/:id/shipping', requireProductEditable, VendorShippingController.upsertShippingConfig);
+router.post('/:id/shipping', requirePermission('catalog.manage'), requireProductEditable, VendorShippingController.upsertShippingConfig);
 
 /**
  * GET /api/vendor/products/:id/shipping
  * Get shipping configuration
  */
-router.get('/:id/shipping', VendorShippingController.getShippingConfig);
+router.get('/:id/shipping', requirePermission('catalog.read'), VendorShippingController.getShippingConfig);
 
 /**
  * DELETE /api/vendor/products/:id/shipping
  * Delete shipping configuration
  */
-router.delete('/:id/shipping', requireProductEditable, VendorShippingController.deleteShippingConfig);
+router.delete('/:id/shipping', requirePermission('catalog.manage'), requireProductEditable, VendorShippingController.deleteShippingConfig);
 
 /**
  * ==========================================
@@ -523,32 +530,32 @@ import { VendorAvailabilityController } from '../../booking/controllers/vendor-a
  * POST /api/vendor/products/:id/availability-rules
  * Create one rule or a whole week (starts as draft — toggle it on to publish)
  */
-router.post('/:id/availability-rules', requireProductEditable, VendorAvailabilityController.createRule);
+router.post('/:id/availability-rules', requirePermission('bookings.manage'), requireProductEditable, VendorAvailabilityController.createRule);
 
 /**
  * GET /api/vendor/products/:id/availability-rules
  * List availability rules
  */
-router.get('/:id/availability-rules', VendorAvailabilityController.listRules);
+router.get('/:id/availability-rules', requirePermission('bookings.read'), VendorAvailabilityController.listRules);
 
 /**
  * PATCH /api/vendor/products/availability-rules/:ruleId
  * Update availability rule (day/times/timezone; use /toggle for the active flag)
  */
-router.patch('/availability-rules/:ruleId', VendorAvailabilityController.updateRule);
+router.patch('/availability-rules/:ruleId', requirePermission('bookings.manage'), VendorAvailabilityController.updateRule);
 
 /**
  * PATCH /api/vendor/products/availability-rules/:ruleId/toggle
  * Set availability rule active state (body: { isActive: boolean })
  */
-router.patch('/availability-rules/:ruleId/toggle', VendorAvailabilityController.toggleRule);
+router.patch('/availability-rules/:ruleId/toggle', requirePermission('bookings.manage'), VendorAvailabilityController.toggleRule);
 
 
 /**
  * DELETE /api/vendor/products/availability-rules/:ruleId
  * Delete availability rule (soft delete)
  */
-router.delete('/availability-rules/:ruleId', VendorAvailabilityController.deleteRule);
+router.delete('/availability-rules/:ruleId', requirePermission('bookings.manage'), VendorAvailabilityController.deleteRule);
 
 /**
  * ==========================================
@@ -566,6 +573,6 @@ router.delete('/availability-rules/:ruleId', VendorAvailabilityController.delete
  * this one was missed — the same half-corrected-page failure mode, one file over.
  * Contract: `api-doc/vendor/calendar.md` § Per-product calendar status.
  */
-router.get('/:id/service/calendar-status', VendorServiceCalendarController.getCalendarStatus);
+router.get('/:id/service/calendar-status', requirePermission('bookings.read'), VendorServiceCalendarController.getCalendarStatus);
 
 export default router;

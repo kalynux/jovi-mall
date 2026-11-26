@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { requireServiceToken } from '../../agents/middlewares/service-token.middleware';
 import { TrackingController } from '../controllers/tracking.controller';
 
@@ -40,6 +41,13 @@ router.use(requireAuth);
  * the caller may currently see the live location of. Consumed by the
  * geo-tracker service, forwarding the caller's access token.
  */
-router.get('/visible-agents', TrackingController.getVisibleAgents);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): `tracking.view`. A team member without it gets the
+// EMPTY SET with a 200 — never a 403, which geo-tracker would read as an authorization failure
+// (§ 7). Owners, customers, agents and admins pass untouched.
+router.get(
+  '/visible-agents',
+  requirePermission('tracking.view', { onRefused: TrackingController.noVisibleAgents }),
+  TrackingController.getVisibleAgents,
+);
 
 export default router;

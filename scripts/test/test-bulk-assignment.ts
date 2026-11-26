@@ -415,7 +415,8 @@ async function run(): Promise<void> {
   console.log('\n§8 wiring');
   const read = (p: string) => fs.readFileSync(path.join(__dirname, '../../src', p), 'utf8');
   await check('POST /api/agency/shipments/assign-agent is routed', () =>
-    /router\.post\('\/shipments\/assign-agent',\s*AgencyAssignmentController\.offerAgentBulk\)/.test(read('modules/delivery/agency.routes.ts'))
+    // `requirePermission('shipments.dispatch'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+    /router\.post\('\/shipments\/assign-agent',\s*requirePermission\('shipments\.dispatch'\),\s*AgencyAssignmentController\.offerAgentBulk\)/.test(read('modules/delivery/agency.routes.ts'))
   );
   await check('POST /api/agent/offers/accept is routed', () =>
     /router\.post\('\/offers\/accept',\s*AgentOfferController\.acceptMany\)/.test(read('modules/delivery/agent.routes.ts'))

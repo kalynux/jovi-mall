@@ -239,9 +239,11 @@ function main(): void {
 
     const meRoutes = code('modules/users/user.routes.ts');
     assert('/api/me serves the user\'s three verbs', () =>
-        ["'/closure-request', RoleClosureSelfController.get",
-            "'/closure-request/confirm', RoleClosureSelfController.confirm",
-            "'/closure-request/decline', RoleClosureSelfController.decline"].every((s) => meRoutes.includes(s)));
+        // `requirePermission.ownerOnly(), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1):
+        // closing the business is the owner's alone.
+        ["'/closure-request', requirePermission.ownerOnly(), RoleClosureSelfController.get",
+            "'/closure-request/confirm', requirePermission.ownerOnly(), RoleClosureSelfController.confirm",
+            "'/closure-request/decline', requirePermission.ownerOnly(), RoleClosureSelfController.decline"].every((s) => meRoutes.includes(s)));
 
     assert('the user\'s view names no administrator', () =>
         !/requestedBy|requested_by/.test(span(code('modules/role-closure/role-closure.dto.ts'), 'export function toSelfRoleClosureDto', '\n}\n')));

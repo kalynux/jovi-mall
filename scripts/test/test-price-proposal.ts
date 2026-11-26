@@ -367,8 +367,9 @@ assert('the calendar title reads the payment, so a paid booking is not called un
 assert('both routes are mounted, and both customer answers', () => {
     const vendor = code('booking/routes/vendor-booking.routes.ts');
     const customer = code('booking/routes/customer-booking.routes.ts');
-    return vendor.includes("router.post('/:id/price-proposal', VendorBookingController.proposePrice)")
-        && vendor.includes("router.delete('/:id/price-proposal', VendorBookingController.withdrawPrice)")
+    // `requirePermission('bookings.manage'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+    return vendor.includes("router.post('/:id/price-proposal', requirePermission('bookings.manage'), VendorBookingController.proposePrice)")
+        && vendor.includes("router.delete('/:id/price-proposal', requirePermission('bookings.manage'), VendorBookingController.withdrawPrice)")
         && customer.includes("router.post('/:id/price-proposal/accept', CustomerBookingController.acceptPrice)")
         && customer.includes("router.post('/:id/price-proposal/decline', CustomerBookingController.declinePrice)");
 });

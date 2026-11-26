@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import {
   AgencyTransactionController,
   AgentTransactionController,
@@ -12,7 +13,7 @@ import {
 export const agencyTransactionRouter = Router();
 agencyTransactionRouter.use(requireAuth);
 agencyTransactionRouter.use(requireRole(['agency']));
-agencyTransactionRouter.get('/', AgencyTransactionController.list);
+agencyTransactionRouter.get('/', requirePermission('money.read'), AgencyTransactionController.list);
 
 export const agentTransactionRouter = Router();
 agentTransactionRouter.use(requireAuth);

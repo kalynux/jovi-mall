@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middlewares/auth.middleware';
+import { requirePermission } from '../middlewares/team-permission.middleware';
 import { FileUploadController, uploadMultiple, uploadVideos } from '../controllers/file-upload.controller';
 import { FileManagementController } from '../controllers/file-management.controller';
 
@@ -25,6 +26,15 @@ const router = Router();
 // Apply authentication to all routes
 router.use(requireAuth);
 
+/*
+ * Team permission (TEAM-ACCOUNTS-PLAN WP-1): every route is `personal()`. Files are the plumbing
+ * of many editors (product media, store logo, ticket attachments, avatars) with different keys,
+ * and one declaration cannot name them all — so the permission is checked where a file is
+ * ATTACHED (the product / store / ticket write), never here. What is left is safe for any
+ * session: an upload only spends quota, a rename touches `originalName` only, and a delete
+ * refuses a file that still has a live reference.
+ */
+
 // === UPLOAD ===
 
 /**
@@ -45,7 +55,7 @@ router.use(requireAuth);
  * - 400: No files, validation error
  * - 413: File exceeds role limit
  */
-router.post('/upload', uploadMultiple, FileUploadController.uploadFiles);
+router.post('/upload', requirePermission.personal(), uploadMultiple, FileUploadController.uploadFiles);
 
 /**
  * POST /api/files/upload/video
@@ -62,7 +72,7 @@ router.post('/upload', uploadMultiple, FileUploadController.uploadFiles);
  * - 400: No files, too many files, unsupported type
  * - 413: A video exceeds the 70 MB limit
  */
-router.post('/upload/video', uploadVideos, FileUploadController.uploadVideos);
+router.post('/upload/video', requirePermission.personal(), uploadVideos, FileUploadController.uploadVideos);
 
 // === CRUD MANAGEMENT ===
 
@@ -71,7 +81,7 @@ router.post('/upload/video', uploadVideos, FileUploadController.uploadVideos);
  * Storage usage + plan limit summary for the authenticated owner.
  * MUST be before /:id to avoid routing conflict.
  */
-router.get('/storage', FileManagementController.getStorageSummary);
+router.get('/storage', requirePermission.personal(), FileManagementController.getStorageSummary);
 
 /**
  * GET /api/files
@@ -79,25 +89,25 @@ router.get('/storage', FileManagementController.getStorageSummary);
  * filtering (mimeType/category, provider, ownerType, size & date ranges) and
  * sorting. See ListFilesQuerySchema for the supported query parameters.
  */
-router.get('/', FileManagementController.listFiles);
+router.get('/', requirePermission.personal(), FileManagementController.listFiles);
 
 /**
  * GET /api/files/:id
  * Get single file metadata by ID
  */
-router.get('/:id', FileManagementController.getFile);
+router.get('/:id', requirePermission.personal(), FileManagementController.getFile);
 
 /**
  * PATCH /api/files/:id
  * Update file metadata (originalName only)
  */
-router.patch('/:id', FileManagementController.updateFile);
+router.patch('/:id', requirePermission.personal(), FileManagementController.updateFile);
 
 /**
  * DELETE /api/files/:id
  * Soft delete file (mark for garbage collection)
  * Only works if the file has no live references
  */
-router.delete('/:id', FileManagementController.deleteFile);
+router.delete('/:id', requirePermission.personal(), FileManagementController.deleteFile);
 
 export default router;

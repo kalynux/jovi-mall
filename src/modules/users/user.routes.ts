@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { UserController } from './user.controller';
 import { ContactChangeController } from './contact-change.controller';
 import { PhoneVerificationController } from '../phone-verification/phone-verification.controller';
@@ -22,7 +23,7 @@ router.use(requireAuth);
  * Change the authenticated user's password (any role).
  * Body: { oldPassword, newPassword }
  */
-router.patch('/password', UserController.updatePassword);
+router.patch('/password', requirePermission.personal(), UserController.updatePassword);
 
 /**
  * Contact change — /api/me/{contact,email,phone} (Phase 6 · 6.D.1)
@@ -38,14 +39,14 @@ router.patch('/password', UserController.updatePassword);
  * `:param` sibling, so no ordering hazard exists today. Keep it that way: a `/:id` added
  * under `/email/` later must be declared AFTER these.
  */
-router.get('/contact', ContactChangeController.getState);
+router.get('/contact', requirePermission.personal(), ContactChangeController.getState);
 
-router.patch('/email', ContactChangeController.requestEmail);
-router.delete('/email/pending', ContactChangeController.cancelEmail);
+router.patch('/email', requirePermission.personal(), ContactChangeController.requestEmail);
+router.delete('/email/pending', requirePermission.personal(), ContactChangeController.cancelEmail);
 
-router.patch('/phone', ContactChangeController.requestPhone);
-router.post('/phone/confirm', ContactChangeController.confirmPhone);
-router.delete('/phone/pending', ContactChangeController.cancelPhone);
+router.patch('/phone', requirePermission.personal(), ContactChangeController.requestPhone);
+router.post('/phone/confirm', requirePermission.personal(), ContactChangeController.confirmPhone);
+router.delete('/phone/pending', requirePermission.personal(), ContactChangeController.cancelPhone);
 
 /**
  * WhatsApp OTP — the SECOND proof of a phone number.
@@ -65,9 +66,9 @@ router.delete('/phone/pending', ContactChangeController.cancelPhone);
  * ⚠ Every segment here is a LITERAL and no `:param` is declared under `/phone`, so nothing
  * shadows anything. Check that again before adding `/phone/:id`.
  */
-router.get('/phone/verify', PhoneVerificationController.state);
-router.post('/phone/verify/request', PhoneVerificationController.request);
-router.post('/phone/verify/confirm', PhoneVerificationController.confirm);
+router.get('/phone/verify', requirePermission.personal(), PhoneVerificationController.state);
+router.post('/phone/verify/request', requirePermission.personal(), PhoneVerificationController.request);
+router.post('/phone/verify/confirm', requirePermission.personal(), PhoneVerificationController.confirm);
 
 /**
  * POST /api/me/close
@@ -82,7 +83,7 @@ router.post('/phone/verify/confirm', PhoneVerificationController.confirm);
  * POST rather than DELETE: the account row is not removed, and `DELETE /api/me` would
  * promise on the wire exactly the thing the design refuses to do.
  */
-router.post('/close', UserController.closeAccount);
+router.post('/close', requirePermission.personal(), UserController.closeAccount);
 
 /**
  * Administrator-requested role closure — ADR-A10. Answered by the account owner, signed in
@@ -94,9 +95,10 @@ router.post('/close', UserController.closeAccount);
  *
  * Literal segments only; no `:param` sits under `/closure-request`.
  */
-router.get('/closure-request', RoleClosureSelfController.get);
-router.post('/closure-request/confirm', RoleClosureSelfController.confirm);
-router.post('/closure-request/decline', RoleClosureSelfController.decline);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): closing the BUSINESS is `business.close`, owner-only.
+router.get('/closure-request', requirePermission.ownerOnly(), RoleClosureSelfController.get);
+router.post('/closure-request/confirm', requirePermission.ownerOnly(), RoleClosureSelfController.confirm);
+router.post('/closure-request/decline', requirePermission.ownerOnly(), RoleClosureSelfController.decline);
 
 /**
  * Messaging connections — /api/me/connections

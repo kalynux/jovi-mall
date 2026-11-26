@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { productBookingService } from '../domain/services/booking/product-booking.instance';
 import { requireAuth } from '../../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { asyncHandler } from '../../../api/middlewares/async-handler';
 import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
@@ -50,7 +51,9 @@ router.get('/:productId/availability', asyncHandler(async (req: Request, res: Re
  * 
  * Lock a slot for booking (requires authentication)
  */
-router.post('/:productId/slots/:slotId/lock', requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): the three authenticated routes are `personal()` —
+// they act for the PERSON booking (`req.auth.user.id`), never for a business.
+router.post('/:productId/slots/:slotId/lock', requireAuth, requirePermission.personal(), asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const { slotId } = req.params;
   const userId = req.auth?.user?.id;
 
@@ -89,7 +92,7 @@ router.post('/:productId/slots/:slotId/lock', requireAuth, asyncHandler(async (r
  *   addressId — one of the customer's saved addresses; REQUIRED when the service happens at the
  *   customer's address (`422 BOOKING_ADDRESS_REQUIRED`), ignored otherwise.
  */
-router.post('/:productId/book', requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:productId/book', requireAuth, requirePermission.personal(), asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const { productId } = req.params;
   const { slotId, metadata } = req.body;
   const addressId = typeof req.body?.addressId === 'string' ? req.body.addressId : null;
@@ -177,7 +180,7 @@ router.post('/:productId/book', requireAuth, asyncHandler(async (req: Request, r
  * 
  * Release a slot lock (requires authentication)
  */
-router.post('/:productId/slots/:slotId/unlock', requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:productId/slots/:slotId/unlock', requireAuth, requirePermission.personal(), asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const { slotId } = req.params;
 
   const userId = req.auth?.user?.id;

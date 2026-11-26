@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { buildReviewController } from '../controllers/review.controller';
 
 const router = Router();
@@ -28,12 +29,12 @@ router.use(requireRole(['vendor']));
 router.use(requireVendorKind('seller'));
 
 /** POST /api/vendor/reviews — `subjectType` must be `delivery`. */
-router.post('/', controller.create);
+router.post('/', requirePermission('reviews.reply'), controller.create);
 
 /** GET /api/vendor/reviews/eligibility?subjectType=delivery&subjectId=<shipmentId> */
-router.get('/eligibility', controller.eligibility);
+router.get('/eligibility', requirePermission('reviews.reply'), controller.eligibility);
 
 /** GET /api/vendor/reviews — this vendor's own reviews, every status. */
-router.get('/', controller.list);
+router.get('/', requirePermission('reviews.reply'), controller.list);
 
 export default router;

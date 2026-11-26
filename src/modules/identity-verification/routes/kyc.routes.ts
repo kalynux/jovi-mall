@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { KycRole } from '../domain/kyc-subject';
 import { KycController, uploadKycDocuments } from '../controllers/kyc.controller';
 
@@ -34,9 +35,12 @@ export function buildKycRouter(role: KycRole): Router {
     // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): BOTH — identity verification applies to a
     // provider as to a seller. A no-op for the agency and agent instances (not vendor sessions).
     router.use(requireVendorKind('both'));
+    // Team permission (TEAM-ACCOUNTS-PLAN WP-1): identity verification is `kyc.manage`, which is
+    // OWNER-ONLY on both business types — every route below declares `ownerOnly()`. A no-op for
+    // the agent instance (not a business session).
 
     /** The whole record — the documents, the addresses, the verdict. */
-    router.get('/', controller.get);
+    router.get('/', requirePermission.ownerOnly(), controller.get);
 
     /**
      * The typed half: the identity number and the geocoded home address.
@@ -44,7 +48,7 @@ export function buildKycRouter(role: KycRole): Router {
      * PATCH rather than PUT, and both fields `clearable`: an applicant who typed the wrong
      * number must be able to take it back rather than blank it with a space.
      */
-    router.patch('/', controller.updateDetails);
+    router.patch('/', requirePermission.ownerOnly(), controller.updateDetails);
 
     /**
      * Read back one of the caller's OWN documents.
@@ -53,7 +57,7 @@ export function buildKycRouter(role: KycRole): Router {
      * tree is off `express.static`, so this is the applicant's only door to the bytes — a
      * `FileDetail` from the read above carries `url: null` by construction.
      */
-    router.get('/documents/:fileId/content', controller.content);
+    router.get('/documents/:fileId/content', requirePermission.ownerOnly(), controller.content);
 
     /**
      * Upload to a slot. Multipart, field name `documents`.
@@ -62,10 +66,10 @@ export function buildKycRouter(role: KycRole): Router {
      * vocabulary is narrowed to this role's, so an agent naming `store_address_sketch` gets a
      * 400 listing the slots they do have rather than a 200 that stored nothing.
      */
-    router.post('/documents/:slot', uploadKycDocuments, controller.attach);
+    router.post('/documents/:slot', requirePermission.ownerOnly(), uploadKycDocuments, controller.attach);
 
     /** Remove one file from a slot. */
-    router.delete('/documents/:slot/:fileId', controller.detach);
+    router.delete('/documents/:slot/:fileId', requirePermission.ownerOnly(), controller.detach);
 
     /**
      * Hand the record to the reviewers — and freeze it.
@@ -74,7 +78,7 @@ export function buildKycRouter(role: KycRole): Router {
      * administration dashboard computes the estimated verdict and the reviewer decides. See
      * `core/types/kyc-documents.types.ts`.
      */
-    router.post('/submit', controller.submit);
+    router.post('/submit', requirePermission.ownerOnly(), controller.submit);
 
     return router;
 }

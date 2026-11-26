@@ -374,7 +374,8 @@ function main(): void {
     console.log('\n── The endpoint: the caller\'s own account, and nobody else\'s ──────────\n');
 
     assert('it is POST /close — not DELETE, because nothing is deleted', () =>
-        routes.includes("router.post('/close', UserController.closeAccount)")
+        // `requirePermission.personal(), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+        routes.includes("router.post('/close', requirePermission.personal(), UserController.closeAccount)")
         && !routes.includes("router.delete('/'"));
 
     assert('the account id comes from the token, never the body', () =>

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { StoreProfileController } from './controller/store-profile.controller';
 
 const router = Router();
@@ -25,7 +26,7 @@ router.use(requireVendorKind('seller'));
  * 
  * Get authenticated vendor's store profile
  */
-router.get('/', StoreProfileController.getStore);
+router.get('/', requirePermission('store.edit'), StoreProfileController.getStore);
 
 /**
  * PATCH /api/vendor/store
@@ -44,7 +45,7 @@ router.get('/', StoreProfileController.getStore);
  * NOT allowed: slug (immutable). Addresses/country live on the vendor
  * profile (business_addresses + set-once country), not on the store.
  */
-router.patch('/', StoreProfileController.updateStore);
+router.patch('/', requirePermission('store.edit'), StoreProfileController.updateStore);
 
 /**
  * PATCH /api/vendor/store/status
@@ -53,6 +54,6 @@ router.patch('/', StoreProfileController.updateStore);
  * 
  * Body: { isOpen, version }
  */
-router.patch('/status', StoreProfileController.updateStoreStatus);
+router.patch('/status', requirePermission('store.edit'), StoreProfileController.updateStoreStatus);
 
 export default router;

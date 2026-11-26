@@ -176,7 +176,8 @@ assert('both routes are mounted', () => {
     const customer = code('booking/routes/customer-booking.routes.ts');
     const vendor = code('booking/routes/vendor-booking.routes.ts');
     return customer.includes("router.post('/:id/reminder', CustomerBookingController.sendReminder)")
-        && vendor.includes("router.post('/:id/reminder', VendorBookingController.sendReminder)");
+        // `requirePermission('bookings.manage'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+        && vendor.includes("router.post('/:id/reminder', requirePermission('bookings.manage'), VendorBookingController.sendReminder)");
 });
 assert('the vendor is scoped by the VENDOR entity and the customer by the USER', () =>
     code('booking/controllers/vendor-booking.controller.ts').includes('remindCustomer(req.params.id, req.auth!.role_entity._id.toString())')

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorCategoryController } from '../controllers/category.controller';
 
 /**
@@ -17,7 +18,11 @@ router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): BOTH — listings share the product category list (plan § Shared pieces) and need its autocomplete.
 router.use(requireVendorKind('both'));
 
-router.get('/', VendorCategoryController.list);
-router.post('/check', VendorCategoryController.check);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): personal — the marketplace-wide category list and
+// a probe that writes nothing, used by BOTH kinds. `catalog.*` would lock a provider's listing
+// editors out (those keys are seller-kind, inert for a provider). The product write that
+// attaches categories is what `catalog.manage` guards.
+router.get('/', requirePermission.personal(), VendorCategoryController.list);
+router.post('/check', requirePermission.personal(), VendorCategoryController.check);
 
 export default router;

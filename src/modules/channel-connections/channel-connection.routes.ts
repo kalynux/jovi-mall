@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { ConnectionController } from './channel-connection.controller';
 import { connectionCodeRateLimiter } from '../../api/rate-limit/rate-limit.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 
 /**
  * Messaging connection routes, mounted under `/api/me` — which applies
@@ -24,7 +25,8 @@ import { connectionCodeRateLimiter } from '../../api/rate-limit/rate-limit.middl
  */
 const router = Router();
 
-router.get('/', ConnectionController.list);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): personal — a messaging connection is the PERSON's own.
+router.get('/', requirePermission.personal(), ConnectionController.list);
 
 /**
  * Redeeming is the only route here that takes a guessable secret, so it is the only one
@@ -39,8 +41,8 @@ router.get('/', ConnectionController.list);
  * The attempt counter is tighter but is keyed on the account, and accounts are free to
  * create; the IP bucket is what stops somebody registering their way to unlimited guesses.
  */
-router.post('/', connectionCodeRateLimiter, ConnectionController.redeem);
+router.post('/', connectionCodeRateLimiter, requirePermission.personal(), ConnectionController.redeem);
 
-router.delete('/:channel', ConnectionController.disconnect);
+router.delete('/:channel', requirePermission.personal(), ConnectionController.disconnect);
 
 export default router;

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { StorageInvoiceController } from './controllers/storage-invoice.controller';
 
 /**
@@ -27,10 +28,10 @@ agencyStorageInvoiceRoutes.use(requireRole(['agency']));
  * Query: page, limit, status (`open` | `settled` | `void`), periodKey (`YYYY-MM`), vendorId.
  * Newest period first. Lines are on the detail only.
  */
-agencyStorageInvoiceRoutes.get('/', StorageInvoiceController.listForAgency);
+agencyStorageInvoiceRoutes.get('/', requirePermission('vendors.manage'), StorageInvoiceController.listForAgency);
 
 /** GET /api/agency/storage-invoices/:id — with every line. */
-agencyStorageInvoiceRoutes.get('/:id', StorageInvoiceController.getForAgency);
+agencyStorageInvoiceRoutes.get('/:id', requirePermission('vendors.manage'), StorageInvoiceController.getForAgency);
 
 /**
  * POST /api/agency/storage-invoices/:id/settle
@@ -39,7 +40,7 @@ agencyStorageInvoiceRoutes.get('/:id', StorageInvoiceController.getForAgency);
  * answers `409 STORAGE_INVOICE_NOT_OPEN`, never a 404 — it is right there, it is just not
  * in that state.
  */
-agencyStorageInvoiceRoutes.post('/:id/settle', StorageInvoiceController.settle);
+agencyStorageInvoiceRoutes.post('/:id/settle', requirePermission('vendors.manage'), StorageInvoiceController.settle);
 
 /**
  * POST /api/agency/storage-invoices/:id/void
@@ -47,7 +48,7 @@ agencyStorageInvoiceRoutes.post('/:id/settle', StorageInvoiceController.settle);
  * Body: `{ reason }` — required. The statement is kept, never deleted: a missing month is
  * indistinguishable from a month nobody billed, and this is the record that tells them apart.
  */
-agencyStorageInvoiceRoutes.post('/:id/void', StorageInvoiceController.void);
+agencyStorageInvoiceRoutes.post('/:id/void', requirePermission('vendors.manage'), StorageInvoiceController.void);
 
 export const vendorStorageInvoiceRoutes = Router();
 
@@ -64,7 +65,7 @@ vendorStorageInvoiceRoutes.use(requireVendorKind('seller'));
  * state nobody here could resolve. A vendor who disagrees takes it up with the agency, which
  * is where the arrangement lives.
  */
-vendorStorageInvoiceRoutes.get('/', StorageInvoiceController.listForVendor);
+vendorStorageInvoiceRoutes.get('/', requirePermission('delivery.manage'), StorageInvoiceController.listForVendor);
 
 /** GET /api/vendor/storage-invoices/:id — with every line. */
-vendorStorageInvoiceRoutes.get('/:id', StorageInvoiceController.getForVendor);
+vendorStorageInvoiceRoutes.get('/:id', requirePermission('delivery.manage'), StorageInvoiceController.getForVendor);

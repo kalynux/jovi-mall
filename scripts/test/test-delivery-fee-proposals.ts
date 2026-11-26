@@ -522,7 +522,8 @@ function main(): void {
   const agencyRoutes = src('src/modules/delivery/agency.routes.ts');
   const agentRoutes = src('src/modules/delivery/agent.routes.ts');
   assert('PATCH edit routes exist for agency and agent', () =>
-    agencyRoutes.includes("router.patch('/shipments/:id/delivery-fee-proposals/:proposalId', AgencyDeliveryFeeProposalController.edit)")
+    // `requirePermission('shipments.dispatch'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+    agencyRoutes.includes("router.patch('/shipments/:id/delivery-fee-proposals/:proposalId', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.edit)")
     && agentRoutes.includes("router.patch('/shipments/:id/delivery-fee-proposals/:proposalId', AgentDeliveryFeeProposalController.edit)"));
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -552,7 +553,7 @@ function main(): void {
   assert('a change-agency difference does not spend the agency’s two-proposal cap', () =>
     src('src/modules/delivery-fee-proposals/repositories/delivery-fee-proposal.repository.ts').includes("origin: { $ne: 'change_agency' }"));
   assert('vendor cover route exists', () =>
-    src('src/modules/vendor/routes.ts').includes("router.post('/orders/:id/delivery-fee-proposals/:proposalId/cover', SELLER, VendorDeliveryFeeProposalController.cover)"));
+    src('src/modules/vendor/routes.ts').includes("router.post('/orders/:id/delivery-fee-proposals/:proposalId/cover', SELLER, requirePermission('delivery.manage'), VendorDeliveryFeeProposalController.cover)"));
   for (const code of ['DELIVERY_FEE_PROPOSAL_DIRECTION_CHANGED', 'DELIVERY_FEE_TOPUP_IN_PROGRESS', 'DELIVERY_FEE_TOPUP_NOT_DUE', 'DELIVERY_FEE_PROPOSAL_ORDER_NOT_PAID']) {
     assert(`${code} exists and has a default message`, () =>
       (ERROR_CODES as Record<string, string>)[code] === code && !!(DEFAULT_ERROR_MESSAGES as Record<string, string>)[code]);
@@ -643,15 +644,16 @@ function main(): void {
 
   const routes14: Array<[string, string]> = [
     // `SELLER, ` is the vendor-kind declaration (SERVICE-LISTINGS-PLAN § C-1): orders are a seller's.
-    ['src/modules/vendor/routes.ts', "router.post('/orders/:id/shipments/:shipmentId/delivery-fee-proposals', SELLER, VendorPayerProposalController.propose)"],
-    ['src/modules/vendor/routes.ts', "router.patch('/orders/:id/delivery-fee-proposals/:proposalId', SELLER, VendorPayerProposalController.edit)"],
-    ['src/modules/vendor/routes.ts', "router.post('/orders/:id/delivery-fee-proposals/:proposalId/withdraw', SELLER, VendorPayerProposalController.withdraw)"],
+    // `requirePermission(…), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+    ['src/modules/vendor/routes.ts', "router.post('/orders/:id/shipments/:shipmentId/delivery-fee-proposals', SELLER, requirePermission('delivery.manage'), VendorPayerProposalController.propose)"],
+    ['src/modules/vendor/routes.ts', "router.patch('/orders/:id/delivery-fee-proposals/:proposalId', SELLER, requirePermission('delivery.manage'), VendorPayerProposalController.edit)"],
+    ['src/modules/vendor/routes.ts', "router.post('/orders/:id/delivery-fee-proposals/:proposalId/withdraw', SELLER, requirePermission('delivery.manage'), VendorPayerProposalController.withdraw)"],
     ['src/modules/orders/customer-order.routes.ts', "router.post('/:id/shipments/:shipmentId/delivery-fee-proposals', CustomerPayerProposalController.propose)"],
     ['src/modules/orders/customer-order.routes.ts', "router.patch('/:id/delivery-fee-proposals/:proposalId', CustomerPayerProposalController.edit)"],
     ['src/modules/orders/customer-order.routes.ts', "router.post('/:id/delivery-fee-proposals/:proposalId/withdraw', CustomerPayerProposalController.withdraw)"],
-    ['src/modules/delivery/agency.routes.ts', "router.get('/delivery-fee-proposals', AgencyDeliveryFeeProposalInboxController.list)"],
-    ['src/modules/delivery/agency.routes.ts', "router.post('/shipments/:id/delivery-fee-proposals/:proposalId/approve', AgencyDeliveryFeeProposalController.approve)"],
-    ['src/modules/delivery/agency.routes.ts', "router.post('/shipments/:id/delivery-fee-proposals/:proposalId/reject', AgencyDeliveryFeeProposalController.reject)"],
+    ['src/modules/delivery/agency.routes.ts', "router.get('/delivery-fee-proposals', requirePermission('shipments.read'), AgencyDeliveryFeeProposalInboxController.list)"],
+    ['src/modules/delivery/agency.routes.ts', "router.post('/shipments/:id/delivery-fee-proposals/:proposalId/approve', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.approve)"],
+    ['src/modules/delivery/agency.routes.ts', "router.post('/shipments/:id/delivery-fee-proposals/:proposalId/reject', requirePermission('shipments.dispatch'), AgencyDeliveryFeeProposalController.reject)"],
     ['src/modules/delivery/agent.routes.ts', "router.post('/shipments/:id/delivery-fee-proposals/:proposalId/approve', AgentDeliveryFeeProposalController.approve)"],
     ['src/modules/delivery/agent.routes.ts', "router.post('/shipments/:id/delivery-fee-proposals/:proposalId/reject', AgentDeliveryFeeProposalController.reject)"],
   ];
