@@ -653,6 +653,12 @@ router.use('/me/listing-consents', customerListingConsentRoutes);
 import meReferralRoutes from '../modules/referrals/routes/me-referral.routes';
 router.use('/me/referral', meReferralRoutes);
 
+// Team accounts (TEAM-ACCOUNTS-PLAN § WP-5): the person's workspaces and what the current
+// session may do inside its business. Above `/me`, like the routes before it.
+import { meWorkspacesRoutes, meTeamContextRoutes } from '../modules/auth/routes/me-workspace.routes';
+router.use('/me/workspaces', meWorkspacesRoutes);
+router.use('/me/team-context', meTeamContextRoutes);
+
 // Account routes shared across all roles (password change), resolved from
 // req.auth — the password lives on the User model, not on any role entity.
 import userAccountRoutes from '../modules/users/user.routes';

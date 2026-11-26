@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { AuthController } from './auth.controller';
 import { requireAuth } from '../../api/middlewares/auth.middleware';
 import { ContactChangeController } from '../users/contact-change.controller';
+import { buildWorkspaceAuthHandlers } from './controllers/workspace-auth.controller';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 
 const router = Router();
 
@@ -68,6 +70,23 @@ router.get('/me', requireAuth, AuthController.me);
 router.get('/auth-me/:role', requireAuth, AuthController.authMe);
 router.post('/add-role', requireAuth, AuthController.addRole);
 router.post('/send-email-verification', requireAuth, AuthController.sendEmailVerification);
+
+/**
+ * Workspaces (TEAM-ACCOUNTS-PLAN § WP-5) — the cookie twins of `/auth/browser/*` and
+ * `/auth/mobile/*`, same service, delivered as `login` here delivers (both cookies + the session).
+ *
+ * `workspace` and `handoff/redeem` are public: the ticket / code IS the credential, so they stay
+ * in the strict credential rate-limit bucket (`rate-limit/auth-paths.ts` is an allowlist and does
+ * not name them). `switch-workspace` is session maintenance behind `requireAuth`.
+ *
+ * `switch-workspace` declares `requirePermission.personal()` — sign-in plumbing is about the
+ * person, so every session (staff included) passes, and the declaration keeps WP-5's
+ * undeclared-write detector quiet for it.
+ */
+const workspaceHandlers = buildWorkspaceAuthHandlers('cookie');
+router.post('/workspace', workspaceHandlers.redeemTicket);
+router.post('/handoff/redeem', workspaceHandlers.redeemHandoff);
+router.post('/switch-workspace', requireAuth, requirePermission.personal(), workspaceHandlers.switchWorkspace);
 
 /**
  * `POST /request-wa-verification` is GONE. It minted a code the user carried to

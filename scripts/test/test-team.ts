@@ -77,6 +77,42 @@ import { TEAM_MEMBER_EVENT_TYPES } from '../../src/modules/team/models/team-memb
 import { TeamMemberModel } from '../../src/modules/team/models/team-member.model';
 import { PLANNED as PLANNED_TEAM_INDEXES } from '../migrate-team-indexes';
 import { MIGRATIONS } from '../migrate';
+// ── WP-5 (staff sessions + workspaces). Pure modules only — no service, no AuthService. ──
+import { createHash } from 'crypto';
+import { execSync } from 'child_process';
+import jwt from 'jsonwebtoken';
+import {
+    isWellFormedTeamClaim,
+    scopeFromRow,
+    scopeToJson,
+    staffRoleEntityView,
+    teamSessionVerdict,
+} from '../../src/modules/team/domain/team-session';
+import {
+    APP_URL_ENV,
+    Workspace,
+    buildWorkspaceList,
+    currentWorkspaceId,
+    decideLogin,
+    decideNamedWorkspace,
+    decideNamedForApp,
+    appListsWorkspace,
+    appSignsInto,
+    workspacesForApp,
+    handoffUrl,
+    planSwitch,
+} from '../../src/modules/auth/domain/workspace-decision';
+import {
+    ONE_TIME_CODE_TTL_SECONDS,
+    generateOneTimeSecret,
+    hashOneTimeSecret,
+    isWellFormedOneTimeSecret,
+    oneTimeCodeExpiry,
+} from '../../src/modules/auth/domain/one-time-secret';
+import { AuthOneTimeCodeModel } from '../../src/modules/auth/models/auth-one-time-code.model';
+import { issueTokenPair } from '../../src/core/auth/token.issuer';
+import { AUTH_SESSION_PATHS, isAuthSessionPathname } from '../../src/api/rate-limit/auth-paths';
+import { MAINTENANCE_OFF, evaluateMaintenance } from '../../src/modules/system/domain/maintenance-mode';
 
 let passed = 0;
 let failed = 0;
@@ -666,15 +702,32 @@ assert('team_member_events has NO TTL — who had access when is kept indefinite
     !/expireAfterSeconds/.test(code('modules/team/models/team-member-event.model.ts'))
     && PLANNED_TEAM_INDEXES.filter((i) => i.collection === COLLECTIONS.TEAM_MEMBER_EVENT).every((i) => !i.options?.expireAfterSeconds));
 
-/** Every `name: '…'` given to a `.index(` call in the four model files. */
+/**
+ * Every `name: '…'` given to a `.index(` call in the four team model files, plus WP-5's
+ * `auth_one_time_codes` (workspace tickets + handoff codes), whose indexes the same migration builds.
+ */
 const declaredIndexNames = [
     'modules/team/models/team-member.model.ts',
     'modules/team/models/team-role.model.ts',
     'modules/team/models/team-member-event.model.ts',
     'modules/team/models/team-activity.model.ts',
+    'modules/auth/models/auth-one-time-code.model.ts',
 ].flatMap((rel) => [...code(rel).matchAll(/\.index\(\s*\{[\s\S]*?\},\s*\{[\s\S]*?name:\s*'([a-z_]+)'[\s\S]*?\},?\s*\);/g)].map((m) => m[1]));
 
-assert('the model scan found the declared indexes (11)', () => declaredIndexNames.length === 11);
+assert('the model scan found the declared indexes (11 team + 2 one-time codes)', () => declaredIndexNames.length === 13);
+
+assert('the one-time-code collection is registered under both names (WP-5)', () =>
+    MODELS.AUTH_ONE_TIME_CODE === 'AuthOneTimeCode' && COLLECTIONS.AUTH_ONE_TIME_CODE === 'auth_one_time_codes');
+
+assert('one-time codes: the digest is unique and the TTL index expires at `expires_at`', () => {
+    const hash = PLANNED_TEAM_INDEXES.find((i) => i.name === 'auth_otc_hash');
+    const ttl = PLANNED_TEAM_INDEXES.find((i) => i.name === 'auth_otc_ttl');
+    const declared = new Map(AuthOneTimeCodeModel.schema.indexes().map(([key, options]) => [options.name, { key, options }]));
+    return hash?.options?.unique === true && JSON.stringify(hash.key) === JSON.stringify({ hash: 1 })
+        && ttl?.options?.expireAfterSeconds === 0 && JSON.stringify(ttl.key) === JSON.stringify({ expires_at: 1 })
+        && declared.get('auth_otc_hash')?.options.unique === true
+        && declared.get('auth_otc_ttl')?.options.expireAfterSeconds === 0;
+});
 
 assert('the migration builds exactly the indexes the schemas declare, BY NAME', () =>
     sameSet(declaredIndexNames, PLANNED_TEAM_INDEXES.map((i) => i.name)));
@@ -750,6 +803,559 @@ assert('migrate:team-indexes is in the registry, above the catch-all', () => {
 
 assert('the module barrel exports no service (it sits under requireAuth)', () =>
     !/services?\//.test(code('modules/team/index.ts')));
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WP-5 — staff sessions and workspace sign-in
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('10. Staff session — the row verdict, the scope, the business as staff see it');
+
+{
+    const userId = new Types.ObjectId();
+    const other = new Types.ObjectId();
+    const row = (status: string, businessType = 'vendor', owner: unknown = userId) =>
+        ({ user_id: owner as never, business_type: businessType, status });
+
+    assert('an active row of this user and this role is ok', () => teamSessionVerdict(row('active'), userId, 'vendor') === 'ok');
+    assert('no row → invalid (401 AUTH_TEAM_SESSION_INVALID)', () => teamSessionVerdict(null, userId, 'vendor') === 'invalid');
+    assert('a row of ANOTHER user → invalid', () => teamSessionVerdict(row('active', 'vendor', other), userId, 'vendor') === 'invalid');
+    assert('a row of the other business type than the token role → invalid', () =>
+        teamSessionVerdict(row('active', 'agency'), userId, 'vendor') === 'invalid');
+    assert('a team claim on a customer or agent token → invalid', () =>
+        teamSessionVerdict(row('active', 'vendor'), userId, 'customer') === 'invalid'
+        && teamSessionVerdict(row('active', 'vendor'), userId, 'agent') === 'invalid');
+    assert('an invited row (no seat) → invalid, a null user_id → invalid', () =>
+        teamSessionVerdict(row('invited'), userId, 'vendor') === 'invalid'
+        && teamSessionVerdict(row('active', 'vendor', null), userId, 'vendor') === 'invalid');
+    assert('suspended → suspended (403), removed → removed (403)', () =>
+        teamSessionVerdict(row('suspended'), userId, 'vendor') === 'suspended'
+        && teamSessionVerdict(row('removed'), userId, 'vendor') === 'removed');
+    assert('ownership is judged BEFORE status: a removed row of someone else is invalid, never "removed"', () =>
+        teamSessionVerdict(row('removed', 'vendor', other), userId, 'vendor') === 'invalid'
+        && teamSessionVerdict(row('suspended', 'agency'), userId, 'vendor') === 'invalid');
+    assert('a tm claim must be a 24-hex id', () =>
+        isWellFormedTeamClaim(String(new Types.ObjectId())) && !isWellFormedTeamClaim('x')
+        && !isWellFormedTeamClaim(42) && !isWellFormedTeamClaim({ $ne: null }) && !isWellFormedTeamClaim(undefined));
+
+    const addressId = new Types.ObjectId();
+    const depotId = new Types.ObjectId();
+    const agencyId = new Types.ObjectId();
+    assert('scope: `all` → every location; otherwise the stored locations and the unlocated flag', () => {
+        const all = scopeFromRow({ all: true, locations: [], include_unlocated: false });
+        const some = scopeFromRow({
+            all: false,
+            locations: [{ kind: 'vendor_address', id: addressId }, { kind: 'agency_depot', id: depotId, agency_id: agencyId }],
+            include_unlocated: true,
+        });
+        return all === ALL_LOCATIONS_SCOPE && some.all === false && some.locations.length === 2 && some.include_unlocated === true;
+    });
+    assert('scope: a depot with no agency_id is dropped (it cannot be matched), never widened', () =>
+        scopeFromRow({ all: false, locations: [{ kind: 'agency_depot', id: depotId, agency_id: null }], include_unlocated: false })
+            .locations.length === 0);
+    assert('scope JSON carries string ids', () => {
+        const json = scopeToJson(scopeFromRow({ all: false, locations: [{ kind: 'agency_depot', id: depotId, agency_id: agencyId }], include_unlocated: false }));
+        return json.locations[0].id === String(depotId) && json.locations[0].agencyId === String(agencyId) && json.includeUnlocated === false;
+    });
+
+    assert('the business as staff see it carries NO payout destination and NO identity number (D-5)', () => {
+        const view = staffRoleEntityView({
+            _id: 'v1', display_name: 'Owner', kind: 'seller',
+            payout_details: [{ kind: 'mobile_money', number: '+237600000000' }],
+            kyc_details: { status: 'verified', legit_verified: true, national_id_number: 'ID-123' },
+        }) as Record<string, unknown>;
+        return !('payout_details' in view)
+            && JSON.stringify(view.kyc_details) === JSON.stringify({ status: 'verified', legit_verified: true })
+            && view.display_name === 'Owner' && view.kind === 'seller' && !JSON.stringify(view).includes('ID-123');
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('11. Token issuing — `tm` travels exactly like `auth_time`');
+
+{
+    process.env.JWT_SECRET ||= 'test-team-suite-access-secret-0123456789';
+    process.env.JWT_REFRESH_SECRET ||= 'test-team-suite-refresh-secret-0123456789';
+    const memberId = String(new Types.ObjectId());
+    const owner = issueTokenPair('64b7f0000000000000000001', 'vendor', 1_700_000_000);
+    const staff = issueTokenPair('64b7f0000000000000000001', 'vendor', 1_700_000_000, memberId);
+    const decode = (t: string) => jwt.decode(t) as Record<string, unknown>;
+
+    assert('an OWNER pair carries no `tm` key at all (byte-shape unchanged)', () =>
+        !('tm' in decode(owner.accessToken)) && !('tm' in decode(owner.refreshToken)));
+    assert('a STAFF pair carries `tm` on BOTH halves, beside the same auth_time', () =>
+        decode(staff.accessToken).tm === memberId && decode(staff.refreshToken).tm === memberId
+        && decode(staff.accessToken).auth_time === 1_700_000_000 && decode(staff.refreshToken).type === 'refresh');
+    assert('a null tm mints an owner pair', () =>
+        !('tm' in decode(issueTokenPair('64b7f0000000000000000001', 'agency', 1, null).accessToken)));
+
+    const issuer = code('core/auth/token.issuer.ts');
+    assert('both generate* functions spread the claim', () =>
+        (issuer.match(/\.\.\.teamClaim\(tm\)/g) ?? []).length === 2);
+
+    const authService = code('modules/auth/auth.service.ts');
+    const span = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
+    const rotation = span(authService, 'async rotateRefreshToken(', 'async register(');
+    const authMe = span(authService, 'async authMe(', 'async addRole(');
+    const addRole = span(authService, 'async addRole(', 'async sendEmailVerification(');
+    const login = span(authService, 'async login(input: LoginInput)', 'async authMe(');
+
+    assert('rotateRefreshToken COPIES tm: the staff mint passes the copied auth_time AND tm', () =>
+        /this\.issueTokenPair\(user, payload\.role, authTime, tm\)/.test(rotation)
+        && /this\.issueTokenPair\(user, payload\.role, authTime\)/.test(rotation));
+    assert('…and judges the team row BEFORE it mints (the 30-day eviction point)', () =>
+        rotation.indexOf('teamSessionService.resolve(') > -1
+        && rotation.indexOf('teamSessionService.resolve(') < rotation.indexOf('this.issueTokenPair('));
+    assert('…and a staff refresh of a closed / missing business ends like a closed role', () =>
+        /closed_at[\s\S]{0,160}AUTH_ROLE_CLOSED/.test(rotation));
+    assert('authMe COPIES tm and auth_time for the session\'s own role', () =>
+        /this\.issueTokenPair\(user, input\.role, authTime, input\.tm\)/.test(authMe)
+        && authMe.indexOf('teamSessionService.resolve(') < authMe.indexOf('this.issueTokenPair(user, input.role'));
+    assert('addRole does NOT pass tm — the new role is the person\'s own', () =>
+        /this\.issueTokenPair\(user, role, authTime\)/.test(addRole) && !/\btm\b/.test(addRole));
+    assert('login: the ticket, a team sign-in and an O-4 handoff carry a FRESH auth_time (the password was just compared)', () =>
+        /issueTicket\(user, nowAuthTime\(\), input\.app\)/.test(login) && /signIn\(user, decision, nowAuthTime\(\)\)/.test(login)
+        && /handoffTo\(user, decision, nowAuthTime\(\)\)/.test(login));
+
+    const userController = code('modules/users/user.controller.ts');
+    assert('the password-change re-issue keeps tm (fresh auth_time, as for owners)', () =>
+        /issueTokenPair\(userId, req\.auth!\.role, nowAuthTime\(\), tm\)/.test(userController)
+        && /issueTokenPair\(userId, req\.auth!\.role\)/.test(userController));
+
+    for (const [label, rel] of [['cookie', 'modules/auth/auth.controller.ts'], ['bearer', 'modules/auth/controllers/mobile-auth.controller.ts']] as const) {
+        assert(`the ${label} auth-me controller passes the VERIFIED tm, never a body field`, () => {
+            const src = code(rel);
+            return /tm: teamClaimToCopy\(req,/.test(src) && !/req\.body[^;]*\btm\b/.test(src);
+        });
+    }
+    const response = code('modules/auth/controllers/workspace-response.ts');
+    assert('teamClaimToCopy reads req.auth.team and copies only for the session\'s own role', () =>
+        /req\.auth\?\.team/.test(response) && /requestedRole === req\.auth\?\.role/.test(response));
+
+    const workspace = code('modules/auth/services/workspace.service.ts');
+    assert('the workspace service never stamps auth_time itself (no nowAuthTime anywhere in it)', () =>
+        !/nowAuthTime/.test(workspace));
+    assert('a team sign-in mints WITH tm; an own one without', () =>
+        /issueTokenPair\(userId, role, authTime, tm\)/.test(workspace) && /issueTokenPair\(userId, role, authTime\)/.test(workspace));
+    assert('the ticket and the handoff code redeem with THEIR auth_time; the switch with the session\'s', () =>
+        (workspace.match(/enterNamed\(user, [^,]+, claims\.authTime[,)]/g) ?? []).length === 2
+        && /switchWorkspace\(user, req\.auth!\.role, authTime, workspaceId, app\)/.test(code('modules/auth/controllers/workspace-auth.controller.ts'))
+        && /const authTime = req\.auth\?\.auth_time;/.test(code('modules/auth/controllers/workspace-auth.controller.ts')));
+    assert('the bot sign-in stays an OWN customer session (no tm)', () =>
+        /issueTokenPair\(String\(user\._id\), 'customer'\)/.test(code('modules/messaging-login/services/messaging-login.service.ts')));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('12. requireAuth — the staff branch, and the silent refresh untouched');
+
+{
+    const middleware = code('api/middlewares/auth.middleware.ts');
+    assert('a tm claim is resolved against this user and this token role', () =>
+        /if \(payload\.tm !== undefined\)[\s\S]{0,200}teamSessionService\.resolve\(String\(user\._id\), role, payload\.tm\)/.test(middleware));
+    assert('the verdict judges user_id, business_type and status (team-session.ts)', () => {
+        const verdict = code('modules/team/domain/team-session.ts');
+        return /String\(row\.user_id\) !== String\(userId\)/.test(verdict)
+            && /row\.business_type !== role/.test(verdict)
+            && /case 'suspended':/.test(verdict) && /case 'removed':/.test(verdict);
+    });
+    assert('the service raises the three § 3.7 codes', () => {
+        const service = code('modules/team/services/team-session.service.ts');
+        return service.includes('AUTH_TEAM_SESSION_INVALID, 401') && service.includes('AUTH_TEAM_MEMBER_SUSPENDED, 403')
+            && service.includes('AUTH_TEAM_MEMBER_REMOVED, 403') && /findById\(businessId\)/.test(service);
+    });
+    assert('the business is loaded BY ID and the existing entity checks run AFTER it, for staff too', () => {
+        const staffAt = middleware.indexOf('teamSessionService.resolve(');
+        return staffAt > -1 && staffAt < middleware.indexOf('AUTH_ROLE_PROFILE_NOT_FOUND')
+            && staffAt < middleware.indexOf('AUTH_ROLE_CLOSED') && staffAt < middleware.indexOf('AUTH_VENDOR_SUSPENDED');
+    });
+    assert('the owner path is the old one: no tm → findByUserId per role', () =>
+        /\} else if \(role === 'customer'\) entity = await customerRepo\.findByUserId\(user\.id\);/.test(middleware));
+    assert('req.auth.team is ALWAYS set (owner context when there is no tm)', () =>
+        /let team: TeamContext = ownerTeamContext\(role\);/.test(middleware)
+        && /req\.auth = \{ user, role, role_entity: entity, auth_time: resolveAuthTime\(payload\)!, team \};/.test(middleware));
+    assert('the log actor is the staff member, never the owner\'s display name', () =>
+        /name: team\.isOwner \? logNameOf\(role, entity\) : null/.test(middleware));
+    assert('the undeclared-write detector is installed for STAFF only, on finish, for 2xx writes', () =>
+        /if \(!team\.isOwner\) installUndeclaredWriteDetector\(req, res, team\);/.test(middleware)
+        && /res\.on\('finish'/.test(middleware) && /res\.locals\?\.teamDeclared === true/.test(middleware)
+        && /statusCode < 200 \|\| res\.statusCode >= 300/.test(middleware));
+
+    /**
+     * The asymmetric silent refresh (`test:mobile-auth` scans its SHAPE). Pinned here BYTE FOR BYTE:
+     * WP-5 edited this file and must not have touched the block. The digest is of the raw text from
+     * `if (!token) {` to `// Load User`, line endings normalised. If you are changing that block on
+     * purpose you are changing a load-bearing security behaviour — read the block's own comments and
+     * `test:mobile-auth` first, then re-pin.
+     */
+    const REFRESH_BLOCK_SHA256 = '1b12cb83efc13d35aa94093dc53c602ec38400c33b928bf53775f578ffdd4da8';
+    const refreshBlock = (source: string): string => {
+        const s = source.replace(/\r\n/g, '\n');
+        return s.slice(s.indexOf('  if (!token) {'), s.indexOf('  // Load User'));
+    };
+    const current = refreshBlock(read('api/middlewares/auth.middleware.ts'));
+    assert('the silent-refresh block is byte-identical to the pinned digest', () =>
+        current.length > 1000 && createHash('sha256').update(current).digest('hex') === REFRESH_BLOCK_SHA256);
+    assert('…and to the committed HEAD version (skipped only where git is unavailable)', () => {
+        let head: string;
+        try {
+            head = execSync('git show HEAD:src/api/middlewares/auth.middleware.ts', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+        } catch {
+            return true;
+        }
+        return refreshBlock(head) === current;
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('13. The workspace list');
+
+const memberA = String(new Types.ObjectId());
+const memberB = String(new Types.ObjectId());
+const vendorBiz = String(new Types.ObjectId());
+const agencyBiz = String(new Types.ObjectId());
+const ownVendor = { role: 'vendor' as const, exists: true, closed: false, businessId: vendorBiz, businessName: 'My Shop' };
+const ownCustomer = { role: 'customer' as const, exists: true, closed: false };
+const teamRow = (memberId: string, overrides: Partial<Parameters<typeof buildWorkspaceList>[2][number]> = {}) => ({
+    memberId,
+    businessType: 'agency' as const,
+    businessId: agencyBiz,
+    status: 'active',
+    businessExists: true,
+    businessClosed: false,
+    businessSuspended: false,
+    businessName: 'Fast Agency',
+    roleLabels: ['Dispatcher'],
+    ...overrides,
+});
+
+{
+    const list = buildWorkspaceList(['customer', 'vendor'], [ownCustomer, ownVendor], [teamRow(memberA)]);
+    assert('own profiles first (customer, vendor, agency, agent), then team rows', () =>
+        list.map((w) => w.id).join(',') === `own:customer,own:vendor,team:${memberA}`);
+    assert('each entry names its app; team rows carry business and role labels', () =>
+        list[1].app === 'vendor' && list[1].businessName === 'My Shop' && list[1].businessId === vendorBiz
+        && list[2].app === 'agency' && list[2].kind === 'team' && list[2].roleLabels?.[0] === 'Dispatcher'
+        && list.every((w) => w.available));
+    assert('a customer workspace carries no business fields', () =>
+        !('businessName' in list[0]) && !('businessId' in list[0]));
+
+    assert('an own role whose profile is missing or CLOSED is not listed', () =>
+        buildWorkspaceList(['customer', 'vendor'], [ownCustomer, { ...ownVendor, closed: true }], []).length === 1
+        && buildWorkspaceList(['vendor'], [{ ...ownVendor, exists: false }], []).length === 0);
+    assert('a role NOT in users.roles is never listed, even with a profile', () =>
+        buildWorkspaceList(['customer'], [ownCustomer, ownVendor], []).length === 1);
+    assert('a platform-suspended own vendor is listed, unavailable, reason business_suspended', () => {
+        const [w] = buildWorkspaceList(['vendor'], [{ ...ownVendor, businessSuspended: true }], []);
+        return w.available === false && w.reason === 'business_suspended';
+    });
+    assert('a SUSPENDED seat is listed unavailable with reason "suspended"', () => {
+        const [w] = buildWorkspaceList([], [], [teamRow(memberA, { status: 'suspended' })]);
+        return w.available === false && w.reason === 'suspended';
+    });
+    assert('invited and removed rows, and rows of a closed or missing business, are not listed', () =>
+        buildWorkspaceList([], [], [
+            teamRow(memberA, { status: 'invited' }),
+            teamRow(memberB, { status: 'removed' }),
+            teamRow(String(new Types.ObjectId()), { businessClosed: true }),
+            teamRow(String(new Types.ObjectId()), { businessExists: false }),
+        ]).length === 0);
+    assert('a staff seat in a platform-suspended VENDOR is unavailable like its owner', () => {
+        const [w] = buildWorkspaceList([], [], [teamRow(memberA, { businessType: 'vendor', businessSuspended: true })]);
+        return w.available === false && w.reason === 'business_suspended';
+    });
+    assert('the current workspace id: tm → team:<id>, else own:<role>', () =>
+        currentWorkspaceId('agency', memberA) === `team:${memberA}` && currentWorkspaceId('vendor', null) === 'own:vendor');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('14. The login decision matrix');
+
+{
+    const onlyVendor = buildWorkspaceList(['vendor'], [ownVendor], []);
+    const vendorAndCustomer = buildWorkspaceList(['customer', 'vendor'], [ownCustomer, ownVendor], []);
+    const staffOnly = buildWorkspaceList([], [], [teamRow(memberA)]);
+    const staffTwice = buildWorkspaceList([], [], [teamRow(memberA), teamRow(memberB, { businessId: String(new Types.ObjectId()) })]);
+    const ownerAndStaff = buildWorkspaceList(['vendor'], [ownVendor], [teamRow(memberA)]);
+    const suspendedStaff = buildWorkspaceList([], [], [teamRow(memberA, { status: 'suspended' })]);
+
+    assert('single workspace, no role → that workspace (signs in exactly as today)', () => {
+        const d = decideLogin({ workspaces: onlyVendor, heldRoles: ['vendor'] });
+        return d.kind === 'own' && d.role === 'vendor';
+    });
+    assert('several workspaces, no role → choose_workspace with ALL of them (replaces AUTH_ROLE_REQUIRED)', () => {
+        const d = decideLogin({ workspaces: vendorAndCustomer, heldRoles: ['customer', 'vendor'] });
+        return d.kind === 'choose' && d.workspaces.length === 2;
+    });
+    assert('a person who is ONLY staff somewhere signs straight in as staff', () => {
+        const d = decideLogin({ workspaces: staffOnly, heldRoles: [] });
+        return d.kind === 'team' && d.memberId === memberA;
+    });
+    assert('no workspace at all → refuse no_workspace', () => {
+        const d = decideLogin({ workspaces: [], heldRoles: [] });
+        return d.kind === 'refuse' && d.refusal === 'no_workspace';
+    });
+    assert('legacy role HELD → the own profile, without consulting the list (byte-identical path)', () => {
+        const d = decideLogin({ workspaces: [], heldRoles: ['vendor', 'customer'], role: 'vendor' });
+        return d.kind === 'own' && d.role === 'vendor';
+    });
+    assert('legacy role held wins over a team workspace of the same role', () => {
+        const d = decideLogin({ workspaces: ownerAndStaff, heldRoles: ['vendor'], role: 'vendor' });
+        return d.kind === 'own';
+    });
+    assert('legacy role NOT held, one team workspace of it → that team workspace', () => {
+        const d = decideLogin({ workspaces: ownerAndStaff, heldRoles: ['vendor'], role: 'agency' });
+        return d.kind === 'team' && d.memberId === memberA;
+    });
+    assert('legacy role NOT held, several team workspaces of it → choose, filtered to that role', () => {
+        const d = decideLogin({ workspaces: [...staffTwice, ...onlyVendor], heldRoles: ['vendor'], role: 'agency' });
+        return d.kind === 'choose' && d.workspaces.length === 2 && d.workspaces.every((w) => w.role === 'agency');
+    });
+    assert('legacy role neither held nor worked in → AUTH_ROLE_NOT_FOUND (today\'s answer)', () => {
+        const d = decideLogin({ workspaces: onlyVendor, heldRoles: ['vendor'], role: 'agent' });
+        return d.kind === 'refuse' && d.refusal === 'role_not_found';
+    });
+    assert('workspaceId given → exactly that one', () => {
+        const d = decideLogin({ workspaces: ownerAndStaff, heldRoles: ['vendor'], workspaceId: `team:${memberA}` });
+        return d.kind === 'team' && d.memberId === memberA;
+    });
+    assert('workspaceId not in the list (someone else\'s member id, malformed) → unavailable', () =>
+        [`team:${memberB}`, 'own:agency', 'own:admin', 'team:../x', ''].every((id) => {
+            const d = decideLogin({ workspaces: ownerAndStaff, heldRoles: ['vendor'], workspaceId: id });
+            return d.kind === 'refuse' && d.refusal === 'unavailable';
+        }));
+    assert('workspaceId and a role that disagrees → unavailable', () => {
+        const d = decideLogin({ workspaces: ownerAndStaff, heldRoles: ['vendor'], workspaceId: `team:${memberA}`, role: 'vendor' });
+        return d.kind === 'refuse' && d.refusal === 'unavailable';
+    });
+    assert('a suspended seat refuses as "suspended" (AUTH_WORKSPACE_UNAVAILABLE) — by id and as the only one', () => {
+        const byId = decideLogin({ workspaces: suspendedStaff, heldRoles: [], workspaceId: `team:${memberA}` });
+        const only = decideLogin({ workspaces: suspendedStaff, heldRoles: [] });
+        return byId.kind === 'refuse' && byId.refusal === 'suspended' && only.kind === 'refuse' && only.refusal === 'suspended';
+    });
+    assert('a seat in a suspended vendor refuses as business_suspended (AUTH_VENDOR_SUSPENDED, the owner\'s code)', () => {
+        const ws = buildWorkspaceList([], [], [teamRow(memberA, { businessType: 'vendor', businessSuspended: true })]);
+        const d = decideNamedWorkspace(ws, `team:${memberA}`);
+        return d.kind === 'refuse' && d.refusal === 'business_suspended';
+    });
+    assert('an own suspended vendor still "enters" — its own AUTH_VENDOR_SUSPENDED check runs at issue time', () => {
+        const ws = buildWorkspaceList(['vendor'], [{ ...ownVendor, businessSuspended: true }], []);
+        return decideLogin({ workspaces: ws, heldRoles: ['vendor'] }).kind === 'own';
+    });
+    assert('the login code answers the matrix: no AUTH_ROLE_REQUIRED left in login', () => {
+        const auth = code('modules/auth/auth.service.ts');
+        const login = auth.slice(auth.indexOf('async login(input: LoginInput)'), auth.indexOf('async authMe('));
+        return !login.includes('AUTH_ROLE_REQUIRED') && login.includes('decideLogin(')
+            && login.indexOf('bcrypt.compare(input.password') < login.indexOf('decideLogin(');
+    });
+
+    const vendorWs = onlyVendor[0];
+    const agencyTeam = staffOnly[0];
+    const agentOwn: Workspace = { id: 'own:agent', kind: 'own', role: 'agent', app: 'agent', available: true };
+    assert('switch: same app → re-issue; another app → handoff with a code; the agent app → a plain link', () =>
+        planSwitch('vendor', vendorWs).kind === 'reissue'
+        && planSwitch('vendor', agencyTeam).kind === 'handoff_code'
+        && planSwitch('vendor', agentOwn).kind === 'handoff_plain');
+    assert('handoff URL: <APP_URL>/auth/handoff?code=…, trailing slash tolerated, null without a base', () =>
+        handoffUrl('https://agency.example.com/', 'abc') === 'https://agency.example.com/auth/handoff?code=abc'
+        && handoffUrl(null, 'abc') === null && handoffUrl('https://agent.example.com', null) === 'https://agent.example.com');
+    assert('every app maps to an EXISTING env variable documented in .env.example', () => {
+        const example = readFileSync(join(ROOT, '.env.example'), 'utf8');
+        const lines = example.split(/\r?\n/);
+        return Object.values(APP_URL_ENV).every((name) => lines.some((line) => line.startsWith(`${name}=`)));
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('15. One-time secrets — the workspace ticket and the handoff code');
+
+{
+    const a = generateOneTimeSecret();
+    const b = generateOneTimeSecret();
+    assert('256-bit, base64url, never repeated', () =>
+        isWellFormedOneTimeSecret(a) && a.length === 43 && a !== b && !/[+/=]/.test(a));
+    assert('malformed values are rejected before any lookup', () =>
+        [undefined, null, 42, '', 'short', `${a}x`, { $gt: '' }].every((v) => !isWellFormedOneTimeSecret(v)));
+    assert('stored as SHA-256 hex, never the secret itself', () => {
+        const hash = hashOneTimeSecret('workspace_ticket', a);
+        return /^[a-f0-9]{64}$/.test(hash) && !hash.includes(a);
+    });
+    assert('the purpose is in the digest: a ticket can never be presented as a handoff code', () =>
+        hashOneTimeSecret('workspace_ticket', a) !== hashOneTimeSecret('handoff_code', a));
+    assert('ticket 5 minutes, handoff code 60 seconds', () =>
+        ONE_TIME_CODE_TTL_SECONDS.workspace_ticket === 300 && ONE_TIME_CODE_TTL_SECONDS.handoff_code === 60
+        && oneTimeCodeExpiry('handoff_code', new Date(0)).getTime() === 60_000);
+
+    const store = code('modules/auth/services/one-time-code.store.ts');
+    assert('redeemed by ONE atomic findOneAndDelete on digest + purpose + not expired', () =>
+        /findOneAndDelete\(\{\s*hash: hashOneTimeSecret\(purpose, secret\),\s*purpose,\s*expires_at: \{ \$gt: now \},?\s*\}\)/.test(store)
+        && !/\.deleteOne\(|\.findOne\(/.test(store));
+    assert('no Redis (production Redis has no GETDEL)', () => !/redis/i.test(store));
+    const service = code('modules/auth/services/workspace.service.ts');
+    assert('a redeemed secret re-checks the account: closed, suspended, password changed, session cap', () => {
+        const gate = service.slice(service.indexOf('private async loadForRedemption('));
+        return gate.includes('AUTH_ACCOUNT_CLOSED') && gate.includes('AUTH_ACCOUNT_SUSPENDED')
+            && gate.includes('isTokenPredatingPasswordChange(') && gate.includes('AUTH_SESSION_CAP_REACHED');
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('16. Rate-limit buckets and maintenance for the new auth paths');
+
+{
+    for (const p of ['/api/auth/switch-workspace', '/api/auth/browser/switch-workspace', '/api/auth/mobile/switch-workspace']) {
+        assert(`${p} → session bucket (behind requireAuth, presents no password)`, () => isAuthSessionPathname(p));
+    }
+    for (const p of [
+        '/api/auth/workspace', '/api/auth/browser/workspace', '/api/auth/mobile/workspace',
+        '/api/auth/handoff/redeem', '/api/auth/browser/handoff/redeem', '/api/auth/mobile/handoff/redeem',
+        '/api/auth/login', '/api/auth/mobile/login',
+    ]) {
+        assert(`${p} → STRICT credential bucket (redeems a secret)`, () => !isAuthSessionPathname(p));
+    }
+    assert('every new session entry states its reason', () =>
+        AUTH_SESSION_PATHS.filter((e) => e.prefix.includes('switch-workspace')).every((e) => e.reason.length > 40));
+
+    const readonly = { ...MAINTENANCE_OFF, mode: 'readonly' as const };
+    const down = { ...MAINTENANCE_OFF, mode: 'down' as const };
+    const now = new Date();
+    assert('maintenance: workspace / handoff redemption get LOGIN\'s treatment (refused in readonly and down)', () =>
+        ['/api/auth/login', '/api/auth/workspace', '/api/auth/mobile/workspace', '/api/auth/handoff/redeem', '/api/auth/browser/handoff/redeem']
+            .every((p) => !evaluateMaintenance(readonly, now, 'POST', p).allowed && !evaluateMaintenance(down, now, 'POST', p).allowed));
+    assert('…the workspace reads stay readable in a read-only window', () =>
+        evaluateMaintenance(readonly, now, 'GET', '/api/me/workspaces').allowed
+        && evaluateMaintenance(readonly, now, 'GET', '/api/me/team-context').allowed);
+
+    const routes = (rel: string) => code(rel);
+    assert('switch-workspace is behind requireAuth and declared personal in all three namespaces', () =>
+        ['modules/auth/auth.routes.ts', 'modules/auth/routes/browser-auth.routes.ts', 'modules/auth/routes/mobile-auth.routes.ts']
+            .every((rel) => /'\/switch-workspace',[\s\S]{0,60}requireAuth,\s*requirePermission\.personal\(\)/.test(routes(rel))));
+    assert('workspace and handoff/redeem are public (the secret is the credential)', () =>
+        ['modules/auth/auth.routes.ts', 'modules/auth/routes/browser-auth.routes.ts', 'modules/auth/routes/mobile-auth.routes.ts']
+            .every((rel) => !/'\/workspace',[^)]*requireAuth/.test(routes(rel)) && !/'\/handoff\/redeem',[^)]*requireAuth/.test(routes(rel))));
+    assert('the bearer workspace handlers set no cookie: they live outside mobile-auth.controller.ts', () =>
+        /buildWorkspaceAuthHandlers\('mobile'\)/.test(routes('modules/auth/routes/mobile-auth.routes.ts'))
+        && !/setAuthCookies|res\.cookie\s*\(/.test(code('modules/auth/controllers/mobile-auth.controller.ts')));
+    assert('/api/me/workspaces and /api/me/team-context are mounted ABOVE /me and declared personal', () => {
+        // Raw text: api/index.ts has `/auth/*`-style paths inside `//` comments, which the
+        // block-comment stripper would read as comment openers and swallow real lines with.
+        const index = read('api/index.ts');
+        const me = routes('modules/auth/routes/me-workspace.routes.ts');
+        return index.indexOf("router.use('/me/workspaces'") > -1
+            && index.indexOf("router.use('/me/workspaces'") < index.indexOf("router.use('/me', userAccountRoutes)")
+            && (me.match(/requireAuth, requirePermission\.personal\(\)/g) ?? []).length === 2;
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('17. Per-app workspaces (owner decision O-4)');
+
+{
+    // A person with: own customer, own vendor, a seat in an agency, and an own agent profile.
+    const agentOwn = { role: 'agent' as const, exists: true, closed: false };
+    const all = buildWorkspaceList(['customer', 'vendor', 'agent'], [ownCustomer, ownVendor, agentOwn], [teamRow(memberA)]);
+    const ids = (ws: readonly Workspace[]) => ws.map((w) => w.id).join(',');
+    const held = ['customer', 'vendor', 'agent'];
+
+    assert('the vendor app lists only vendor workspaces, the agency app only agency ones', () =>
+        ids(workspacesForApp(all, 'vendor')) === 'own:vendor' && ids(workspacesForApp(all, 'agency')) === `team:${memberA}`);
+    assert('the website — and a client that names no app — list ALL of them', () =>
+        workspacesForApp(all, 'website').length === all.length && workspacesForApp(all, undefined).length === all.length);
+    assert('which app signs into what: vendor→vendor, agency→agency, website→customer only, none→everything', () =>
+        appSignsInto('vendor', 'vendor') && !appSignsInto('vendor', 'agency')
+        && appSignsInto('agency', 'agency') && !appSignsInto('agency', 'customer')
+        && appSignsInto('website', 'customer') && !appSignsInto('website', 'vendor') && !appSignsInto('website', 'agency')
+        && (['customer', 'vendor', 'agency', 'agent'] as const).every((a) => appSignsInto(undefined, a))
+        && appListsWorkspace('website', 'agent') && !appListsWorkspace('vendor', 'agent'));
+
+    assert('NO app: the WP-5 matrix is unchanged (4 workspaces → choose all)', () => {
+        const d = decideLogin({ workspaces: all, heldRoles: held });
+        return d.kind === 'choose' && d.workspaces.length === 4;
+    });
+    assert('app=vendor, exactly one matching → signs in (own vendor), no handoff', () => {
+        const d = decideLogin({ workspaces: all, heldRoles: held, app: 'vendor' });
+        return d.kind === 'own' && d.role === 'vendor';
+    });
+    assert('app=agency, exactly one matching seat → signs in as staff', () => {
+        const d = decideLogin({ workspaces: all, heldRoles: held, app: 'agency' });
+        return d.kind === 'team' && d.memberId === memberA;
+    });
+    assert('app=agency, several matching → choose_workspace with ONLY the agency ones', () => {
+        const two = buildWorkspaceList(['vendor'], [ownVendor], [teamRow(memberA), teamRow(memberB, { businessId: String(new Types.ObjectId()) })]);
+        const d = decideLogin({ workspaces: two, heldRoles: ['vendor'], app: 'agency' });
+        return d.kind === 'choose' && d.workspaces.length === 2 && d.workspaces.every((w) => w.app === 'agency');
+    });
+    assert('app=agency, none matching while the person has workspaces elsewhere → other_app', () => {
+        const d = decideLogin({ workspaces: buildWorkspaceList(['vendor'], [ownVendor], []), heldRoles: ['vendor'], app: 'agency' });
+        return d.kind === 'refuse' && d.refusal === 'other_app';
+    });
+    assert('…and nothing at all is still no_workspace, whatever the app', () => {
+        const d = decideLogin({ workspaces: [], heldRoles: [], app: 'vendor' });
+        return d.kind === 'refuse' && d.refusal === 'no_workspace';
+    });
+    assert('app=website: several → choose ALL; the only one being customer → signs in there', () => {
+        const d = decideLogin({ workspaces: all, heldRoles: held, app: 'website' });
+        const onlyCustomer = buildWorkspaceList(['customer'], [ownCustomer], []);
+        const c = decideLogin({ workspaces: onlyCustomer, heldRoles: ['customer'], app: 'website' });
+        return d.kind === 'choose' && d.workspaces.length === 4 && c.kind === 'own' && c.role === 'customer';
+    });
+    assert('app=website, the only workspace is a vendor one → HANDOFF to the vendor app, never a pair', () => {
+        const d = decideLogin({ workspaces: buildWorkspaceList(['vendor'], [ownVendor], []), heldRoles: ['vendor'], app: 'website' });
+        return d.kind === 'handoff' && d.app === 'vendor' && d.workspaceId === 'own:vendor';
+    });
+    assert('app=vendor + workspaceId of an agency seat → handoff to the agency app', () => {
+        const d = decideLogin({ workspaces: all, heldRoles: held, app: 'vendor', workspaceId: `team:${memberA}` });
+        return d.kind === 'handoff' && d.app === 'agency' && d.workspaceId === `team:${memberA}`;
+    });
+    assert('app=vendor + own agent → handoff to the AGENT app (served by its plain link, no code)', () => {
+        const d = decideNamedForApp(all, 'own:agent', 'vendor');
+        return d.kind === 'handoff' && d.app === 'agent';
+    });
+    assert('a legacy role held, in another app → handoff; in the same app → own sign-in', () => {
+        const cross = decideLogin({ workspaces: all, heldRoles: held, app: 'agency', role: 'vendor' });
+        const same = decideLogin({ workspaces: all, heldRoles: held, app: 'vendor', role: 'vendor' });
+        return cross.kind === 'handoff' && cross.app === 'vendor' && same.kind === 'own';
+    });
+    assert('legacy role not held, its seats only in another app → other_app (not role_not_found)', () => {
+        const d = decideLogin({ workspaces: all, heldRoles: held, app: 'vendor', role: 'agency' });
+        return d.kind === 'refuse' && d.refusal === 'other_app';
+    });
+    assert('a suspended seat in another app is REFUSED here, not handed off to be refused there', () => {
+        const ws = buildWorkspaceList([], [], [teamRow(memberA, { status: 'suspended' })]);
+        const d = decideNamedForApp(ws, `team:${memberA}`, 'vendor');
+        return d.kind === 'refuse' && d.refusal === 'suspended';
+    });
+    assert('a platform-suspended own vendor is refused before any handoff', () => {
+        const ws = buildWorkspaceList(['vendor'], [{ ...ownVendor, businessSuspended: true }], []);
+        const d = decideNamedForApp(ws, 'own:vendor', 'website');
+        return d.kind === 'refuse' && d.refusal === 'business_suspended';
+    });
+    assert('a named workspace that is not the person\'s stays unavailable for every app', () =>
+        (['vendor', 'agency', 'website', undefined] as const).every((app) => {
+            const d = decideNamedForApp(all, `team:${memberB}`, app);
+            return d.kind === 'refuse' && d.refusal === 'unavailable';
+        }));
+
+    const schemas = code('modules/auth/auth.schemas.ts');
+    assert('`app` is an optional closed enum on login, switch-workspace and the list query', () =>
+        /const CallingAppSchema = z\.enum\(CALLING_APPS\)\.optional\(\);/.test(schemas)
+        && (schemas.match(/app: CallingAppSchema/g) ?? []).length === 3);
+    const store = code('modules/auth/services/one-time-code.store.ts');
+    const service = code('modules/auth/services/workspace.service.ts');
+    assert('the ticket records the calling app, and its redemption decides AS that app', () =>
+        /app: claims\.app \?\? null/.test(store)
+        && /enterNamed\(user, workspaceId, claims\.authTime, claims\.app \?\? undefined\)/.test(service));
+    assert('the handoff code is redeemed by the receiving app — it never hands off again', () =>
+        /enterNamed\(user, claims\.workspaceId, claims\.authTime\)/.test(service));
+    assert('a handoff answer sets no cookie and mints no pair, in all three login controllers', () =>
+        ['modules/auth/auth.controller.ts', 'modules/auth/controllers/browser-auth.controller.ts', 'modules/auth/controllers/mobile-auth.controller.ts']
+            .every((rel) => {
+                const src = code(rel);
+                const at = src.indexOf("result.step === 'handoff'");
+                return at > -1 && at < src.indexOf('const { user, role, role_entity, accessToken, refreshToken } = result;');
+            }));
+    assert('the other_app refusal uses the allowlisted `hint` key only', () =>
+        /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app' \}/.test(service));
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log(`\n${passed} passed, ${failed} failed`);

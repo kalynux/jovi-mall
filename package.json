@@ -231,6 +231,7 @@
         "test:service-listings": "ts-node scripts/test/test-service-listings.ts",
         "test:team": "ts-node scripts/test/test-team.ts",
         "test:team-routes": "ts-node scripts/test/test-team-routes.ts",
+        "verify:team": "ts-node scripts/test/verify-team.ts",
         "test:service-listings-billing": "ts-node scripts/test/test-service-listings-billing.ts",
         "test:service-listings-catalog": "ts-node scripts/test/test-service-listings-catalog.ts",
         "test:service-listings-reveal": "ts-node scripts/test/test-service-listings-reveal.ts",

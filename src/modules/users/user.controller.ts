@@ -3,7 +3,7 @@ import { UserService } from './user.service';
 import { AccountClosureService } from './account-closure.service';
 import { UpdatePasswordSchema, CloseAccountSchema } from './user.validator';
 import { asyncHandler } from '../../api/middlewares/async-handler';
-import { issueTokenPair } from '../../core/auth/token.issuer';
+import { issueTokenPair, nowAuthTime } from '../../core/auth/token.issuer';
 import { setAuthCookies, clearAuthCookies } from '../../config/cookie.config';
 import { createAppError } from '../../core/errors';
 import { ERROR_CODES } from '../../core/error-codes';
@@ -61,7 +61,16 @@ export class UserController {
      * expiring early for no reason they can see. That property is what ADR-A03 exists to
      * preserve, not to weaken.
      */
-    const { accessToken, refreshToken } = issueTokenPair(userId, req.auth!.role);
+    /**
+     * A STAFF session keeps its `tm` (TEAM-ACCOUNTS-PLAN § WP-5): changing your own password must
+     * not move you out of the business you were working in. `auth_time` is still FRESH there —
+     * the reasoning above is about the person, and holds for staff too. Two literal calls so the
+     * owner one stays the exact text `test:mobile-auth` pins.
+     */
+    const tm = req.auth!.team?.isOwner === false ? req.auth!.team.memberId : null;
+    const { accessToken, refreshToken } = tm
+      ? issueTokenPair(userId, req.auth!.role, nowAuthTime(), tm)
+      : issueTokenPair(userId, req.auth!.role);
     setAuthCookies(res, accessToken, refreshToken);
 
     res.json({

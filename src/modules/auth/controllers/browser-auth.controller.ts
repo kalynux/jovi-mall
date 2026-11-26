@@ -7,6 +7,7 @@ import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
 import { sendSuccess, sendMessage } from '../../../core/responses';
 import { vendorKindForRole } from '../../vendors/domain/vendor-kind';
+import { chooseWorkspaceBody, handoffBody } from './workspace-response';
 import {
     AUTH_COOKIE,
     accessCookieOptions,
@@ -35,7 +36,14 @@ export class BrowserAuthController {
      */
     login = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
         const input = LoginSchema.parse(req.body);
-        const { user, role, role_entity, accessToken, refreshToken } = await authService.login(input);
+        const result = await authService.login(input);
+        // Several workspaces: no cookie yet — redeem at `POST /auth/browser/workspace`.
+        if (result.step === 'choose_workspace') {
+            return sendSuccess(res, chooseWorkspaceBody(result));
+        }
+        // Another app's workspace (O-4): no cookie — the person is sent to that app.
+        if (result.step === 'handoff') return sendSuccess(res, handoffBody(result.handoff));
+        const { user, role, role_entity, accessToken, refreshToken } = result;
 
         res.cookie(AUTH_COOKIE.ACCESS, accessToken, accessCookieOptions);
         res.cookie(AUTH_COOKIE.REFRESH, refreshToken, refreshCookieOptions);

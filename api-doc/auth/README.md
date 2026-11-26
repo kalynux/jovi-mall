@@ -159,6 +159,10 @@ A user can hold **multiple roles** and log in under any of them independently.
 | `POST` | `/auth/mobile/magic/link` | Public | The **bearer twin** of `/auth/magic/link` — tokens in the body, no cookie. See [magic-login.md](./magic-login.md#bearer-clients--apiauthmobilemagic) |
 | `POST` | `/auth/mobile/magic/code` | Public | The bearer twin of `/auth/magic/code` |
 | `POST` | `/auth/email-change/confirm` | Public | Redeem an email-change token. **Public on purpose** — the link is tapped from a mail client. Requested by `PATCH /api/me/email`; see [../me/contact-change.md](../me/contact-change.md#post-apiauthemail-changeconfirm) |
+| `POST` | `/auth/workspace` (+ `/browser`, `/mobile` twins) | Public (ticket) | Redeem the ticket a `choose_workspace` login answered with. See [workspaces.md](./workspaces.md) |
+| `POST` | `/auth/switch-workspace` (+ twins) | Required | Move to another of the person's workspaces — same app: new session; other app: a handoff link |
+| `POST` | `/auth/handoff/redeem` (+ twins) | Public (code) | Redeem a 60-second handoff code from another app |
+| `GET` | `/me/workspaces` · `/me/team-context` | Required | The person's workspaces; what the current session may do in its business |
 
 There is **no** `POST /auth/refresh` or `/auth/verify-code` on this service, and no
 `/auth/mobile/logout`; the table above is the complete auth surface — **24 routes**, from
@@ -311,7 +315,7 @@ and applied before authentication:
 | Bucket | Limit | Paths |
 |---|---|---|
 | **credential** | **20/min/IP** | everything that presents a credential: `login`, `register`, `forgot-password`, `reset-password`, `add-role`, the verification routes, the `browser`/`mobile` login + register twins, **`/auth/email-change/confirm`, and all four magic routes** — `/auth/magic/link`, `/auth/magic/code`, `/auth/mobile/magic/link`, `/auth/mobile/magic/code`. **The default** — anything not in the session row is here, and a route added later inherits it |
-| **session** | **300/min/IP** | everything that merely extends a session you already hold. A closed, five-entry **allowlist** (`auth-paths.ts:38-77`): `/auth/me`, `/auth/auth-me` (prefix, covers `/:role`), `/auth/mobile/auth-me`, `/auth/browser/refresh`, `/auth/mobile/refresh` |
+| **session** | **300/min/IP** | everything that merely extends a session you already hold. A closed **allowlist** (`rate-limit/auth-paths.ts`): `/auth/me`, `/auth/auth-me` (prefix, covers `/:role`), `/auth/mobile/auth-me`, `/auth/browser/refresh`, `/auth/mobile/refresh`, and — since team accounts — `/auth/switch-workspace` with its `browser` / `mobile` twins. The ticket and handoff redemptions (`…/workspace`, `…/handoff/redeem`) are deliberately **not** on it: they redeem a secret, so they are credential-strict |
 
 > ⚠ **Two corrections here, 2026-09-06.** This said "all **three** routers" — there are **five**
 > mounted under `/auth` (`api/index.ts:96, 97, 98, 107, 122`), the two extra being the magic-login
@@ -467,9 +471,15 @@ Authenticates and sets role-scoped JWT cookies.
 |-------|------|----------|-------|
 | `identifier` | string | ✅ | Phone number **in E.164** (`+2348012345678`) or email address. Whichever it is, it must be valid — see [Contact formats](../README.md#contact-formats-phone--email). |
 | `password` | string | ✅ | Account password |
-| `role` | string | ❌ | Required if the user has multiple roles. |
+| `role` | string | ❌ | Legacy. A role the account holds signs straight into that own profile, exactly as before. |
+| `workspaceId` | string | ❌ | Sign straight into one workspace (`own:<role>` / `team:<memberId>`) — see [workspaces.md](./workspaces.md). |
 
-> If the user only has one role, `role` can be omitted — it will be resolved automatically.
+> **Team accounts (2026-11, WP-5): sign in, then choose a workspace.** With neither `role` nor
+> `workspaceId`, a person with **one** workspace is signed in as before; a person with
+> **several** (two roles, or a role plus a staff seat) gets
+> `200 { step: "choose_workspace", ticket, ticketExpiresIn, workspaces }` with **no cookie**, and
+> redeems the ticket at `POST /auth/workspace`. The full decision matrix is in
+> [workspaces.md](./workspaces.md#post-login--the-decision-matrix).
 
 > **Note:** the identifier is normalised before lookup (emails lowercased, phone formatting
 > stripped), so `Ada@Example.COM` and `+234 801 234 5678` both resolve. A phone identifier that is
@@ -507,8 +517,10 @@ Sets cookies `access_token` and `refresh_token`.
 | `error.code` | Status | Cause |
 |---|---|---|
 | `AUTH_INVALID_CREDENTIALS` | `401` | Unknown identifier, or the wrong password |
-| `AUTH_ROLE_REQUIRED` | `400` | The account holds several roles and `role` was not specified |
-| `AUTH_ROLE_NOT_FOUND` | `403` | The requested `role` is not on the account. ⚠ **No `details`** — see the note under this table |
+| ~~`AUTH_ROLE_REQUIRED`~~ | ~~`400`~~ | **No longer answered by login** (team accounts, WP-5). A person with several workspaces now gets `200 { step: "choose_workspace", … }` instead — see [workspaces.md](./workspaces.md). `auth-me` without a role still answers it |
+| `AUTH_ROLE_NOT_FOUND` | `403` | The requested `role` is not on the account **and** the person holds no staff seat of it. ⚠ **No `details`** — see the note under this table |
+| `AUTH_WORKSPACE_UNAVAILABLE` | `403` | `workspaceId` is not one of the person's, names a suspended seat, or the person has no workspace at all |
+| `AUTH_TEAM_MEMBER_SUSPENDED` / `AUTH_TEAM_MEMBER_REMOVED` | `403` | Only on later requests of a staff session — see [workspaces.md](./workspaces.md#staff-sessions) |
 | `AUTH_ACCOUNT_SUSPENDED` | `403` | `User.status` is not `active`. Raised **after** the password is verified, so it is never an oracle for which accounts exist |
 | `AUTH_VENDOR_SUSPENDED` | `403` | The vendor **profile** is `inactive` — a different axis from the account above, and its own code because the remedy differs |
 | `VALIDATION_ERROR` | `400` | `identifier` is not a well-formed E.164 phone or email address, or `password` is empty |
@@ -1526,8 +1538,9 @@ Bearer clients (/auth/mobile/*):
 ```
 1. POST /api/auth/login   { identifier, password, role: "vendor" }
       → Sets cookies scoped to "vendor"
-      → `role` is REQUIRED whenever the account holds more than one role;
-        omitting it is 400 AUTH_ROLE_REQUIRED
+      → `role` is optional. Omitting it with several roles (or a staff seat) now answers
+        200 { step: "choose_workspace", ticket, workspaces } — no longer 400
+        AUTH_ROLE_REQUIRED. Redeem with POST /api/auth/workspace (see workspaces.md)
 
 (to switch to another role the account already holds — no password:)
 2. GET /api/auth/auth-me/agency          (…/mobile/auth-me/agency for bearer)

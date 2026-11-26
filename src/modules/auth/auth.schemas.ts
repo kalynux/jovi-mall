@@ -15,6 +15,7 @@ import {
 // `PATCH /api/me/password` so a reset cannot land on a weaker rule than a change.
 import { PasswordStrengthSchema } from '../users/user.validator';
 import { VENDOR_KINDS } from '../vendors/domain/vendor-kind';
+import { CALLING_APPS } from './domain/workspace-decision';
 
 /**
  * The roles a person may authenticate AS on this service.
@@ -195,6 +196,15 @@ export const RegisterSchema = z.object({
     value.role === 'customer' ? { ...value, password: undefined } : value
   );
 
+/**
+ * Which app is calling — owner decision O-4 (TEAM-ACCOUNTS-PLAN § 2.3): the vendor app lists only
+ * vendor workspaces, the agency app only agency ones, the website all of them, and choosing a
+ * workspace of ANOTHER app answers a handoff instead of a session. Optional: a client that sends
+ * none gets exactly the WP-5 behaviour. A hint about presentation, never an authorization input —
+ * every workspace is still one of the caller's own, whatever app they claim to be.
+ */
+const CallingAppSchema = z.enum(CALLING_APPS).optional();
+
 // 'admin' is NOT loggable-in-as, for the same reason it is not registerable. Both of
 // these mint a token pair, so leaving it here kept a second administrator identity
 // alive in parallel with the designed one — one with no MFA, no session revocation,
@@ -203,6 +213,38 @@ export const LoginSchema = z.object({
   identifier: LoginIdentifierSchema,
   password: z.string().min(1, "Password required"),
   role: z.enum(AUTHENTICATABLE_ROLES).optional(),
+  /**
+   * Sign straight into one workspace (`own:<role>` / `team:<memberId>`) — TEAM-ACCOUNTS-PLAN
+   * § WP-5. Shape only; whether it is one of the person's is decided after the password check,
+   * where an unknown one answers `403 AUTH_WORKSPACE_UNAVAILABLE` (never a 400 that would
+   * distinguish "not yours" from "not well-formed" to a caller who has not proved anything).
+   */
+  workspaceId: z.string().trim().min(1).max(64).optional(),
+  app: CallingAppSchema,
+});
+
+/**
+ * `POST /auth/…/workspace` — redeem the ticket a `choose_workspace` login answered with.
+ * Bounded so a pathological body is refused by the schema rather than reaching the store; a
+ * near-miss ticket is an INVALID ticket (`401 AUTH_WORKSPACE_TICKET_INVALID`), not a 400.
+ */
+export const WorkspaceTicketSchema = z.object({
+  ticket: z.string().trim().min(1, 'A workspace ticket is required').max(512),
+  workspaceId: z.string().trim().min(1, 'A workspace is required').max(64),
+});
+
+/** `POST /auth/…/switch-workspace` (behind `requireAuth`). */
+export const SwitchWorkspaceSchema = z.object({
+  workspaceId: z.string().trim().min(1, 'A workspace is required').max(64),
+  app: CallingAppSchema,
+});
+
+/** `GET /api/me/workspaces?app=…` — the same optional calling app. */
+export const WorkspaceListQuerySchema = z.object({ app: CallingAppSchema });
+
+/** `POST /auth/…/handoff/redeem` — the 60-second code from `<APP_URL>/auth/handoff?code=…`. */
+export const HandoffRedeemSchema = z.object({
+  code: z.string().trim().min(1, 'A handoff code is required').max(512),
 });
 
 /**
@@ -296,5 +338,11 @@ export const VerifyEmailSchema = z
 
 export type RegisterInput = z.infer<typeof RegisterSchema>;
 export type LoginInput = z.infer<typeof LoginSchema>;
-export type AuthMeInput = z.infer<typeof AuthMeSchema>;
+/**
+ * `tm` is NOT in the schema and never comes from a client: the controller adds the VERIFIED
+ * team-member id `requireAuth` resolved (`req.auth.team.memberId`), and only when the requested
+ * role is the session's own — that is how `auth-me` COPIES a staff session the way it copies
+ * `auth_time`. Absent or null means an owner re-issue, exactly as before.
+ */
+export type AuthMeInput = z.infer<typeof AuthMeSchema> & { tm?: string | null };
 export type AddRoleInput = z.infer<typeof AddRoleSchema>;

@@ -126,6 +126,22 @@ export const PLANNED: PlannedIndex[] = [
     key: { business_type: 1, business_id: 1, actor_user_id: 1, created_at: -1 },
     why: "the owner's activity view filtered to one person",
   },
+  // ── auth_one_time_codes (WP-5: workspace tickets + handoff codes) ──────────
+  // Declared in `modules/auth/models/auth-one-time-code.model.ts`. Short-lived sign-in secrets.
+  {
+    collection: COLLECTIONS.AUTH_ONE_TIME_CODE,
+    name: 'auth_otc_hash',
+    key: { hash: 1 },
+    options: { unique: true },
+    why: 'the redemption lookup; no two secrets share a digest',
+  },
+  {
+    collection: COLLECTIONS.AUTH_ONE_TIME_CODE,
+    name: 'auth_otc_ttl',
+    key: { expires_at: 1 },
+    options: { expireAfterSeconds: 0 },
+    why: 'housekeeping only — redemption filters expires_at itself; this stops the collection growing',
+  },
 ];
 
 async function main(): Promise<void> {

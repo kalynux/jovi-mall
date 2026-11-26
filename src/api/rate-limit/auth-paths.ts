@@ -74,6 +74,31 @@ export const AUTH_SESSION_PATHS: readonly AuthSessionPath[] = Object.freeze([
             + 'because the anchored match is on the full path and `/api/auth/auth-me` does not '
             + 'cover it.',
     },
+    // ── Team accounts (TEAM-ACCOUNTS-PLAN § WP-5) ──────────────────────────────────────────
+    // Classified deliberately, all nine new paths. Only `switch-workspace` is here, in its three
+    // namespaces. `…/workspace` and `…/handoff/redeem` are NOT: each redeems a one-time secret
+    // presented by an UNAUTHENTICATED caller (a ticket, a handoff code), which is exactly what the
+    // strict 20/IP counter bounds — so their absence from this list is the classification.
+    {
+        prefix: '/api/auth/switch-workspace',
+        reason:
+            'Behind `requireAuth`, like `auth-me`: the caller already holds a session and presents '
+            + 'no password. It re-issues a pair for another of the SAME person\'s workspaces (or a '
+            + '60-second handoff code), and Layer B bounds the person. A header switcher clicked '
+            + 'behind a NAT must not spend the login counter.',
+    },
+    {
+        prefix: '/api/auth/browser/switch-workspace',
+        reason:
+            'The browser-namespace twin of `/api/auth/switch-workspace` — same handler, same '
+            + 'reasoning. Named separately because the match is anchored on the full path.',
+    },
+    {
+        prefix: '/api/auth/mobile/switch-workspace',
+        reason:
+            'The bearer-namespace twin of `/api/auth/switch-workspace` — same handler, same '
+            + 'reasoning. Named separately because the match is anchored on the full path.',
+    },
 ]);
 
 /** Prefix set, precomputed — this runs on every `/api/auth` request. */

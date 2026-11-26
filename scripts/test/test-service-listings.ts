@@ -246,6 +246,8 @@ async function main(): Promise<void> {
         'src/api/routes/file-upload.routes.ts': 'storage — a provider has storage (L-2)',
         'src/modules/auth/auth.routes.ts': 'sign-in, me, add-role — every role',
         'src/modules/auth/routes/mobile-auth.routes.ts': 'the bearer twin of auth.routes',
+        'src/modules/auth/routes/browser-auth.routes.ts': 'the browser twin of auth.routes — sign-in and workspace switching, every role (TEAM-ACCOUNTS WP-5)',
+        'src/modules/auth/routes/me-workspace.routes.ts': '/api/me/workspaces + /api/me/team-context — the PERSON\'s own workspaces, every role (TEAM-ACCOUNTS WP-5)',
         'src/modules/catalog/routes/product-booking.routes.ts': 'a customer booking a slot; refuses nothing by role today, and a provider has no products to book against',
         'src/modules/geo/routes.ts': 'address search — a provider geocodes their listing location',
         'src/modules/payment-methods/routes.ts': 'saved payment methods — a provider pays for plans and credits',

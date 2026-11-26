@@ -74,6 +74,9 @@ export const MODELS = Object.freeze({
   TEAM_ROLE: 'TeamRole',
   TEAM_MEMBER_EVENT: 'TeamMemberEvent',
   TEAM_ACTIVITY: 'TeamActivity',
+  // Single-use sign-in secrets (modules/auth): the workspace ticket and the cross-app
+  // handoff code. Stored hashed, minutes-long, redeemed by an atomic find-and-delete.
+  AUTH_ONE_TIME_CODE: 'AuthOneTimeCode',
   FILE: 'File',
   FILE_REFERENCE: 'FileReference',
   FILE_CLEANUP_AUDIT: 'FileCleanupAudit',
@@ -360,6 +363,7 @@ export const COLLECTIONS = Object.freeze({
   TEAM_ROLE: 'team_roles',
   TEAM_MEMBER_EVENT: 'team_member_events',
   TEAM_ACTIVITY: 'team_activity',
+  AUTH_ONE_TIME_CODE: 'auth_one_time_codes',
   FILE: 'files',
   FILE_REFERENCE: 'file_references',
   FILE_CLEANUP_AUDIT: 'file_cleanup_audit',
