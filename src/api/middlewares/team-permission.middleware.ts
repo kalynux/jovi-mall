@@ -108,6 +108,22 @@ export interface RequirePermissionOptions {
    * reason (TEAM-ACCOUNTS-PLAN § 7). The declaration (`res.locals`) is unchanged.
    */
   onRefused?: (req: Request, res: Response, next: NextFunction) => void;
+  /**
+   * Body fields only the OWNER may write through this route. A staff request whose body
+   * carries any of them (present and not `undefined`) is refused exactly like `.ownerOnly()`
+   * (`details.required = 'owner'`); one that does not is judged by the key. For a route whose
+   * one body mixes business-page fields with owner-only ones — `PATCH /profile` carries payout
+   * and KYC details beside the addresses and opening hours `store.edit` covers (owner decision,
+   * 2026-11-27).
+   */
+  ownerOnlyFields?: readonly string[];
+}
+
+function touchesOwnerOnlyField(req: Request, fields: readonly string[] | undefined): boolean {
+  if (!fields || fields.length === 0) return false;
+  const body = req.body as Record<string, unknown> | null | undefined;
+  if (!body || typeof body !== 'object') return false;
+  return fields.some((field) => Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined);
 }
 
 function permissionGuard(key: TeamPermissionKey, options: RequirePermissionOptions = {}): RequestHandler {
@@ -116,6 +132,7 @@ function permissionGuard(key: TeamPermissionKey, options: RequirePermissionOptio
     const businessType = staffBusinessType(req);
     if (businessType === null) return next();
     const team = teamContextOf(req);
+    if (touchesOwnerOnlyField(req, options.ownerOnlyFields)) return next(refuse('owner'));
     // Fail closed on a key of the wrong business type, whatever the set holds.
     if (findPermission(businessType, key) !== undefined && team.permissions.has(key)) return next();
     if (options.onRefused) return options.onRefused(req, res, next);

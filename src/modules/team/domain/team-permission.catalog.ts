@@ -86,6 +86,16 @@ export const VENDOR_PERMISSIONS = [
     locationRule: 'scoped',
   },
   {
+    // Owner decision 2026-11-27: refunds are grantable BY NAME and never in a preset, like money
+    // access. Refunding is whole-order, like cancelling (Q-1b): WP-6 requires every location.
+    key: 'orders.refund',
+    businessType: VENDOR,
+    kind: 'seller',
+    label: 'Refund orders',
+    description: 'Refund a customer’s order, in part or in full. Needs access to every location of the order.',
+    financial: true,
+  },
+  {
     key: 'catalog.read',
     businessType: VENDOR,
     kind: 'seller',
@@ -152,6 +162,15 @@ export const VENDOR_PERMISSIONS = [
     kind: 'seller',
     label: 'See customers',
     description: 'The customer list of the business.',
+    locationRule: 'filtered',
+  },
+  {
+    // Owner decision 2026-11-27.
+    key: 'customers.manage',
+    businessType: VENDOR,
+    kind: 'seller',
+    label: 'Manage customers',
+    description: 'Tag customers with the shop’s flags and correct their names in the customer list.',
     locationRule: 'filtered',
   },
   {

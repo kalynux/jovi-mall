@@ -79,10 +79,10 @@ function stripComments(src: string): string {
 
 interface Run { called: boolean; error: unknown; refusedHandler: boolean; locals: Record<string, unknown> }
 
-function run(guard: ReturnType<typeof requirePermission>, auth: unknown): Run {
+function run(guard: ReturnType<typeof requirePermission>, auth: unknown, body?: unknown): Run {
     const res = { locals: {} as Record<string, unknown>, json: () => res };
     const out: Run = { called: false, error: undefined, refusedHandler: false, locals: res.locals };
-    guard({ auth } as never, res as never, (err?: unknown) => { out.called = true; out.error = err; });
+    guard({ auth, body } as never, res as never, (err?: unknown) => { out.called = true; out.error = err; });
     return out;
 }
 const codeOf = (err: unknown): string | undefined => (err as { code?: string } | undefined)?.code;
@@ -428,13 +428,38 @@ assert('⛔ no router-level requirePermission in a bare-mounted router', () =>
 
 // Spot checks of the decisions the plan names explicitly.
 const src = (f: string): string => stripComments(read(f));
-assert('payout setup is owner-only: vendor PATCH /profile + onboarding step 1, agency PATCH /profile + /onboarding/payout', () => {
+// PATCH /profile is store.edit / magazin.edit, with payout + KYC (and the shared channel / the
+// agency's prices) as OWNER-ONLY body fields — owner decision 2026-11-27.
+assert('payout setup is owner-only: PATCH /profile keeps payout + KYC owner-only fields; onboarding payout steps are ownerOnly', () => {
     const v = src('src/modules/vendor/routes.ts');
     const a = src('src/modules/delivery/agency.routes.ts');
-    return /router\.patch\('\/profile', BOTH, requirePermission\.ownerOnly\(\)/.test(v)
+    return /router\.patch\(\s*'\/profile',\s*BOTH,\s*requirePermission\('store\.edit', \{ ownerOnlyFields: \['payout_details', 'kyc_details', 'notificationPreferences'\] \}\)/.test(v)
         && /router\.put\('\/onboarding\/basic-setup', SELLER, requirePermission\.ownerOnly\(\)/.test(v)
-        && /router\.patch\('\/profile', requirePermission\.ownerOnly\(\)/.test(a)
+        && /router\.patch\(\s*'\/profile',\s*requirePermission\('magazin\.edit', \{ ownerOnlyFields: \['payout_details', 'kyc_details', 'policies'\] \}\)/.test(a)
         && /router\.put\('\/onboarding\/payout', requirePermission\.ownerOnly\(\)/.test(a);
+});
+
+assert('ownerOnlyFields: staff touching an owner-only field are refused as owner; other fields judged by the key', () => {
+    const guard = requirePermission('store.edit', { ownerOnlyFields: ['payout_details'] });
+    const editor = { role: 'vendor', team: staff(['store.edit']) };
+    const payout = run(guard, editor, { payout_details: [{ kind: 'mobile_money' }] });
+    const page = run(guard, editor, { operating_hours: [] });
+    const undef = run(guard, editor, { payout_details: undefined, displayName: 'x' });
+    const owner = run(guard, vendorOwner, { payout_details: [] });
+    const noKey = run(guard, { role: 'vendor', team: staff([]) }, { displayName: 'x' });
+    const refusal = (r: Run): { status?: number; required?: string } => {
+        const e = r.error as { statusCode?: number; details?: { required?: string } } | undefined;
+        return { status: e?.statusCode, required: e?.details?.required };
+    };
+    return refusal(payout).status === 403 && refusal(payout).required === 'owner'
+        && passedClean(page) && passedClean(undef) && passedClean(owner)
+        && refusal(noKey).status === 403 && refusal(noKey).required === 'store.edit';
+});
+
+assert('refunds are orders.refund; customer tags and renames are customers.manage (owner decisions 2026-11-27)', () => {
+    const v = src('src/modules/vendor/routes.ts');
+    return /router\.post\('\/orders\/:id\/refund', SELLER, requirePermission\('orders\.refund'\)/.test(v)
+        && (v.match(/requirePermission\('customers\.manage'\)/g) ?? []).length === 5;
 });
 assert('a payout REQUEST is payouts.request; earnings reads are money.read (vendor and agency)', () =>
     ['src/modules/earnings/routes/vendor-earnings.routes.ts', 'src/modules/earnings/routes/agency-earnings.routes.ts'].every((f) => {

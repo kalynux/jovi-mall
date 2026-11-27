@@ -157,10 +157,11 @@ const TYPES: readonly TeamBusinessType[] = TEAM_BUSINESS_TYPES;
 // ─────────────────────────────────────────────────────────────────────────────
 section('1. The permission catalog — closed, per business type');
 
-assert('the vendor catalog holds exactly the 23 approved keys (R5-4)', () =>
+// 23 approved (R5-4) + orders.refund and customers.manage (owner decisions, 2026-11-27).
+assert('the vendor catalog holds exactly the 25 approved keys', () =>
     sameSet(VENDOR_PERMISSIONS.map((p) => p.key), [
-        'orders.read', 'orders.manage', 'catalog.read', 'catalog.manage', 'inventory.manage',
-        'bookings.read', 'bookings.manage', 'listings.manage', 'leads.read', 'customers.read',
+        'orders.read', 'orders.manage', 'orders.refund', 'catalog.read', 'catalog.manage', 'inventory.manage',
+        'bookings.read', 'bookings.manage', 'listings.manage', 'leads.read', 'customers.read', 'customers.manage',
         'delivery.manage', 'store.edit', 'reviews.reply', 'tickets.manage', 'analytics.read',
         'money.read', 'billing.manage', 'payouts.request',
         'team.manage', 'payouts.setup', 'kyc.manage', 'business.close', 'calendar.connect',
@@ -187,10 +188,10 @@ assert('every entry belongs to exactly the business type of the list it is in', 
 assert('every entry has a label and a description', () =>
     TYPES.every((type) => permissionsFor(type).every((p) => p.label.trim().length > 2 && p.description.trim().length > 10)));
 
-assert('the vendor financial keys are exactly money.read, billing.manage, payouts.request (D-5)', () =>
+assert('the vendor financial keys are exactly money.read, billing.manage, payouts.request, orders.refund (D-5)', () =>
     sameSet(
         VENDOR_PERMISSIONS.filter((p) => 'financial' in p && p.financial).map((p) => p.key),
-        ['money.read', 'billing.manage', 'payouts.request'],
+        ['money.read', 'billing.manage', 'payouts.request', 'orders.refund'],
     ));
 
 assert('the agency financial keys are exactly cod.manage, money.read, billing.manage, payouts.request', () =>
@@ -288,9 +289,9 @@ assert('manager = every key that is neither financial nor owner-only', () =>
         permissionsFor(type).filter((p) => !p.financial && !p.ownerOnly).map((p) => p.key),
     )));
 
-assert('vendor order_handler holds the seven approved keys', () =>
+assert('vendor order_handler holds the eight approved keys (customers.manage added 2026-11-27)', () =>
     sameSet(findPreset('vendor', 'order_handler')?.permissions ?? [], [
-        'orders.read', 'orders.manage', 'customers.read', 'bookings.read', 'bookings.manage',
+        'orders.read', 'orders.manage', 'customers.read', 'customers.manage', 'bookings.read', 'bookings.manage',
         'catalog.read', 'tickets.manage',
     ]));
 

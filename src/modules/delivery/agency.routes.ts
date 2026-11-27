@@ -38,7 +38,13 @@ router.get('/profile', requirePermission('magazin.edit'), AgencyProfileControlle
 
 /** PATCH /api/agency/profile */
 // Owner-only: the body carries payout_details and kyc_details (both owner-only, § 3.2).
-router.patch('/profile', requirePermission.ownerOnly(), AgencyProfileController.updateProfile);
+router.patch(
+  '/profile',
+  // Owner decision 2026-11-27: agency-page staff may edit the profile; payout, KYC and the
+  // agency's policies (its prices and cash-on-delivery rules) stay the owner's.
+  requirePermission('magazin.edit', { ownerOnlyFields: ['payout_details', 'kyc_details', 'policies'] }),
+  AgencyProfileController.updateProfile,
+);
 
 /**
  * GET /api/agency/assignment-settings

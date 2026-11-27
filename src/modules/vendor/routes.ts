@@ -65,7 +65,14 @@ router.get('/profile/completion-status', BOTH, requirePermission.personal(), Ven
  * Update authenticated vendor's profile (general, outside onboarding flow).
  * Body: { displayName?, businessDescription?, email?, phone?, branding?, socialLinks?, ... version }
  */
-router.patch('/profile', BOTH, requirePermission.ownerOnly(), VendorProfileController.updateProfile);
+router.patch(
+  '/profile',
+  BOTH,
+  // Owner decision 2026-11-27: business-page staff may edit the page; payout, KYC and the
+  // shared notification channel stay the owner's (D-5, and the shared-preference trap).
+  requirePermission('store.edit', { ownerOnlyFields: ['payout_details', 'kyc_details', 'notificationPreferences'] }),
+  VendorProfileController.updateProfile,
+);
 
 /**
  * PATCH /api/vendor/profile/password
@@ -401,7 +408,7 @@ router.post('/orders/:id/delivery-fee-proposals/:proposalId/withdraw', SELLER, r
  * Action a refund on a paid, refundable order.
  * Body: { amount?, reason? } — amount defaults to the policy-computed maximum.
  */
-router.post('/orders/:id/refund', SELLER, requirePermission.ownerOnly(), VendorOrderController.refundOrder);
+router.post('/orders/:id/refund', SELLER, requirePermission('orders.refund'), VendorOrderController.refundOrder);
 
 /**
  * GET /api/vendor/orders/:id/entitlements
@@ -435,11 +442,11 @@ router.post('/entitlements/:id/restore', SELLER, requirePermission('orders.manag
  * PATCH  /api/vendor/customer-flags/:id    Update flag  { name?, color?, description? }
  * DELETE /api/vendor/customer-flags/:id    Soft-delete flag (and detach from customers)
  */
-// No `customers.manage` key exists (§ 3.2): flag and name writes are owner-only until one does.
+// Flag and name writes need `customers.manage` (owner decision 2026-11-27); reads `customers.read`.
 router.get('/customer-flags', SELLER, requirePermission('customers.read'), VendorCustomerController.listFlags);
-router.post('/customer-flags', SELLER, requirePermission.ownerOnly(), VendorCustomerController.createFlag);
-router.patch('/customer-flags/:id', SELLER, requirePermission.ownerOnly(), VendorCustomerController.updateFlag);
-router.delete('/customer-flags/:id', SELLER, requirePermission.ownerOnly(), VendorCustomerController.deleteFlag);
+router.post('/customer-flags', SELLER, requirePermission('customers.manage'), VendorCustomerController.createFlag);
+router.patch('/customer-flags/:id', SELLER, requirePermission('customers.manage'), VendorCustomerController.updateFlag);
+router.delete('/customer-flags/:id', SELLER, requirePermission('customers.manage'), VendorCustomerController.deleteFlag);
 
 /**
  * Customers who have ordered from this vendor (derived from orders).
@@ -453,8 +460,8 @@ router.delete('/customer-flags/:id', SELLER, requirePermission.ownerOnly(), Vend
  */
 router.get('/customers', SELLER, requirePermission('customers.read'), VendorCustomerController.listCustomers);
 router.get('/customers/:id', SELLER, requirePermission('customers.read'), VendorCustomerController.getCustomerDetail);
-router.patch('/customers/:id/name', SELLER, requirePermission.ownerOnly(), VendorCustomerController.updateCustomerName);
-router.put('/customers/:id/flags', SELLER, requirePermission.ownerOnly(), VendorCustomerController.setCustomerFlags);
+router.patch('/customers/:id/name', SELLER, requirePermission('customers.manage'), VendorCustomerController.updateCustomerName);
+router.put('/customers/:id/flags', SELLER, requirePermission('customers.manage'), VendorCustomerController.setCustomerFlags);
 
 /**
  * ==========================================

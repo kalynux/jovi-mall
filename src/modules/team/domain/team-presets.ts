@@ -68,6 +68,7 @@ export const VENDOR_PRESETS: readonly TeamPreset[] = Object.freeze([
       'orders.read',
       'orders.manage',
       'customers.read',
+      'customers.manage',
       'bookings.read',
       'bookings.manage',
       'catalog.read',
