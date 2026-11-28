@@ -82,6 +82,8 @@ export interface IProductRepository {
       status?: string;
       excludeStatuses?: string[];
       searchQuery?: string;
+      /** A location-limited team member's scope (`team-scope.ts` `productFilter`); `{}` = owner. */
+      scope?: Record<string, unknown>;
     },
     pagination: PaginationOptions,
     sort?: {

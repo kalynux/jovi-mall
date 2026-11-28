@@ -13,6 +13,8 @@ export interface ProductListFilters {
     /** Statuses to leave out — filtered in the query, so totals and page sizes reflect it. */
     excludeStatuses?: string[];
     searchQuery?: string;
+    /** A location-limited team member's scope (TEAM-ACCOUNTS-PLAN WP-6); absent / `{}` = owner. */
+    scope?: Record<string, unknown>;
 }
 
 export interface ProductListSort {
@@ -61,6 +63,7 @@ export class ProductListService {
                 status: filters.status,
                 excludeStatuses: filters.excludeStatuses,
                 searchQuery: filters.searchQuery,
+                scope: filters.scope,
             },
             {
                 page: pagination.page,

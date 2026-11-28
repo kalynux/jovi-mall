@@ -3,6 +3,8 @@ import { requireAuth, requireRole } from '../../../api/middlewares/auth.middlewa
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
 import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorLeadController } from '../controllers/vendor-lead.controller';
+import { emptyPageWithPages, requireUnlocatedScope } from '../../team/services/team-scope-context.service';
+import { ERROR_CODES } from '../../../core/error-codes';
 
 /**
  * A provider's leads (SERVICE-LISTINGS-PLAN § C-3, walk-order steps 6, 7 and 9).
@@ -20,6 +22,9 @@ router.use(requireAuth);
 router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): PROVIDER — leads are a provider's.
 router.use(requireVendorKind('provider'));
+// Location scope (TEAM-ACCOUNTS-PLAN WP-6, Q-2): leads are "online & services". A
+// location-limited member without that location gets an empty list and 404 on any lead.
+router.use(requireUnlocatedScope(ERROR_CODES.LISTING_LEAD_NOT_FOUND, { '/': emptyPageWithPages }));
 
 // Team permission (TEAM-ACCOUNTS-PLAN WP-1): `leads.read` — § 3.2 puts the leads AND the lead
 // reports under it, and there is no leads.manage key.

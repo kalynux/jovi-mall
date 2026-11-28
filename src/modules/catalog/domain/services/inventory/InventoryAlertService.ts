@@ -30,7 +30,11 @@ export class InventoryAlertService {
         private readonly availabilityCalculator: InventoryAvailabilityCalculator
     ) { }
 
-    async getAlerts(vendorId: string, page: number = 1, limit: number = 50): Promise<{
+    /**
+     * @param scopeProductIds a location-limited team member's products (TEAM-ACCOUNTS-PLAN
+     *        WP-6) — only their variants alert. `null` / absent = every product (the owner).
+     */
+    async getAlerts(vendorId: string, page: number = 1, limit: number = 50, scopeProductIds: string[] | null = null): Promise<{
         alerts: LowStockAlert[];
         total: number;
         pagination: {
@@ -40,7 +44,9 @@ export class InventoryAlertService {
         };
     }> {
         // 1. Find all active variants for vendor with configured thresholds
-        const variants = await this.variantRepository.findByVendorWithThreshold(vendorId);
+        const allVariants = await this.variantRepository.findByVendorWithThreshold(vendorId);
+        const inScope = scopeProductIds === null ? null : new Set(scopeProductIds);
+        const variants = inScope === null ? allVariants : allVariants.filter((v) => inScope.has(String(v.productId)));
 
         // 2. Process each variant to compute alerts
         const alertsPromises = variants.map(async (variant) => {

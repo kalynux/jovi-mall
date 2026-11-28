@@ -263,6 +263,7 @@ export class ProductRepositoryMongo extends BaseRepository<IProduct, Product> im
       status?: string;
       excludeStatuses?: string[];
       searchQuery?: string;
+      scope?: Record<string, unknown>;
     },
     pagination: PaginationOptions,
     sort?: {
@@ -288,6 +289,10 @@ export class ProductRepositoryMongo extends BaseRepository<IProduct, Product> im
     if (filters.searchQuery) {
       const term = buildSearchRegex(filters.searchQuery);
       query.$or = [{ title: term }, { description: term }];
+    }
+    // Team location scope (WP-6) — under `$and` so it never clobbers the search `$or`.
+    if (filters.scope && Object.keys(filters.scope).length > 0) {
+      query.$and = [filters.scope as FilterQuery<IProduct>];
     }
 
     const sortObj: Record<string, 1 | -1> = sort

@@ -33,6 +33,7 @@ export interface IStockReservationRepository {
   countActiveAndCommittedByDigitalAsset(digitalAssetId: string, options?: RepositoryOptions): Promise<number>;
 
   // Vendor inventory queries
-  findByVendor(vendorId: string, filters: { variantId?: string; status?: string }, pagination: { page: number; limit: number }, options?: RepositoryOptions): Promise<StockReservation[]>;
-  countByVendor(vendorId: string, filters: { variantId?: string; status?: string }, options?: RepositoryOptions): Promise<number>;
+  /** `variantIds`: a location-limited team member's variants (TEAM-ACCOUNTS-PLAN WP-6); absent = all. */
+  findByVendor(vendorId: string, filters: { variantId?: string; status?: string; variantIds?: string[] }, pagination: { page: number; limit: number }, options?: RepositoryOptions): Promise<StockReservation[]>;
+  countByVendor(vendorId: string, filters: { variantId?: string; status?: string; variantIds?: string[] }, options?: RepositoryOptions): Promise<number>;
 }

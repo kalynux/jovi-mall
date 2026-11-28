@@ -39,6 +39,9 @@ import { PricingLine } from './domain/vendor-order-pricing';
 import { customerDeliveryFeeOf, DeliveryFeePayment, orderItemsGrossOf } from './domain/delivery-payer';
 import { MagazinRepository } from '../magazin/repositories/magazin.repository';
 import { computeShipmentRegionFields } from '../shipments/domain/shipment-regions';
+// Pure domain files, not the team barrel (which carries models and repositories).
+import { buildLocationParts, confirmPendingPartsInPlace } from '../team/domain/team-scope';
+import { makeDepotResolver } from '../team/domain/team-location';
 import {
   AGENT_IDENTITY_VISIBLE_FROM,
   CustomerShipmentDto,
@@ -1408,6 +1411,12 @@ export class OrderService {
         }
       }
 
+      // LOCATION PARTS (TEAM-ACCOUNTS-PLAN WP-6, Q-1b): one per distinct pickup location of
+      // this vendor order, each `pending` — every location confirms its own part. Grouped by the
+      // items' RESOLVED location (a null depot id is the primary), with the depot lists read
+      // above for the shipments; an agency with no depot-stored line needs none.
+      order.location_parts = buildLocationParts(order.items, makeDepotResolver(depotsByAgency)) as any;
+
       await order.save({ session });
 
       return { order, shipments };
@@ -1416,6 +1425,10 @@ export class OrderService {
     // DIGITAL ORDER: No delivery, no shipments (COD rejected upstream)
     const total = base + tax - discount;
     const priceBreakdown = { base, delivery: 0, tax, discount, total };
+    // One unlocated location part ("online & services", WP-6). The item ids are minted here so
+    // the part can name them in the same create.
+    for (const orderItem of orderItemsPayload) orderItem._id = new mongoose.Types.ObjectId();
+    const digitalParts = buildLocationParts(orderItemsPayload, () => null);
     const order = await this.orderRepo.create({
       order_number: orderNumber,
       order_type: orderType,
@@ -1431,7 +1444,8 @@ export class OrderService {
       fulfillment_status: 'pending',
       customer_snapshot: customerSnapshot
         ? { name: customerSnapshot.name ?? null, phone: customerSnapshot.phone ?? null }
-        : null
+        : null,
+      location_parts: digitalParts as any,
     }, session);
 
     return { order, shipments: [] };
@@ -1481,6 +1495,9 @@ export class OrderService {
     if (order.order_type === 'physical') {
       // Physical: Mark as processing (delivery will handle fulfillment)
       order.fulfillment_status = 'processing';
+      // A SYSTEM move to processing confirms every pending location part (WP-6): payment, not a
+      // location, decided it. Same save as the status — `decided_by_user_id: null` says "system".
+      confirmPendingPartsInPlace(order.location_parts as any, new Date(), null);
 
       console.log(`[OrderService] Physical order ${orderId} paid. Fulfillment delegated to delivery system.`);
 
@@ -1493,6 +1510,7 @@ export class OrderService {
       // It loads each variant's digitalConfig (assetId, maxDownloads, expiresAfterDays)
       // and snapshots them onto the entitlement at grant time.
       order.fulfillment_status = 'processing';
+      confirmPendingPartsInPlace(order.location_parts as any, new Date(), null); // WP-6, as above
 
       console.log(`[OrderService] Digital order ${orderId} paid. Granting entitlements...`);
 

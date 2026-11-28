@@ -9,6 +9,8 @@ import { VendorSimpleProductController } from '../controllers/vendor-simple-prod
 import { VendorDigitalAssetController } from '../controllers/vendor-digital-asset.controller';
 import { VendorServiceCalendarController } from '../controllers/vendor-service-calendar.controller';
 import { requireProductEditable } from '../middlewares/require-product-editable.middleware';
+import { productParamInScope, requireUnlocatedScope } from '../../team/services/team-scope-context.service';
+import { ERROR_CODES } from '../../../core/error-codes';
 
 const router = Router();
 
@@ -27,6 +29,21 @@ router.use(requireAuth);
 router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): SELLER — products are sold through Wi-Mall; a provider publishes listings instead (L-3).
 router.use(requireVendorKind('seller'));
+
+/**
+ * Location scope (TEAM-ACCOUNTS-PLAN WP-6). A location-limited team member reaching a product
+ * collected from a place outside their locations gets `404 CATALOG_PRODUCT_NOT_FOUND` — on
+ * EVERY `:id` / `:productId` route of this router (detail, edit, status, archive, delete,
+ * variants, options, digital assets, shipping, share, vectorisation, availability rules,
+ * calendar status, simple mode), before the route runs. `router.param` fires only for routes
+ * that declare the parameter, so the list and bulk routes (scoped in their controllers) and
+ * `/availability-rules/:ruleId` are untouched. A rule belongs to a SERVICE product, which is in
+ * the "online & services" bucket (Q-2). The owner passes at once.
+ */
+router.param('id', productParamInScope);
+router.param('productId', productParamInScope);
+router.param('ruleId', (req, res, next) =>
+    requireUnlocatedScope(ERROR_CODES.AVAILABILITY_RULE_NOT_FOUND, {}, 'Availability rule not found')(req, res, next));
 
 /**
  * ==========================================

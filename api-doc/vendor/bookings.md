@@ -937,3 +937,14 @@ Stripe. Just add `disputed` to your payment-status badges/filters and treat a
      free accepts it, even with other attendees already in it.
 
    Calendar sync stays best-effort throughout — a Google outage never rejects or loses a move.
+
+---
+
+## Team members limited to locations (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+Bookings belong to the **"online & services"** location. A team member the owner limited to
+locations WITHOUT "online & services" gets an empty `GET /api/vendor/bookings` page, an empty
+calendar, and `404 BOOKING_NOT_FOUND` on any booking. The same rule covers provider listings
+(`/api/vendor/listings`: empty list, `404 LISTING_NOT_FOUND`) and leads (`/api/vendor/leads`:
+empty list, `404 LISTING_LEAD_NOT_FOUND`). Listing settings are a shop setting and are not
+limited. The owner is unaffected.

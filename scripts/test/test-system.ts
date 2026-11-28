@@ -2016,8 +2016,11 @@ assert('MIGRATIONS covers every migrate:*/backfill:* binding, and every row has 
 // four new collections, three partial-unique guards and the activity log's 12-month TTL) and
 // `migrate:shipment-region-indexes` (WP-7 — the agency region filters). Both are index builds,
 // above the catch-all.
-assert('all thirty-nine are registered — the count is the count on disk', () =>
-    MIGRATIONS.length === 39);
+// ⚠ 39 -> 40 with `migrate:team-scope-indexes` (TEAM-ACCOUNTS-PLAN WP-6, 2026-11-27): five
+// non-unique indexes behind a location-limited member's product and order lists. An index
+// build, above the catch-all; no data (order parts have no backfill).
+assert('all forty are registered — the count is the count on disk', () =>
+    MIGRATIONS.length === 40);
 
 // The catch-all is LAST, and unlike the general index-after-data rule below this is a
 // dependency on the OTHER INDEX MIGRATIONS: it builds only what the declared-vs-live diff

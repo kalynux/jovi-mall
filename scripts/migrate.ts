@@ -389,6 +389,15 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: 'ONE PERSON CAN HOLD TWO SEATS IN ONE BUSINESS — two acceptances of one invitation both pass the pre-check, and the partial unique team_one_seat_per_user is the only thing that stops it; and without team_activity_ttl the activity log is never trimmed to the 12 months the owner chose',
     },
+    // TEAM-ACCOUNTS-PLAN WP-6 (2026-11-27). Five non-unique indexes and no data — order parts
+    // have no backfill. Named, above the catch-all, so the indexes behind a location-limited
+    // member's product and order lists are visible in `migrate:status` by name.
+    {
+        name: 'migrate:team-scope-indexes',
+        file: 'scripts/migrate-team-scope-indexes.ts',
+        dryRun: true,
+        note: "A CLERK'S PRODUCT AND ORDER LISTS READ THE WHOLE SHOP — the location filters on products and orders have no index, so every page a location-limited member opens scans the vendor's whole catalogue and order history",
+    },
     // ── The catch-all, and it must stay LAST of all ──────────────────────────
     // Every row above builds a named handful somebody reasoned about. This one builds
     // everything the SCHEMAS declare that the database does not have — ~350 indexes on a

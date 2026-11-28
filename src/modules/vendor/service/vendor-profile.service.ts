@@ -28,6 +28,7 @@ import { ProductDeliveryAgencySuspensionService } from '../../catalog/domain/ser
 import { vectorisationService } from '../../catalog/domain/services/VectorisationService';
 import { ProductStatus } from '../../catalog/models/product.model';
 import { ProductRepositoryMongo } from '../../catalog/repositories/mongo/product.repository.mongo';
+import { assertLocationsNotInTeamScope } from '../../team/services/team-scope-context.service';
 import { FileRepositoryMongo } from '../../catalog/repositories/mongo/file.repository.mongo';
 import { FileReferenceRepositoryMongo } from '../../catalog/repositories/mongo/file-reference.repository.mongo';
 import { FileReferenceService } from '../../catalog/domain/services/media/FileReferenceService';
@@ -167,6 +168,16 @@ export class VendorProfileService {
     const newIds = new Set((newAddresses ?? []).map(a => a._id).filter((id): id is string => !!id));
     const removedAddresses = (previousAddresses ?? []).filter(a => !newIds.has(a._id.toString()));
     if (removedAddresses.length === 0) return;
+
+    // A team member limited to one of these addresses would be left limited to a place that no
+    // longer exists (TEAM-ACCOUNTS-PLAN WP-6): `409 TEAM_LOCATION_IN_USE`, naming them. Checked
+    // first — the owner must change those members' locations whatever the products say. Both
+    // write paths (profile PATCH, onboarding Step 3) run through this method.
+    await assertLocationsNotInTeamScope(
+      'vendor',
+      vendorId,
+      removedAddresses.map(a => ({ kind: 'vendor_address' as const, id: a._id.toString() })),
+    );
 
     const productCounts = await this.productRepo.countPhysicalByVendorAndPickupAddresses(
       vendorId,

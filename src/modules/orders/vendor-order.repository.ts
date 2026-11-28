@@ -27,6 +27,12 @@ export interface OrderFilters {
     dateFrom?: Date;
     dateTo?: Date;
     q?: string;  // Search order number or customer email
+    /**
+     * A location-limited team member's scope (TEAM-ACCOUNTS-PLAN WP-6), as built by
+     * `team/domain/team-scope.ts` `orderFilter`. AND-ed with everything above; `{}` / absent
+     * for the owner, whose list is unchanged.
+     */
+    scope?: Record<string, unknown>;
 }
 
 export class VendorOrderRepository {
@@ -92,6 +98,11 @@ export class VendorOrderRepository {
             query.order_number = buildSearchRegex(filters.q);
         }
 
+        // Team location scope (WP-6) — under `$and` so it can never clobber another `$or`.
+        if (filters.scope && Object.keys(filters.scope).length > 0) {
+            query.$and = [filters.scope as FilterQuery<IOrder>];
+        }
+
         // Pagination
         const { page = 1, limit = 20, sort = { created_at: -1 } } = pagination;
         const skip = (page - 1) * limit;
@@ -104,7 +115,10 @@ export class VendorOrderRepository {
                 .sort(sort)
                 .skip(skip)
                 .limit(limit)
-                .select('-items.delivery')  // Exclude delivery details from list view
+                // Exclude the heavy delivery details from the list view, but keep each item's
+                // pickup ids: an order older than location parts derives its implicit part
+                // (`locationParts`, WP-6) from them.
+                .select('-items.delivery.pickup_location.address_snapshot -items.delivery.hold')
                 .lean()
                 .exec()
         ]);
@@ -145,8 +159,37 @@ export class VendorOrderRepository {
     async updateFulfillmentStatus(
         orderId: string,
         vendorId: string,
-        newStatus: string
+        newStatus: string,
+        opts: { confirmPartsBy?: string | null } = {}
     ): Promise<IOrder | null> {
+        /**
+         * A move to `processing` also confirms every PENDING location part (TEAM-ACCOUNTS-PLAN
+         * WP-6) — in the SAME update, so the order and its parts can never disagree. The
+         * `location_parts.status: 'pending'` filter clause makes the array update conditional:
+         * an order with no parts (created before them) or with none pending takes the plain
+         * status write, because an `arrayFilters` update on a missing array is an error.
+         */
+        if (newStatus === 'processing') {
+            const now = new Date();
+            const withParts = await OrderModel
+                .findOneAndUpdate(
+                    { _id: orderId, vendor_id: vendorId, 'location_parts.status': 'pending' },
+                    {
+                        $set: {
+                            fulfillment_status: newStatus,
+                            'location_parts.$[p].status': 'confirmed',
+                            'location_parts.$[p].decided_at': now,
+                            'location_parts.$[p].decided_by_user_id': opts.confirmPartsBy && Types.ObjectId.isValid(opts.confirmPartsBy)
+                                ? new Types.ObjectId(opts.confirmPartsBy)
+                                : null,
+                        }
+                    },
+                    { new: true, arrayFilters: [{ 'p.status': 'pending' }] }
+                )
+                .lean()
+                .exec() as IOrder | null;
+            if (withParts) return withParts;
+        }
         return await OrderModel
             .findOneAndUpdate(
                 {
@@ -155,6 +198,42 @@ export class VendorOrderRepository {
                 },
                 {
                     $set: { fulfillment_status: newStatus }
+                },
+                { new: true }
+            )
+            .lean()
+            .exec() as IOrder | null;
+    }
+
+    /**
+     * Answer ONE location part (TEAM-ACCOUNTS-PLAN WP-6): a COMPARE-AND-SET on the part still
+     * being `pending`, scoped to the vendor. `null` = no such pending part — the caller tells
+     * "already decided" (409) from "no such part" (404) by re-reading. The positional `$` is the
+     * element the `$elemMatch` matched, so only that part is written.
+     */
+    async decideLocationPart(
+        orderId: string,
+        vendorId: string,
+        partId: string,
+        status: 'confirmed' | 'cannot_fulfil',
+        byUserId: string | null,
+        reason: string | null
+    ): Promise<IOrder | null> {
+        if (!Types.ObjectId.isValid(orderId) || !Types.ObjectId.isValid(partId)) return null;
+        return await OrderModel
+            .findOneAndUpdate(
+                {
+                    _id: orderId,
+                    vendor_id: vendorId,
+                    location_parts: { $elemMatch: { _id: new Types.ObjectId(partId), status: 'pending' } }
+                },
+                {
+                    $set: {
+                        'location_parts.$.status': status,
+                        'location_parts.$.decided_at': new Date(),
+                        'location_parts.$.decided_by_user_id': byUserId && Types.ObjectId.isValid(byUserId) ? new Types.ObjectId(byUserId) : null,
+                        'location_parts.$.reason': reason,
+                    }
                 },
                 { new: true }
             )

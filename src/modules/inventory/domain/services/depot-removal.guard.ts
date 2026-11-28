@@ -2,6 +2,7 @@ import { createAppError } from '../../../../core/errors';
 import { ERROR_CODES } from '../../../../core/error-codes';
 import { IAgencyHeadquartersAddress } from '../../../magazin/models/magazin.model';
 import { AgencyStockLevelRepository } from '../../repositories/agency-stock-level.repository';
+import { assertLocationsNotInTeamScope } from '../../../team/services/team-scope-context.service';
 
 /**
  * Which existing depots a magazin write is about to drop.
@@ -73,6 +74,15 @@ export async function assertRemovedDepotsAreEmpty(
   stockLevels: AgencyStockLevelRepository = new AgencyStockLevelRepository(),
 ): Promise<void> {
   if (removedIds.length === 0) return;
+
+  // A team member limited to one of these depots would be left limited to a place that no
+  // longer exists (TEAM-ACCOUNTS-PLAN WP-6): `409 TEAM_LOCATION_IN_USE`, naming them. Both
+  // magazin write paths call this function, so one check covers both.
+  await assertLocationsNotInTeamScope(
+    'agency',
+    agencyId,
+    removedIds.map(id => ({ kind: 'agency_depot' as const, id, agency_id: agencyId })),
+  );
 
   const counts = await stockLevels.countByLocations(agencyId, removedIds);
   if (counts.size === 0) return;

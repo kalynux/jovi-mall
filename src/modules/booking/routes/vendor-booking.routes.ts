@@ -3,6 +3,8 @@ import { requireAuth, requireRole } from '../../../api/middlewares/auth.middlewa
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
 import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorBookingController } from '../controllers/vendor-booking.controller';
+import { emptyPageWithTotalPages, requireUnlocatedScope } from '../../team/services/team-scope-context.service';
+import { ERROR_CODES } from '../../../core/error-codes';
 
 const router = Router();
 
@@ -11,6 +13,13 @@ router.use(requireAuth);
 router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): SELLER — bookings belong to bookable service PRODUCTS, which a provider has none of (L-2).
 router.use(requireVendorKind('seller'));
+// Location scope (TEAM-ACCOUNTS-PLAN WP-6, Q-2): bookings belong to the "online & services"
+// location. A location-limited member without it sees an empty list and empty calendar, and
+// 404 BOOKING_NOT_FOUND on any booking. Safe as router-level: this router has its own prefix.
+router.use(requireUnlocatedScope(ERROR_CODES.BOOKING_NOT_FOUND, {
+    '/': emptyPageWithTotalPages,
+    '/calendar': (_req, res) => { res.json({ success: true, data: [], meta: { timezone: null } }); },
+}));
 
 /**
  * BOOKING LISTING & VIEWS

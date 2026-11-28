@@ -50,7 +50,11 @@ export class AgencyInventoryService {
     private readonly agencies: DeliveryAgencyRepository = new DeliveryAgencyRepository(),
   ) { }
 
-  async list(agencyId: string, query: InventoryQueryInput): Promise<InventoryListResult> {
+  /**
+   * @param scopeLocationIds a location-limited team member's depots (TEAM-ACCOUNTS-PLAN WP-6);
+   *        `null` = every depot (the owner). Unassigned rows are visible to "every depot" only.
+   */
+  async list(agencyId: string, query: InventoryQueryInput, scopeLocationIds: string[] | null = null): Promise<InventoryListResult> {
     // No reconcile here. Rebuilding the roster on a read was right while it was pure
     // configuration; it now also walks the movement ledger, which is not work to hang off a
     // page load. `AgencyInventoryReconcileWorker` owns it — INVENTORY_CONFIG says why.
@@ -58,7 +62,7 @@ export class AgencyInventoryService {
     const [page, pricing] = await Promise.all([
       this.stockLevels.paginateForAgency(
         agencyId,
-        { locationId: query.locationId, vendorId: query.vendorId, search: query.search },
+        { locationId: query.locationId, vendorId: query.vendorId, search: query.search, scopeLocationIds },
         {
           page: query.page,
           limit: query.limit,
@@ -87,12 +91,12 @@ export class AgencyInventoryService {
    * span the entire filtered set, so folding them into the list would make every
    * page load pay for a second full-collection aggregation it usually does not need.
    */
-  async summary(agencyId: string, query: InventoryQueryInput): Promise<StockLevelSummary> {
+  async summary(agencyId: string, query: InventoryQueryInput, scopeLocationIds: string[] | null = null): Promise<StockLevelSummary> {
 
     const pricing = await this.loadStoragePricing(agencyId);
     return this.stockLevels.summaryForAgency(
       agencyId,
-      { locationId: query.locationId, vendorId: query.vendorId, search: query.search },
+      { locationId: query.locationId, vendorId: query.vendorId, search: query.search, scopeLocationIds },
       pricing?.enabled ? pricing.monthly_storage_fee_per_sku : 0,
     );
   }

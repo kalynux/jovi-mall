@@ -4,6 +4,8 @@ import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middlewa
 import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorListingController } from '../controllers/vendor-listing.controller';
 import { PublicReviewController } from '../../reviews/controllers/public-review.controller';
+import { emptyPageWithPages, requireUnlocatedScope } from '../../team/services/team-scope-context.service';
+import { ERROR_CODES } from '../../../core/error-codes';
 
 /**
  * `/api/vendor/listings` — a service provider's listings (SERVICE-LISTINGS-PLAN § C-3).
@@ -17,6 +19,9 @@ const router = Router();
 router.use(requireAuth);
 router.use(requireRole(['vendor']));
 router.use(requireVendorKind('provider'));
+// Location scope (TEAM-ACCOUNTS-PLAN WP-6, Q-2): listings are "online & services". A
+// location-limited member without that location gets an empty list and 404 on any listing.
+router.use(requireUnlocatedScope(ERROR_CODES.LISTING_NOT_FOUND, { '/': emptyPageWithPages }));
 
 // Team permission (TEAM-ACCOUNTS-PLAN WP-1): `listings.manage` (there is no listings.read key);
 // the listing's reviews are the reviews family's `reviews.reply`.

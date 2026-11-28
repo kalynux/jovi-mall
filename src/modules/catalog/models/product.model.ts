@@ -466,6 +466,17 @@ ProductSchema.index({ 'delivery.agency_id': 1 });
 // above cannot serve it, and without this every recompute scans the vendor's catalog.
 // Built by `migrate:plan-quota-indexes`; autoIndex is off in production.
 ProductSchema.index({ vendorId: 1, deletedAt: 1, createdAt: 1 });
+// Team location scope (TEAM-ACCOUNTS-PLAN WP-6): a location-limited member's catalog is the
+// vendor's products collected from their addresses / depots (`team/domain/team-scope.ts`
+// `productFilter`). Built by name by `migrate:team-scope-indexes`.
+ProductSchema.index(
+  { vendorId: 1, 'delivery.pickup_location.vendor_address_id': 1 },
+  { name: 'product_vendor_pickup_address' },
+);
+ProductSchema.index(
+  { vendorId: 1, 'delivery.pickup_location.agency_address_id': 1 },
+  { name: 'product_vendor_pickup_depot' },
+);
 // ProductSchema.index({ fileIds: 1 }); // Optional: for finding products by file
 // ProductSchema.index({ deletedAt: 1 });
 

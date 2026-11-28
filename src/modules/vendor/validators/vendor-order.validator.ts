@@ -139,3 +139,17 @@ export const TimelineQuerySchema = z.object({
 });
 
 export type TimelineQuery = z.infer<typeof TimelineQuerySchema>;
+
+// Location parts (TEAM-ACCOUNTS-PLAN WP-6) — `POST /orders/:id/parts/:partId/{confirm,cannot-fulfil}`.
+const objectIdParam = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Must be a valid MongoDB ObjectId');
+
+export const OrderPartParamsSchema = z.object({
+    id: objectIdParam,
+    partId: objectIdParam
+});
+
+export const CannotFulfilPartSchema = z.object({
+    reason: z.string().trim().min(1, 'Say why this part cannot be fulfilled').max(500, 'Reason cannot exceed 500 characters')
+}).strict();
+
+export type CannotFulfilPartDto = z.infer<typeof CannotFulfilPartSchema>;

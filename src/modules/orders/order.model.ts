@@ -298,10 +298,62 @@ export interface IOrder extends Document {
    */
   customer_snapshot?: { name: string | null; phone: string | null } | null;
 
+  /**
+   * Location parts (TEAM-ACCOUNTS-PLAN WP-6, owner decision Q-1b). **Orders are not split**:
+   * each LOCATION the order ships from confirms its own part, and the order moves to
+   * `processing` when the last part is confirmed. Written at checkout by grouping the items by
+   * their (resolved) pickup location — `buildLocationParts` in `team/domain/team-scope.ts`;
+   * every order created since gets at least one. The RESOLVED depot id is stored.
+   *
+   * ⚠ ABSENT on orders created before 2026-11-27 (no backfill, pre-production rule). Readers
+   * treat "no parts" as ONE implicit part covering every item, located at the union of the
+   * items' locations (`effectiveParts`) — never index this array blindly.
+   *
+   * Vendor-facing only: it never reaches a customer DTO or the bot surface.
+   */
+  location_parts?: IOrderLocationPart[];
+
   // Timestamps
   created_at: Date;
   updated_at: Date;
 }
+
+/** One `location_parts[]` entry. `location: null` = "online & services" (digital, no pickup). */
+export interface IOrderLocationPart {
+  _id: mongoose.Types.ObjectId;
+  location: {
+    kind: 'vendor_address' | 'agency_depot';
+    /** The address / RESOLVED depot id. `null` only for a depot of an agency with none on file. */
+    id: mongoose.Types.ObjectId | null;
+    agency_id: mongoose.Types.ObjectId | null;
+  } | null;
+  item_ids: mongoose.Types.ObjectId[];
+  status: 'pending' | 'confirmed' | 'cannot_fulfil';
+  /** Null for a system decision (payment success, the shipment aggregation). */
+  decided_by_user_id: mongoose.Types.ObjectId | null;
+  decided_at: Date | null;
+  /** The "cannot fulfil" reason the location gave. */
+  reason: string | null;
+}
+
+const OrderLocationPartSchema = new Schema({
+  location: {
+    type: new Schema(
+      {
+        kind: { type: String, enum: ['vendor_address', 'agency_depot'], required: true },
+        id: { type: Schema.Types.ObjectId, default: null },
+        agency_id: { type: Schema.Types.ObjectId, default: null },
+      },
+      { _id: false }
+    ),
+    default: null,
+  },
+  item_ids: { type: [Schema.Types.ObjectId], default: [] },
+  status: { type: String, enum: ['pending', 'confirmed', 'cannot_fulfil'], required: true, default: 'pending' },
+  decided_by_user_id: { type: Schema.Types.ObjectId, default: null },
+  decided_at: { type: Date, default: null },
+  reason: { type: String, default: null, trim: true, maxlength: 500 },
+});
 
 const OrderItemSchema = new Schema({
   // Variant data (first-class)
@@ -575,7 +627,9 @@ const OrderSchema = new Schema<IOrder>({
       { _id: false }
     ),
     default: null
-  }
+  },
+  // Location parts (WP-6) — see IOrderLocationPart. Absent on orders created before them.
+  location_parts: { type: [OrderLocationPartSchema], default: undefined }
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }
 });
@@ -655,6 +709,24 @@ OrderSchema.index({ fulfillment_status: 1, created_at: -1 });     // filter + de
 OrderSchema.index(
   { 'dispute_hold.disputed_at': -1 },
   { partialFilterExpression: { 'dispute_hold.active': true }, name: 'dispute_queue' }
+);
+
+// ── Team location scope (TEAM-ACCOUNTS-PLAN WP-6) ───────────────────────────
+// A location-limited member's order list is `vendor_id` + "a part at one of my locations" OR,
+// for an order older than parts, "an item collected from one of my locations"
+// (`team/domain/team-scope.ts` `orderFilter`). Multikey on the arrays; built by name by
+// `migrate:team-scope-indexes` (autoIndex is off in production).
+OrderSchema.index(
+  { vendor_id: 1, 'location_parts.location.kind': 1, 'location_parts.location.id': 1 },
+  { name: 'order_vendor_part_location' }
+);
+OrderSchema.index(
+  { vendor_id: 1, 'items.delivery.pickup_location.vendor_address_id': 1 },
+  { name: 'order_vendor_item_pickup_address' }
+);
+OrderSchema.index(
+  { vendor_id: 1, 'items.delivery.agency_id': 1, 'items.delivery.pickup_location.agency_address_id': 1 },
+  { name: 'order_vendor_item_pickup_depot' }
 );
 
 // NOTE: the two compounds above make the standalone `payment_status` and

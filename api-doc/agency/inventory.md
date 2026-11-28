@@ -685,3 +685,24 @@ storage billing — **are now built**; sections 6 and 7 above and
 4. **No historical quantity series.** The movement ledger reconstructs one, but there is no
    endpoint that returns "what did this shelf hold on the 4th" — which is also why a
    storage statement bills the quantity on hand at issue rather than a monthly average.
+
+---
+
+## Team members limited to depots (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+An agency owner can limit a team member (permission `inventory.manage`) to some **depots**. The
+limit is about **stock only**: deliveries are never limited by depot (owner decision Q-3). The
+owner and members with "all depots" see no change.
+
+- `GET /api/agency/inventory` and `GET /summary` cover only rows at the member's depots; the
+  totals add up those rows. `?locationId=` of another depot, and `?locationId=unassigned`, return
+  nothing. **Unassigned rows** (their depot was deleted) are visible to "all depots" only.
+- `GET /:id`, `/:id/movements`, `/:id/receipts`, `/:id/returns`, `/:id/count`, `/:id/transfers`
+  on a row at another depot → `404 INVENTORY_STOCK_LEVEL_NOT_FOUND`.
+- `PATCH /products/:productId/depot`, `POST /products/:productId/suspend|unsuspend`: the product
+  must be stored ONLY at the member's depots, else `404 INVENTORY_PRODUCT_NOT_STORED_HERE`.
+- A transfer's `toLocationId` and a depot change's `locationId` must be one of the member's depots
+  (`null` = the primary depot, which must then be theirs): otherwise `422 TEAM_LOCATION_UNKNOWN`.
+- Removing a depot that a team member is limited to (`PATCH /api/agency/magazin`, onboarding) is
+  refused with `409 TEAM_LOCATION_IN_USE`, `details.members` = their names. Change their depots
+  first. This check runs before the "still holds stock" one.

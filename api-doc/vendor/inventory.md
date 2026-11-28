@@ -575,3 +575,18 @@ If `variant.allowOversell` is `true`, the bulk-update endpoint accepts negative 
 ### Audit Log Immutability
 
 Stock audit logs are **append-only**. The `IStockAuditLog` Mongoose schema blocks `findOneAndUpdate` and `findOneAndDelete` at the pre-hook level. No log entry can ever be modified or deleted. This ensures a trustworthy audit trail.
+
+---
+
+### Team members limited to locations (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+For a member the owner limited to some locations (permission `inventory.manage`), every
+inventory endpoint is about the variants of **their** products only (a product's location is
+its pickup, see [Products](./products.md)):
+
+- `GET /alerts`, `GET /history`, `GET /reservations` return only those variants' rows;
+  `?variantId=` of another location's variant → `404 CATALOG_VARIANT_NOT_FOUND`.
+- `PATCH /bulk-update`: a row naming another location's variant refuses the whole call with
+  `404 CATALOG_VARIANT_NOT_FOUND` (`details.variantId`), and nothing is written.
+
+The owner and members with "all locations" are unaffected.

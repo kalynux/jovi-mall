@@ -10,6 +10,8 @@ import { DeviceTokenController } from '../notifications/controllers/device-token
 import { VendorCustomerController } from './controller/vendor-customer.controller';
 import { UserController } from '../users/user.controller';
 import { VendorDeliveryFeeProposalController, VendorPayerProposalController } from '../delivery-fee-proposals/controllers/delivery-fee-proposal.controller';
+import { orderParamInScope, requireUnlocatedScope } from '../team/services/team-scope-context.service';
+import { ERROR_CODES } from '../../core/error-codes';
 
 const router = Router();
 
@@ -306,6 +308,17 @@ router.post('/calendar/disconnect', SELLER, requirePermission.ownerOnly(), Vendo
 router.get('/orders', SELLER, requirePermission('orders.read'), VendorOrderController.listOrders);
 
 /**
+ * Location scope on every `/orders/:id…` route (TEAM-ACCOUNTS-PLAN WP-6): a location-limited
+ * team member reaching an order none of whose parts is at their locations gets the order's
+ * existing 404. PATH-SCOPED on purpose — this router is mounted at bare `/vendor`, so a bare
+ * `router.use` would run for every later `/vendor/*` mount. A non-id segment (`/orders/bulk/…`)
+ * passes through; the owner passes at once. Digital entitlements live in the "online &
+ * services" bucket (Q-2).
+ */
+router.use('/orders/:id', orderParamInScope);
+router.use('/entitlements/:id', requireUnlocatedScope(ERROR_CODES.DIGITAL_ENTITLEMENT_NOT_FOUND));
+
+/**
  * POST /api/vendor/orders/bulk/status
  * Bulk-update fulfillment status for many orders at once. Each order is
  * validated independently — partial success is expected, see api-doc.
@@ -334,6 +347,15 @@ router.get('/orders/:id', SELLER, requirePermission('orders.read'), VendorOrderC
  * Update fulfillment status
  */
 router.patch('/orders/:id/status', SELLER, requirePermission('orders.manage'), VendorOrderController.updateFulfillmentStatus);
+
+/**
+ * POST /api/vendor/orders/:id/parts/:partId/confirm
+ * POST /api/vendor/orders/:id/parts/:partId/cannot-fulfil   { reason }
+ * Each LOCATION answers its own part of an order (TEAM-ACCOUNTS-PLAN WP-6, Q-1b). The last
+ * part's confirm moves the order to processing through the status change above.
+ */
+router.post('/orders/:id/parts/:partId/confirm', SELLER, requirePermission('orders.manage'), VendorOrderController.confirmPart);
+router.post('/orders/:id/parts/:partId/cannot-fulfil', SELLER, requirePermission('orders.manage'), VendorOrderController.cannotFulfilPart);
 
 /**
  * POST /api/vendor/orders/:id/dispatch

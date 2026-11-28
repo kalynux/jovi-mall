@@ -42,6 +42,9 @@ import { ProductDeliveryAgencySuspensionService } from '../domain/services/Produ
 import { VendorRepository } from '../../vendors/vendor.repository';
 import { DeliveryAgencyRepository } from '../../delivery/delivery-agency.repository';
 import { VendorOrderService } from '../../orders/vendor-order.service';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
+import { assertPickupTargetInScope, isAllLocations } from '../../team/domain/team-scope';
+import { inScopeProductIds, productScopeFilterFor, resolvePickupTarget } from '../../team/services/team-scope-context.service';
 
 const BulkVectoriseSchema = z.object({
     productIds: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/, 'Must be a valid MongoDB ObjectId')).optional(),
@@ -160,6 +163,31 @@ function isObjectIdString(id: string): boolean {
     return /^[0-9a-fA-F]{24}$/.test(id);
 }
 
+/**
+ * Location scope on the bulk routes (TEAM-ACCOUNTS-PLAN WP-6): split the requested ids into
+ * those inside the member's locations and the rest. The owner's ids are all in scope (no query).
+ */
+async function splitByScope(req: Request, vendorId: string, productIds: string[]): Promise<{ inScope: string[]; outOfScope: string[] }> {
+    const allowed = await inScopeProductIds(vendorId, teamContextOf(req));
+    if (allowed === null) return { inScope: productIds, outOfScope: [] };
+    const set = new Set(allowed);
+    return {
+        inScope: productIds.filter((id) => set.has(id)),
+        outOfScope: productIds.filter((id) => !set.has(id)),
+    };
+}
+
+type BulkResult = { success: number; failed: number; total: number; errors?: Array<{ productId: string; reason: string }> };
+
+const emptyBulkResult = (): BulkResult => ({ success: 0, failed: 0, total: 0 });
+
+/** Out-of-scope ids are reported exactly like ids that do not exist — never as "forbidden". */
+function withOutOfScope<T extends BulkResult>(result: T, outOfScope: string[]): T {
+    if (outOfScope.length === 0) return result;
+    const errors = [...(result.errors ?? []), ...outOfScope.map((productId) => ({ productId, reason: 'Product not found' }))];
+    return { ...result, failed: result.failed + outOfScope.length, total: result.total + outOfScope.length, errors };
+}
+
 function publishCapacityFreed(vendorId: string): void {
     void eventBus.publish('quota.capacity_freed', {
         eventType: 'quota.capacity_freed',
@@ -196,9 +224,11 @@ export class VendorProductController {
     static listProducts = asyncHandler(async (req: Request, res: Response) => {
         const vendorId = req.auth!.role_entity._id.toString();
         const query = ProductQuerySchema.parse(req.query);
+        // Location scope (TEAM-ACCOUNTS-PLAN WP-6): `{}` for the owner — the query is unchanged.
+        const scope = await productScopeFilterFor(req);
         const result = await productListService.execute(
             vendorId,
-            { type: query.type, status: query.status, excludeStatuses: query.excludeStatus, searchQuery: query.q },
+            { type: query.type, status: query.status, excludeStatuses: query.excludeStatus, searchQuery: query.q, scope },
             { page: query.page, limit: query.limit },
             { sortBy: query.sortBy, sortOrder: query.sortOrder }
         );
@@ -256,6 +286,14 @@ export class VendorProductController {
         const existingProduct = await productRepository.findById(id, vendorId);
         if (!existingProduct) throw createAppError(ERROR_CODES.CATALOG_PRODUCT_NOT_FOUND, 404);
         const previousAgencyId = existingProduct.delivery?.agencyId ?? null;
+
+        // A location-limited editor may only MOVE a product to one of their own locations
+        // (WP-6): `422 TEAM_LOCATION_UNKNOWN` otherwise. The router already 404'd a product
+        // outside their scope, so this only guards the destination.
+        const team = teamContextOf(req);
+        if (input.delivery && !isAllLocations(team)) {
+            assertPickupTargetInScope(team, await resolvePickupTarget(vendorId, team, existingProduct as never, input.delivery as never));
+        }
 
         const product = await productUpdateService.execute(id, vendorId, {
             title: input.title,
@@ -465,12 +503,17 @@ export class VendorProductController {
     static bulkArchive = asyncHandler(async (req: Request, res: Response) => {
         const vendorId = req.auth!.role_entity._id.toString();
         const input = BulkArchiveSchema.parse(req.body);
-        const result = await productBulkOperationsService.bulkArchive(input.productIds, vendorId);
+        // Location scope (WP-6): ids outside the member's locations are reported as not found.
+        const { inScope, outOfScope } = await splitByScope(req, vendorId, input.productIds);
+        const result = withOutOfScope(
+            inScope.length > 0 ? await productBulkOperationsService.bulkArchive(inScope, vendorId) : emptyBulkResult(),
+            outOfScope,
+        );
         res.json({ success: true, data: result, message: `Archived ${result.success} of ${result.total} products` });
 
         if (result.success > 0) {
             publishCapacityFreed(vendorId);
-            void notifyArchived(vendorId, input.productIds);
+            void notifyArchived(vendorId, inScope);
         }
     });
 
@@ -481,15 +524,22 @@ export class VendorProductController {
     static bulkStatusChange = asyncHandler(async (req: Request, res: Response) => {
         const vendorId = req.auth!.role_entity._id.toString();
         const input = VendorBulkStatusChangeSchema.parse(req.body);
-        const result = input.status === 'active'
-            ? await productBulkOperationsService.bulkStatusChangeWithValidation(input.productIds, vendorId, input.status)
-            : await productBulkOperationsService.bulkStatusChange(input.productIds, vendorId, input.status);
+        // Location scope (WP-6): ids outside the member's locations are reported as not found.
+        const { inScope, outOfScope } = await splitByScope(req, vendorId, input.productIds);
+        const result = withOutOfScope(
+            inScope.length === 0
+                ? emptyBulkResult()
+                : input.status === 'active'
+                    ? await productBulkOperationsService.bulkStatusChangeWithValidation(inScope, vendorId, input.status)
+                    : await productBulkOperationsService.bulkStatusChange(inScope, vendorId, input.status),
+            outOfScope,
+        );
 
         // Return response immediately
         res.json({ success: true, data: result, message: `Updated ${result.success} of ${result.total} products` });
 
         // Fire-and-forget: notify vectoriser about each product's new status
-        for (const productId of input.productIds) {
+        for (const productId of inScope) {
             void vectorisationService.notifyStatusChange(productId, input.status);
         }
     });

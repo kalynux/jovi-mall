@@ -1256,3 +1256,97 @@ Notes added via `POST /orders/:id/notes`:
 - Are visible only to the vendor (not customer)
 - Cannot be edited or deleted after creation
 - Are included in administrative order views but not customer views
+
+---
+
+## Team members limited to locations — order parts (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+A shop owner can limit a team member to some **locations**: business addresses, agency depots
+holding the shop's stock, and the extra **"online & services"** location (digital products,
+bookings, listings). Orders are **never split**. Instead each order is made of **location
+parts**, one per place its items are collected from, and each location confirms its own part.
+
+**Nothing changes for the owner** (or a member ticked "all locations"): every endpoint answers
+as before, plus the new `locationParts` field below.
+
+### `locationParts` (list rows and the detail)
+
+```json
+"locationParts": [
+  {
+    "id": "6650…a1",
+    "implicit": false,
+    "location": { "kind": "vendor_address", "id": "6640…01", "agencyId": null, "label": "Shop A" },
+    "locations": [ { "kind": "vendor_address", "id": "6640…01", "agencyId": null, "label": "Shop A" } ],
+    "itemIds": ["6650…i1"],
+    "status": "pending",
+    "decidedByUserId": null,
+    "decidedAt": null,
+    "reason": null,
+    "inScope": true
+  }
+]
+```
+
+- `status`: `pending` · `confirmed` · `cannot_fulfil`. `reason` is the "cannot fulfil" reason.
+  `decidedByUserId` is `null` for a system decision (payment, the delivery status catching up).
+- `inScope`: whether YOUR locations cover this part (always `true` for the owner).
+- `location` is `null` for the "online & services" part (a digital order). A depot is
+  `{ "kind": "agency_depot", "id": <depot id>, "agencyId": <agency id>, "label": … }`;
+  `label` is `null` when the address / depot no longer exists.
+- **Orders placed before 2026-11-27 have no stored parts.** They come back with ONE part,
+  `implicit: true`, `id: null`, `location: null`, whose `locations` lists every place the
+  order's items come from. It cannot be answered on its own: confirm the whole order.
+- Vendor views only. The customer order views and the bot never carry it.
+
+### `POST /api/vendor/orders/:id/parts/:partId/confirm`
+
+Permission `orders.manage`; the part must be at one of your locations. No body.
+
+- Confirms that part. When it is the **last** part and every part is now confirmed, the order
+  moves to `processing` through the same transition as `PATCH /orders/:id/status` with
+  `{ "status": "processing" }`. Its rules (state machine, payment, dispute hold) are checked
+  BEFORE the part is written. Response: the order detail plus `"advanced": true | false`.
+- `409 ORDER_PART_ALREADY_DECIDED`: the part was already confirmed or marked "cannot fulfil"
+  (also when two people answer it at once: the second one gets this).
+- `404 ORDER_PART_NOT_FOUND`: no such part, a part at someone else's location, or the implicit
+  part of an older order.
+- The refusals of the whole-order confirm (`ORDER_INVALID_TRANSITION`, `ORDER_PAYMENT_REQUIRED`,
+  `ORDER_DISPUTE_HOLD`, …) apply unchanged.
+
+### `POST /api/vendor/orders/:id/parts/:partId/cannot-fulfil`
+
+Permission `orders.manage`. Body `{ "reason": "Out of stock at Shop A" }` (required, 1–500
+characters). Marks the part `cannot_fulfil`; the order does **not** move. The owner and the
+managers covering every location of the order are to be alerted (the staff-notifications work
+delivers that; until it lands nothing is sent). Same `409` / `404` as above;
+`422 ORDER_TERMINAL_STATE` on a cancelled or finished order.
+
+A part marked "cannot fulfil" stops the order advancing through parts. The owner (or a manager
+covering all its locations) decides: confirm the whole order, change the agency, or cancel.
+
+### Whole-order actions need every location
+
+| Action | A member who covers only SOME of the order's parts |
+|---|---|
+| `PATCH /orders/:id/status` → `cancelled` | `403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS` |
+| `PATCH /orders/:id/status` → `processing` (whole-order confirm) | `403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS`; confirm your own part instead |
+| `POST /orders/:id/refund` (permission `orders.refund`) | `403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS`; a refund is whole-order, like cancel |
+| `POST /orders/bulk/status` | the order is listed in `failed[]` with that code |
+
+A whole-order confirm by someone who covers every part (the owner, a manager) marks every
+`pending` part `confirmed` in the same write and proceeds exactly as before. Every automatic
+move to processing (payment success, the delivery status catching up) confirms pending parts too.
+
+### What a limited member sees
+
+- `GET /orders` lists only orders with **at least one part** at their locations. A mixed order
+  is listed and readable whole; `inScope` says which parts are theirs. Older orders are matched
+  by where their items come from.
+- Every `/orders/:id…` route (detail, timeline, notes, dispatch, delivery agency, entitlements,
+  fee proposals, refund) answers **`404 ORDER_NOT_FOUND`** for an order with no part at their
+  locations, never 403, so the order's existence is not confirmed.
+- Digital entitlements (`/entitlements/:id/revoke|restore`) belong to "online & services":
+  without it, `404 DIGITAL_ENTITLEMENT_NOT_FOUND`.
+- The delivery-fee proposal inbox (`GET /delivery-fee-proposals`) is a delivery setting and is
+  not limited by location.
