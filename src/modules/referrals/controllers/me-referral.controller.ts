@@ -22,6 +22,28 @@ import { referralPayoutService } from '../services/referral-payout.service';
 import { referralPartnerService } from '../services/referral-partner.service';
 import { referralSettingsService } from '../services/referral-settings.service';
 import { ApplySchema, PageQuerySchema } from '../validators/referral.validators';
+import { isStaffSession } from '../../team/services/personal-actor';
+
+/**
+ * The role a person applies to the referral program AS (`applied_as_role`).
+ *
+ * ⚠ A STAFF session's role is the BUSINESS type it works in, not a role the person holds
+ * (TEAM-ACCOUNTS-PLAN WP-5) — recording it would file a staff member as a "vendor" partner whose
+ * vendor profile does not exist, so their language, phone and payout destination would resolve
+ * to nothing. A staff session applies as the person's own role of that type if they hold it, else
+ * their first own role; a person with no role of their own (an account created by an invitation)
+ * is refused cleanly and told to apply from their own workspace (WP-4 personal-route audit).
+ */
+function applyingRoleOf(req: Request): string {
+  const auth = req.auth!;
+  if (!isStaffSession(req)) return auth.role;
+  const own: string[] = (auth.user.roles ?? []).filter((role: string) => role !== 'admin');
+  if (own.includes(auth.role)) return auth.role;
+  if (own.length > 0) return own[0];
+  throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, 'Apply to the referral program from your own account', {
+    hint: 'own_workspace_required',
+  });
+}
 
 function pageMeta(total: number, page: number, limit: number) {
   return { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
@@ -98,7 +120,7 @@ export class MeReferralController {
   /** `POST /api/me/referral/application` */
   static apply = asyncHandler(async (req: Request, res: Response) => {
     const input = ApplySchema.parse(req.body ?? {});
-    const partner = await referralPartnerService.apply(req.auth!.user.id, req.auth!.role, { motivation: input.motivation });
+    const partner = await referralPartnerService.apply(req.auth!.user.id, applyingRoleOf(req), { motivation: input.motivation });
     sendSuccess(res, { status: partner.status, appliedAt: partner.applied_at.toISOString() }, { status: 201 });
   });
 

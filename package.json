@@ -232,6 +232,7 @@
         "test:service-listings": "ts-node scripts/test/test-service-listings.ts",
         "test:team": "ts-node scripts/test/test-team.ts",
         "test:team-routes": "ts-node scripts/test/test-team-routes.ts",
+        "test:team-api": "ts-node scripts/test/test-team-api.ts",
         "test:team-scope": "ts-node scripts/test/test-team-scope.ts",
         "verify:team-scope": "ts-node scripts/test/verify-team-scope.ts",
         "verify:team": "ts-node scripts/test/verify-team.ts",

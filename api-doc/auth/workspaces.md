@@ -7,8 +7,10 @@ as **staff** (a "team member"), their own customer account. Each of those is a *
 After proving their password, a person with several workspaces picks one; a person with one is
 signed straight into it, exactly as before.
 
-> The invitee endpoints (`/api/team-invitations/*`) arrive with WP-4 and will be documented in
-> this file then.
+> The invitee endpoints (`/api/team-invitations/*`) and the staff member's own seats
+> (`/api/me/team-memberships`, `/api/me/team-settings`) are at the end of this file
+> ([Invitations](#invitations--the-invitees-side-wp-4)). The owner's team screen is
+> `api-doc/vendor/team.md` / `api-doc/agency/team.md`.
 
 ---
 
@@ -332,3 +334,123 @@ switched), reload into the picker.
 - `…/switch-workspace` sits in the **session bucket** (300/min/IP), like `auth-me`.
 - In a maintenance window they are treated like `login`: refused in `readonly` and in `down`.
   `GET /api/me/workspaces` and `GET /api/me/team-context` stay readable in `readonly`.
+
+---
+
+## Invitations — the invitee's side (WP-4)
+
+An owner invites someone by email (or, once approved, WhatsApp). The message links to
+`<vendor or agency app>/team-invitation?token=…` (frontend contract, plan § 9.4). That page uses the four endpoints
+below. **The token is the credential**: treat it like a password-reset link — never log it, replace the URL after
+reading it.
+
+All four sit in the **strict credential rate-limit bucket** (20/min/IP, like password reset —
+`rate-limit/auth-paths.ts` `STRICT_CREDENTIAL_MOUNTS`). Unknown, expired, revoked, declined and already-used tokens
+all answer the same `404 TEAM_INVITE_NOT_FOUND` — show "this invitation is no longer valid".
+
+### `GET /api/team-invitations/:token` — preview (no session)
+
+Optional `?lang=en|fr|pt|es|ar` for the role labels (default: the business's language).
+
+```json
+{
+  "success": true,
+  "data": {
+    "businessType": "vendor",
+    "businessName": "Chez Ada",
+    "logo": { "id": "…", "url": "https://…" },
+    "roleLabels": ["Order handler", "Night shift"],
+    "inviterName": "Ada Nkemdirim",
+    "channel": "email",
+    "maskedAddress": "i••••••@example.com",
+    "expiresAt": "2026-12-04T10:00:00.000Z",
+    "accountExists": true
+  }
+}
+```
+
+`accountExists` decides the page: **true** → "Sign in with that address, then accept"; **false** → "Create your
+password" (register). Offer **Decline** either way.
+
+### `POST /api/team-invitations/:token/accept` — requires a session, any role
+
+No body. The signed-in account must hold **exactly** the invited address (`login_email` for an email invitation,
+`login_phone` for WhatsApp — owner decision D-6).
+
+`200 { workspaceId: "team:<memberId>", memberId, businessType, businessId }` — then switch to that workspace
+(`POST …/switch-workspace { workspaceId }`) or sign in again; it is now one of the person's workspaces.
+
+| Refusal | When |
+|---|---|
+| `403 TEAM_INVITE_ADDRESS_MISMATCH`, `details.hint: sign_in_with_invited_email \| sign_in_with_invited_phone` | the account does not hold the invited address — sign out and sign in with that one |
+| `409 TEAM_ALREADY_MEMBER` | the person already holds a seat in this business |
+| `422 TEAM_CANNOT_INVITE_SELF` | the business's own owner |
+| `404 TEAM_INVITE_NOT_FOUND` | see above |
+
+### `POST /api/team-invitations/:token/register` — no session
+
+```json
+{ "password": "…", "displayName": "Ada Nkemdirim" }
+```
+
+Creates a **new account** whose sign-in identifier is the invited address (having the link proves it) and accepts
+the invitation, in one step. The account holds **no role of its own** — it is not a customer, vendor or agency
+account; the person can add one later. The password follows the same rule as a password change (8+ characters,
+upper, lower, digit, symbol).
+
+`201 { ticket, ticketExpiresIn, workspaceId }` — **no cookie, no tokens**. Redeem the ticket exactly like a
+`choose_workspace` login: `POST /api/auth/{,browser,mobile}/workspace { ticket, workspaceId }` (5 minutes, once).
+Afterwards the person signs in normally with the invited address and their password.
+
+| Refusal | When |
+|---|---|
+| `409 AUTH_EMAIL_TAKEN` / `409 AUTH_PHONE_TAKEN` | an account already uses that address — sign in and accept instead |
+| `400 VALIDATION_ERROR` | a weak password, a missing name |
+| `404 TEAM_INVITE_NOT_FOUND` | see above |
+
+### `POST /api/team-invitations/:token/decline` — no session
+
+No body. `200 { declined: true }`. The link stops working.
+
+---
+
+## The staff member's own seats (WP-4)
+
+All `requireAuth` + `requirePermission.personal()` — any session of the person.
+
+### `GET /api/me/team-memberships`
+
+Every **active or suspended** seat of the person:
+
+```json
+[{
+  "id": "6650f0c2…", "workspaceId": "team:6650f0c2…", "businessType": "agency", "businessId": "…",
+  "businessName": "Fast Delivery", "logo": null, "status": "active", "roleLabels": ["Dispatcher"], "joinedAt": "…",
+  "personal": { "notificationOptIn": false, "language": null, "timezone": null }
+}]
+```
+
+### `PATCH /api/me/team-settings` — from a team workspace only
+
+The settings of the seat the **current session** acts in:
+
+```json
+{ "notificationOptIn": true, "language": "fr", "timezone": "Africa/Douala" }
+```
+
+All optional (at least one); `language` and `timezone` accept `null` (= the business's). `notificationOptIn` also
+sends the business's chosen secondary channel to the person's own WhatsApp / Telegram / email (Q-6). From a session
+that is not a team workspace: `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "team_workspace_required"`.
+
+### `POST /api/me/team-memberships/:id/leave`
+
+No body. Ends the person's own seat (`removed`, reason `left`). `200 { left: true }`. Call it from another
+workspace — the seat's own session is refused from its next request (`403 AUTH_TEAM_MEMBER_REMOVED`). Not the
+person's seat → `404 TEAM_MEMBER_NOT_FOUND`; already removed → `409 TEAM_MEMBER_STATUS_CONFLICT`.
+
+### Personal routes from a staff session
+
+`/api/me/password`, `/api/me/email`, `/api/me/phone*` and `/api/me/phone/verify*` act on the **person's own
+account** in a staff session, never on the business. Applying to the referral program from a staff session files
+the person under their own role; a person with no role of their own is refused
+(`403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "own_workspace_required"`) — apply from their own workspace.

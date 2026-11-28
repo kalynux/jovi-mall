@@ -2436,6 +2436,8 @@ export const ERROR_CODES = Object.freeze({
     ORDER_PART_NOT_FOUND: 'ORDER_PART_NOT_FOUND',
     /** 403 — cancelling is whole-order, and the caller does not cover every location of it (Q-1b). */
     ORDER_CANCEL_NEEDS_ALL_LOCATIONS: 'ORDER_CANCEL_NEEDS_ALL_LOCATIONS',
+    /** 409 — this invitation was already sent the maximum number of times (5 resends). Revoke it and invite again. (WP-4) */
+    TEAM_INVITE_RESEND_LIMIT_REACHED: 'TEAM_INVITE_RESEND_LIMIT_REACHED',
 
     // ── MIDDLEWARE / ROUTER FALLBACKS — DO NOT USE IN SERVICES ───────────────
     INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',  // assigned by global handler

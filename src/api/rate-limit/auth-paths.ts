@@ -101,6 +101,27 @@ export const AUTH_SESSION_PATHS: readonly AuthSessionPath[] = Object.freeze([
     },
 ]);
 
+/**
+ * Credential endpoints OUTSIDE `/api/auth` that take the STRICT credential bucket
+ * (`authRateLimiter`, 20/IP) — mounted in front of their router in `api/index.ts`.
+ *
+ * Everything under `/api/auth` is strict by default (the allowlist above names the exceptions),
+ * so a credential endpoint mounted elsewhere would otherwise get only the global 600/IP backstop.
+ * Each entry here is a decision to treat a path exactly like password reset, with its reason.
+ * `test:team-api` asserts the mount in `api/index.ts` matches this list.
+ */
+export const STRICT_CREDENTIAL_MOUNTS: readonly AuthSessionPath[] = Object.freeze([
+    {
+        prefix: '/api/team-invitations',
+        reason:
+            'Team accounts (TEAM-ACCOUNTS-PLAN § WP-4). Every route here takes an invitation TOKEN as '
+            + 'its credential — the preview, decline and register-and-accept with no session at all, '
+            + 'accept with one — and register SETS A PASSWORD. Same shape as the reset-password link, '
+            + 'so the same strict counter: one source walking tokens or creating accounts is exactly '
+            + 'what the 20/IP bucket bounds.',
+    },
+]);
+
 /** Prefix set, precomputed — this runs on every `/api/auth` request. */
 const AUTH_SESSION_PREFIXES: readonly string[] = Object.freeze(
     AUTH_SESSION_PATHS.map((entry) => entry.prefix),

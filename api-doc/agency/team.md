@@ -1,0 +1,29 @@
+# Team — staff, roles and invitations (agency)
+
+**Team accounts, WP-4** (`PRODUCTION-READINESS/TEAM-ACCOUNTS-PLAN.md` § WP-4). Base path **`/api/agency/team`**.
+
+This is the **same API as the vendor's** — same routes, bodies, answers and errors — documented once in
+[`../vendor/team.md`](../vendor/team.md). Read that page; only the differences are listed here. The invitee's side
+and staff sign-in are in [`../auth/workspaces.md`](../auth/workspaces.md).
+
+All routes: `requireAuth → requireRole(['agency']) → requirePermission.ownerOnly()`. Only the agency **owner**
+reaches them; a staff session gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN` (`details.required: "owner"`).
+
+## What differs from the vendor
+
+| | Agency |
+|---|---|
+| Presets | `manager`, `dispatcher`, `warehouse`, `accountant`, `support` (see `GET /roles`) |
+| Permissions | the agency catalog (`shipments.*`, `tracking.view`, `agents.*`, `inventory.manage`, `vendors.manage`, `magazin.edit`, `cod.manage`, …) — always read it from `GET /permissions` |
+| `GET /locations` | the Magazin **depots** only: `{ kind: "agency_depot", id, agency_id, label, city, region }`. There is **no** "Online & services" entry, and `includeUnlocated: true` is refused (`422 TEAM_LOCATION_UNKNOWN`) |
+| What locations limit | **depot stock only** — deliveries are never limited by location (Q-3) |
+| Plan limits | Agency Free / Growth / Scale: **3 / 10 / 50** |
+| Invitation link | `<agency app>/team-invitation?token=…` |
+| WhatsApp template | `team_invitation_agency` (switched off until approved) |
+
+## The live map
+
+A member who loses access to the live map — **suspended**, **removed**, **leaving**, or no longer holding
+`tracking.view` after a role change (their roles, or a custom role they hold being edited) — is cut off the live
+map immediately (owner decision D-10). Today the platform stops serving them on their next request; the push to the
+tracking service (`viewer.revoked`) is wired and switches on with WP-11b.

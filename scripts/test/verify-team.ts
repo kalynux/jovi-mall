@@ -20,7 +20,14 @@
  * `redis://127.0.0.1:6379` (the rate limiter fails open without it, but a hanging connect slows
  * every request).
  *
- * Seeds its own users / vendors / agency / team rows directly (WP-4's API does not exist yet).
+ * Seeds its own users / vendors / agency / team rows directly for the WP-5 sections, and since
+ * WP-4 drives the team API itself (§ 8): invite → accept, invite → register (ticket → sign-in),
+ * the address mismatch, seats incl. pending invitations, custom roles (owner-only key refused,
+ * role in use refused), revoke, resend, decline, suspend / reinstate (and the two reinstatements
+ * an owner may not do), removal on the next request, leave, a pending role closure, the WhatsApp
+ * gate, and the expired-invitation re-invite. Mail goes to the CONSOLE provider (forced below):
+ * invitation tokens are never returned by the API, so the suite plants a known one on the row
+ * after each invite — exactly what reading the link out of the message would give.
  *
  * Run (throwaway replica set):
  *   mongod --replSet rs0 --port 27117 --dbpath <scratch>   (+ rs.initiate())
@@ -42,6 +49,10 @@ process.env.RATE_LIMIT_AUTH_PER_MIN = '1000';
 process.env.VENDOR_APP_URL = 'https://vendor.verify.test';
 process.env.AGENCY_APP_URL = 'https://agency.verify.test';
 process.env.STOREFRONT_URL = 'https://shop.verify.test';
+// WP-4: invitations must never leave this machine — the console provider prints and delivers
+// nothing — and WhatsApp invitations are proven OFF by default.
+process.env.MAIL_PROVIDER = 'console';
+process.env.TEAM_WHATSAPP_INVITES_ENABLED = 'false';
 
 import http from 'http';
 import bcrypt from 'bcrypt';
@@ -58,6 +69,12 @@ import { AgencyMagazinModel } from '../../src/modules/magazin/models/magazin.mod
 import { TeamMemberModel } from '../../src/modules/team/models/team-member.model';
 import { AuthOneTimeCodeModel } from '../../src/modules/auth/models/auth-one-time-code.model';
 import { closeRedisClients } from '../../src/infra/redis/redis.factory';
+import { TeamRoleModel } from '../../src/modules/team/models/team-role.model';
+import { TeamMemberEventModel } from '../../src/modules/team/models/team-member-event.model';
+import { PricingPlanModel } from '../../src/modules/billing/models/pricing-plan.model';
+import { SubscriberPlanModel } from '../../src/modules/billing/models/subscriber-plan.model';
+import { RoleClosureRequestModel } from '../../src/modules/role-closure/models/role-closure-request.model';
+import { generateInviteToken, hashInviteToken } from '../../src/modules/team/domain/team-invitation';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27117/?replicaSet=rs0';
 const DB_NAME = 'verify_team';
@@ -415,6 +432,299 @@ async function run(): Promise<void> {
   const crossType = await call('GET', '/api/auth/me', { bearer: forged });
   await assert('a tm of the other business type than the token role → 401 AUTH_TEAM_SESSION_INVALID', () =>
     crossType.status === 401 && codeOf(crossType) === 'AUTH_TEAM_SESSION_INVALID');
+
+  await runTeamApi();
+}
+
+// ── § 8 · The team API and invitations (WP-4) ────────────────────────────────
+
+const Q = {
+  owner: new Types.ObjectId(), vendor: new Types.ObjectId(), address: new Types.ObjectId(),
+  u1: new Types.ObjectId(), c1: new Types.ObjectId(),
+  email: 'owner-q@verify.test', phone: '+237690000106',
+  invitee1: 'invitee1@verify.test', invitee2: 'invitee2@verify.test',
+};
+
+async function seedTeamApi(): Promise<void> {
+  const hash = await bcrypt.hash(PASSWORD, 10);
+  await PricingPlanModel.create([
+    { role: 'vendor', code: 'starter', name: 'Starter', price: 0, credit_allowance: 0, max_team_members: 2 },
+    { role: 'agency', code: 'agency_free', name: 'Agency Free', price: 0, credit_allowance: 0, max_team_members: 3 },
+  ]);
+  await UserModel.create([
+    { _id: Q.owner, login_email: Q.email, login_phone: Q.phone, password_hash: hash, roles: ['vendor'], status: 'active' },
+    { _id: Q.u1, login_email: Q.invitee1, login_phone: '+237690000107', password_hash: hash, roles: ['customer'], status: 'active' },
+  ]);
+  await VendorModel.create([{ _id: Q.vendor, user_id: Q.owner, display_name: 'Owner Q', phone: Q.phone, kind: 'seller' }]);
+  await VendorModel.collection.updateOne({ _id: Q.vendor }, {
+    $set: { business_addresses: [{ _id: Q.address, label: 'Akwa shop', address_line1: 'Rue 1', address_line2: null, city: 'Douala', state: 'Littoral', geo: null }] },
+  });
+  await StoreModel.create([{ vendor_id: Q.vendor, name: 'Verify Shop Q', slug: 'verify-team-shop-q' }]);
+  await CustomerModel.create([{ _id: Q.c1, user_id: Q.u1, name: 'Invitee One', phone: '+237690000107' }]);
+  await AgencyMagazinModel.collection.updateOne({ agency_id: ids.agencyA }, {
+    $set: { headquarters_addresses: [{ _id: new Types.ObjectId(), label: 'Bonaberi depot', region: 'Littoral', city: 'Douala', address_description: 'x', support_contact: {}, geo: null }] },
+  });
+}
+
+/** Read the link out of the message: plant a known token on the row (the API never returns it). */
+async function plantToken(memberId: string): Promise<string> {
+  const token = generateInviteToken();
+  await TeamMemberModel.updateOne({ _id: memberId }, { $set: { 'invite.token_hash': hashInviteToken(token) } });
+  return token;
+}
+
+async function runTeamApi(): Promise<void> {
+  console.log('\n▶ 8. The team API and invitations (WP-4)');
+  await seedTeamApi();
+
+  const owner = await call('POST', '/api/auth/login', { body: { identifier: Q.phone, password: PASSWORD } });
+  const oc = cookieHeader(owner.cookies);
+  await assert('the vendor owner signs in as before', () => owner.status === 200 && owner.body.data?.role === 'vendor');
+
+  const seats0 = await call('GET', '/api/vendor/team/seats', { cookie: oc });
+  await assert('GET /seats: nothing used, the plan\'s limit (2)', () =>
+    seats0.status === 200 && seats0.body.data?.used === 0 && seats0.body.data?.limit === 2);
+  const locations = await call('GET', '/api/vendor/team/locations', { cookie: oc });
+  const locs = (locations.body.data ?? []) as unknown as Array<Record<string, any>>;
+  await assert('GET /locations: the business address + "online & services", each { kind, id, label, city, region }', () =>
+    locations.status === 200 && locs.length === 2 && locs[0].kind === 'vendor_address' && locs[0].id === String(Q.address)
+    && locs[0].label === 'Akwa shop' && locs[0].city === 'Douala' && locs[1].kind === 'unlocated');
+  const perms = await call('GET', '/api/vendor/team/permissions', { cookie: oc });
+  const keys = ((perms.body.data?.permissions ?? []) as Array<{ key: string }>).map((p) => p.key);
+  await assert('GET /permissions: the live grantable catalog (orders.refund + customers.manage in, team.manage out)', () =>
+    perms.status === 200 && keys.includes('orders.refund') && keys.includes('customers.manage') && !keys.includes('team.manage'));
+
+  const badRole = await call('POST', '/api/vendor/team/roles', { cookie: oc, body: { name: 'Sneaky', permissions: ['orders.read', 'payouts.setup'] } });
+  await assert('a custom role with an owner-only key → 422 TEAM_PERMISSION_OWNER_ONLY, nothing stored', async () =>
+    badRole.status === 422 && codeOf(badRole) === 'TEAM_PERMISSION_OWNER_ONLY' && (await TeamRoleModel.countDocuments({})) === 0);
+  const role = await call('POST', '/api/vendor/team/roles', { cookie: oc, body: { name: 'Night shift', permissions: ['orders.read'] } });
+  const roleId = String(role.body.data?.id ?? '');
+  await assert('a custom role is created (201) and its role_created event written', async () =>
+    role.status === 201 && Types.ObjectId.isValid(roleId) && (await TeamMemberEventModel.countDocuments({ type: 'role_created' })) === 1);
+  const dupRole = await call('POST', '/api/vendor/team/roles', { cookie: oc, body: { name: 'night  SHIFT', permissions: ['orders.read'] } });
+  await assert('the same name (normalised) again → 409 TEAM_ROLE_NAME_TAKEN', () => dupRole.status === 409 && codeOf(dupRole) === 'TEAM_ROLE_NAME_TAKEN');
+
+  const rowsBefore = await TeamMemberModel.countDocuments({ business_id: Q.vendor });
+  const wa = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'whatsapp', address: '+237690000150', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  await assert('⛔ a WhatsApp invitation while the flag is off → 422 TEAM_WHATSAPP_INVITE_UNAVAILABLE and NOTHING created', async () =>
+    wa.status === 422 && codeOf(wa) === 'TEAM_WHATSAPP_INVITE_UNAVAILABLE'
+    && (await TeamMemberModel.countDocuments({ business_id: Q.vendor })) === rowsBefore);
+
+  const scopeA = { all: false, locations: [{ kind: 'vendor_address', id: String(Q.address) }], includeUnlocated: false };
+  const inv1 = await call('POST', '/api/vendor/team/invitations', {
+    cookie: oc,
+    body: { channel: 'email', address: 'Invitee1@Verify.test', roles: [{ kind: 'preset', key: 'order_handler' }, { kind: 'custom', roleId }], scope: scopeA },
+  });
+  const m1 = String(inv1.body.data?.member?.id ?? '');
+  await assert('email invitation → 201, status invited, delivery sent (console), address normalised', () =>
+    inv1.status === 201 && inv1.body.data?.member?.status === 'invited' && inv1.body.data?.delivery === 'sent'
+    && inv1.body.data?.member?.invite?.address === Q.invitee1);
+  await assert('⛔ the owner\'s response carries no token and no hash', async () => {
+    const stored = (await TeamMemberModel.findById(m1).lean())?.invite?.token_hash ?? '';
+    return stored.length === 64 && !JSON.stringify(inv1.body).includes(stored) && !/token_hash|tokenHash/.test(JSON.stringify(inv1.body));
+  });
+  await assert('the invited event is written in the same transaction', async () =>
+    (await TeamMemberEventModel.countDocuments({ member_id: new Types.ObjectId(m1), type: 'invited' })) === 1);
+
+  const self = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: Q.email, roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  await assert('inviting the owner\'s own address → 422 TEAM_CANNOT_INVITE_SELF', () => self.status === 422 && codeOf(self) === 'TEAM_CANNOT_INVITE_SELF');
+  const again = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: Q.invitee1, roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  await assert('a second live invitation to the same address → 409 TEAM_ALREADY_MEMBER', () => again.status === 409 && codeOf(again) === 'TEAM_ALREADY_MEMBER');
+  const unknownLoc = await call('POST', '/api/vendor/team/invitations', {
+    cookie: oc, body: { channel: 'email', address: 'x@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: false, locations: [{ kind: 'vendor_address', id: String(new Types.ObjectId()) }] } },
+  });
+  await assert('a location the business does not have → 422 TEAM_LOCATION_UNKNOWN', () => unknownLoc.status === 422 && codeOf(unknownLoc) === 'TEAM_LOCATION_UNKNOWN');
+
+  const inv2 = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: Q.invitee2, roles: [{ kind: 'preset', key: 'catalog_editor' }], scope: { all: true } } });
+  const m2 = String(inv2.body.data?.member?.id ?? '');
+  const full = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: 'third@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  await assert('⛔ seats count PENDING invitations: two invited on a limit of 2 → the third is 409 TEAM_SEAT_LIMIT_REACHED { limit, used }', () =>
+    inv2.status === 201 && full.status === 409 && codeOf(full) === 'TEAM_SEAT_LIMIT_REACHED'
+    && full.body.error?.details?.limit === 2 && full.body.error?.details?.used === 2);
+
+  // ── invite → accept ──
+  const t1 = await plantToken(m1);
+  const preview = await call('GET', `/api/team-invitations/${t1}`);
+  await assert('preview: business name, role labels, inviter, masked address, accountExists', () =>
+    preview.status === 200 && preview.body.data?.businessName === 'Verify Shop Q' && preview.body.data?.businessType === 'vendor'
+    && (preview.body.data?.roleLabels as string[]).join('|') === 'Order handler|Night shift'
+    && preview.body.data?.inviterName === 'Owner Q' && preview.body.data?.accountExists === true
+    && !String(preview.body.data?.maskedAddress).includes('invitee1'));
+  const junk = await call('GET', `/api/team-invitations/${generateInviteToken()}`);
+  await assert('an unknown token → 404 TEAM_INVITE_NOT_FOUND', () => junk.status === 404 && codeOf(junk) === 'TEAM_INVITE_NOT_FOUND');
+
+  const sOwn = await call('POST', '/api/auth/login', { body: { identifier: PHONE.S, password: PASSWORD, workspaceId: 'own:customer' } });
+  const mismatch = await call('POST', `/api/team-invitations/${t1}/accept`, { cookie: cookieHeader(sOwn.cookies) });
+  await assert('⛔ accepting with an account that does NOT hold the invited address → 403 TEAM_INVITE_ADDRESS_MISMATCH (+ hint)', () =>
+    mismatch.status === 403 && codeOf(mismatch) === 'TEAM_INVITE_ADDRESS_MISMATCH' && typeof mismatch.body.error?.details?.hint === 'string');
+
+  const u1 = await call('POST', '/api/auth/login', { body: { identifier: Q.invitee1, password: PASSWORD } });
+  const accept = await call('POST', `/api/team-invitations/${t1}/accept`, { cookie: cookieHeader(u1.cookies) });
+  await assert('the invited account accepts → 200 { workspaceId: team:<id> }', () =>
+    u1.status === 200 && accept.status === 200 && accept.body.data?.workspaceId === `team:${m1}`);
+  await assert('…the row is active, is_member, user_id set, joined_at set, hash nulled, display name snapshotted', async () => {
+    const r = await TeamMemberModel.findById(m1).lean();
+    return r?.status === 'active' && r?.is_member === true && String(r?.user_id) === String(Q.u1) && !!r?.joined_at
+      && r?.invite?.token_hash === null && r?.display_name === 'Invitee One';
+  });
+  const reuse = await call('POST', `/api/team-invitations/${t1}/accept`, { cookie: cookieHeader(u1.cookies) });
+  await assert('⛔ single use: the same link again → 404', () => reuse.status === 404 && codeOf(reuse) === 'TEAM_INVITE_NOT_FOUND');
+
+  const s1 = await call('POST', '/api/auth/mobile/login', { body: { identifier: Q.invitee1, password: PASSWORD, workspaceId: `team:${m1}` } });
+  const s1b = s1.body.data?.tokens?.accessToken as string;
+  await assert('the new member signs into the seat (tm = the row)', () => s1.status === 200 && claims(s1b).tm === m1);
+  const members = await call('GET', '/api/vendor/team/members?status=active', { cookie: oc });
+  await assert('GET /members: the member with name, labels and scope summary', () => {
+    const row = ((members.body.data ?? []) as unknown as Array<Record<string, any>>)[0];
+    return members.status === 200 && row?.id === m1 && row?.displayName === 'Invitee One'
+      && row?.roleLabels?.length === 2 && row?.scopeSummary?.locations === 1;
+  });
+  const staffTeam = await call('GET', '/api/vendor/team/members', { bearer: s1b });
+  await assert('⛔ a STAFF session is refused the team screen (ownerOnly) → 403 AUTH_TEAM_PERMISSION_FORBIDDEN', () =>
+    staffTeam.status === 403 && codeOf(staffTeam) === 'AUTH_TEAM_PERMISSION_FORBIDDEN');
+
+  // ── invite → register ──
+  const t2 = await plantToken(m2);
+  const weak = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: 'short', displayName: 'Two' } });
+  await assert('register holds the password to the strength rule (400)', () => weak.status === 400);
+  const reg = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Invitee Two' } });
+  await assert('register → 201 { ticket, ticketExpiresIn, workspaceId }, no cookie, no tokens', () =>
+    reg.status === 201 && typeof reg.body.data?.ticket === 'string' && reg.body.data?.workspaceId === `team:${m2}`
+    && Object.keys(reg.cookies).length === 0 && !('tokens' in (reg.body.data ?? {})));
+  await assert('⛔ the new account holds roles: [] (not the [\'customer\'] default) and the invited address as login', async () => {
+    const u = await UserModel.findOne({ login_email: Q.invitee2 }).lean();
+    return !!u && Array.isArray(u.roles) && u.roles.length === 0 && !u.login_phone;
+  });
+  const redeem2 = await call('POST', '/api/auth/workspace', { body: { ticket: reg.body.data?.ticket, workspaceId: reg.body.data?.workspaceId } });
+  await assert('the ticket redeems into the staff seat (cookies, tm)', () =>
+    redeem2.status === 200 && claims(redeem2.cookies.access_token).tm === m2);
+  const signIn2 = await call('POST', '/api/auth/login', { body: { identifier: Q.invitee2, password: PASSWORD } });
+  await assert('…and the person signs in later with the invited address + their password, straight into the seat', () =>
+    signIn2.status === 200 && claims(signIn2.cookies.access_token).tm === m2);
+  const regAgain = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Again' } });
+  await assert('register with a spent link → 404', () => regAgain.status === 404);
+
+  // ── suspend / reinstate ──
+  const sus = await call('POST', `/api/vendor/team/members/${m1}/suspend`, { cookie: oc, body: { reason: 'holiday' } });
+  const susNext = await call('GET', '/api/vendor/orders', { bearer: s1b });
+  await assert('suspend → 200, and the member\'s NEXT request is 403 AUTH_TEAM_MEMBER_SUSPENDED', () =>
+    sus.status === 200 && sus.body.data?.status === 'suspended' && susNext.status === 403 && codeOf(susNext) === 'AUTH_TEAM_MEMBER_SUSPENDED');
+  const susAgain = await call('POST', `/api/vendor/team/members/${m1}/suspend`, { cookie: oc, body: {} });
+  await assert('suspending again is a CAS miss → 409 TEAM_MEMBER_STATUS_CONFLICT, details.status', () =>
+    susAgain.status === 409 && codeOf(susAgain) === 'TEAM_MEMBER_STATUS_CONFLICT' && susAgain.body.error?.details?.status === 'suspended');
+  await PricingPlanModel.updateOne({ code: 'starter' }, { $set: { max_team_members: 1 } });
+  const over = await call('POST', `/api/vendor/team/members/${m1}/reinstate`, { cookie: oc, body: {} });
+  await assert('⛔ reinstating while over the plan limit → 409 TEAM_SEAT_LIMIT_REACHED', () =>
+    over.status === 409 && codeOf(over) === 'TEAM_SEAT_LIMIT_REACHED');
+  await PricingPlanModel.updateOne({ code: 'starter' }, { $set: { max_team_members: 2 } });
+  const rein = await call('POST', `/api/vendor/team/members/${m1}/reinstate`, { cookie: oc, body: {} });
+  await assert('reinstate within the limit → active, and the same session works again', async () =>
+    rein.status === 200 && rein.body.data?.status === 'active' && (await call('GET', '/api/vendor/orders', { bearer: s1b })).status === 200);
+  await TeamMemberModel.updateOne({ _id: m1 }, { $set: { status: 'suspended', suspended_reason: 'plan_quota' } });
+  const quota = await call('POST', `/api/vendor/team/members/${m1}/reinstate`, { cookie: oc, body: {} });
+  await assert('⛔ a PLAN-QUOTA suspension is not the owner\'s to lift → 409 TEAM_MEMBER_STATUS_CONFLICT { status, suspendedReason }', () =>
+    quota.status === 409 && codeOf(quota) === 'TEAM_MEMBER_STATUS_CONFLICT'
+    && quota.body.error?.details?.status === 'suspended' && quota.body.error?.details?.suspendedReason === 'plan_quota');
+  await TeamMemberModel.updateOne({ _id: m1 }, { $set: { status: 'active', suspended_reason: null, suspended_at: null } });
+
+  // ── member PATCH ──
+  const patch = await call('PATCH', `/api/vendor/team/members/${m1}`, { cookie: oc, body: { scope: { all: true }, extraTopics: ['payoutUpdates'] } });
+  await assert('PATCH member: scope + topics changed, one event each', async () =>
+    patch.status === 200 && patch.body.data?.scope?.all === true
+    && (await TeamMemberEventModel.countDocuments({ member_id: new Types.ObjectId(m1), type: { $in: ['scope_changed', 'topics_changed'] } })) === 2);
+
+  // ── role in use ──
+  const inUse = await call('DELETE', `/api/vendor/team/roles/${roleId}`, { cookie: oc });
+  await assert('⛔ deleting a role a member holds → 409 TEAM_ROLE_IN_USE, details.members = 1', () =>
+    inUse.status === 409 && codeOf(inUse) === 'TEAM_ROLE_IN_USE' && inUse.body.error?.details?.members === 1);
+
+  // ── removal ──
+  const s2 = redeem2.cookies;
+  const rm = await call('DELETE', `/api/vendor/team/members/${m2}`, { cookie: oc, body: { reason: 'left the company' } });
+  const rmNext = await call('GET', '/api/auth/me', { cookie: cookieHeader(s2) });
+  await assert('remove → 200, and the member\'s NEXT request is 403 AUTH_TEAM_MEMBER_REMOVED', () =>
+    rm.status === 200 && rm.body.data?.status === 'removed' && rmNext.status === 403 && codeOf(rmNext) === 'AUTH_TEAM_MEMBER_REMOVED');
+  const seats1 = await call('GET', '/api/vendor/team/seats', { cookie: oc });
+  await assert('the seat is freed (used 1)', () => seats1.body.data?.used === 1);
+
+  // ── resend, revoke, decline ──
+  const inv3 = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: 'third@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  const m3 = String(inv3.body.data?.member?.id ?? '');
+  const hashBefore = (await TeamMemberModel.findById(m3).lean())?.invite?.token_hash;
+  const resend = await call('POST', `/api/vendor/team/invitations/${m3}/resend`, { cookie: oc });
+  const afterResend = (await TeamMemberModel.findById(m3).lean())?.invite;
+  await assert('resend → a NEW token (the old link dies), resend_count 1, delivery reported', () =>
+    resend.status === 200 && resend.body.data?.delivery === 'sent' && !!afterResend?.token_hash
+    && afterResend.token_hash !== hashBefore && afterResend.resend_count === 1);
+  const revoke = await call('DELETE', `/api/vendor/team/invitations/${m3}`, { cookie: oc });
+  await assert('revoke → removed (invite_revoked), hash nulled', async () => {
+    const r = await TeamMemberModel.findById(m3).lean();
+    return revoke.status === 200 && r?.status === 'removed' && r?.ended_reason === 'invite_revoked' && r?.invite?.token_hash === null;
+  });
+  const inv4 = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: 'fourth@verify.test', roles: [{ kind: 'custom', roleId }], scope: { all: true } } });
+  const m4 = String(inv4.body.data?.member?.id ?? '');
+  const t4 = await plantToken(m4);
+  const decline = await call('POST', `/api/team-invitations/${t4}/decline`);
+  await assert('decline (no session) → removed (invite_declined) with its event', async () => {
+    const r = await TeamMemberModel.findById(m4).lean();
+    return decline.status === 200 && r?.status === 'removed' && r?.ended_reason === 'invite_declined'
+      && (await TeamMemberEventModel.countDocuments({ member_id: new Types.ObjectId(m4), type: 'invite_declined' })) === 1;
+  });
+
+  // ── an EXPIRED invitation is retired by a re-invite ──
+  const inv5 = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: 'fifth@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  const m5 = String(inv5.body.data?.member?.id ?? '');
+  await TeamMemberModel.updateOne({ _id: m5 }, { $set: { 'invite.expires_at': new Date(Date.now() - 1000) } });
+  const reInvite = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: 'fifth@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  await assert('re-inviting an address whose invitation EXPIRED → 201; the stale row is removed (invite_revoked)', async () => {
+    const stale = await TeamMemberModel.findById(m5).lean();
+    return reInvite.status === 201 && stale?.status === 'removed' && stale?.ended_reason === 'invite_revoked';
+  });
+  await call('DELETE', `/api/vendor/team/invitations/${reInvite.body.data?.member?.id}`, { cookie: oc });
+
+  // ── a pending role closure ──
+  await RoleClosureRequestModel.create([{
+    user_id: Q.owner, role: 'vendor', role_entity_id: Q.vendor, status: 'pending', reason: 'verify', requested_by_user_id: new Types.ObjectId(),
+    requested_at: new Date(), expires_at: new Date(Date.now() + 86_400_000),
+  }]);
+  const closing = await call('POST', '/api/vendor/team/invitations', { cookie: oc, body: { channel: 'email', address: 'sixth@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } } });
+  await assert('⛔ invitations are refused while a role closure is pending → 409 ROLE_CLOSURE_ALREADY_PENDING', () =>
+    closing.status === 409 && codeOf(closing) === 'ROLE_CLOSURE_ALREADY_PENDING');
+  await RoleClosureRequestModel.deleteMany({ user_id: Q.owner });
+
+  // ── the staff side: memberships, settings, leave ──
+  const mine = await call('GET', '/api/me/team-memberships', { cookie: cookieHeader(u1.cookies) });
+  await assert('GET /api/me/team-memberships lists the seat with its business and labels', () =>
+    mine.status === 200 && (mine.body.data as unknown as Array<Record<string, any>>)?.[0]?.businessName === 'Verify Shop Q');
+  const settingsOwner = await call('PATCH', '/api/me/team-settings', { cookie: cookieHeader(u1.cookies), body: { notificationOptIn: true } });
+  await assert('team settings from a NON-staff session → 403 AUTH_WORKSPACE_UNAVAILABLE', () =>
+    settingsOwner.status === 403 && codeOf(settingsOwner) === 'AUTH_WORKSPACE_UNAVAILABLE');
+  const settings = await call('PATCH', '/api/me/team-settings', { bearer: s1b, body: { notificationOptIn: true, language: 'fr', timezone: 'Africa/Douala' } });
+  await assert('team settings from the staff session → 200, stored on the seat', async () => {
+    const r = await TeamMemberModel.findById(m1).lean();
+    return settings.status === 200 && r?.personal?.notification_opt_in === true && r?.personal?.language === 'fr' && r?.personal?.timezone === 'Africa/Douala';
+  });
+  const leave = await call('POST', `/api/me/team-memberships/${m1}/leave`, { cookie: cookieHeader(u1.cookies) });
+  await assert('leave → removed (left) with its event; the staff session is refused next', async () => {
+    const r = await TeamMemberModel.findById(m1).lean();
+    const next = await call('GET', '/api/vendor/orders', { bearer: s1b });
+    return leave.status === 200 && r?.status === 'removed' && r?.ended_reason === 'left'
+      && (await TeamMemberEventModel.countDocuments({ member_id: new Types.ObjectId(m1), type: 'left' })) === 1
+      && next.status === 403 && codeOf(next) === 'AUTH_TEAM_MEMBER_REMOVED';
+  });
+  const delRole = await call('DELETE', `/api/vendor/team/roles/${roleId}`, { cookie: oc });
+  await assert('…and once nobody holds it the role deletes (role_deleted)', async () =>
+    delRole.status === 200 && (await TeamMemberEventModel.countDocuments({ type: 'role_deleted' })) === 1);
+
+  // ── agency ──
+  const agencyOwner = await call('POST', '/api/auth/login', { body: { identifier: PHONE.A, password: PASSWORD } });
+  const agencyLocs = await call('GET', '/api/agency/team/locations', { cookie: cookieHeader(agencyOwner.cookies) });
+  await assert('agency GET /locations: its Magazin depots, no "online & services"', () =>
+    agencyLocs.status === 200 && (agencyLocs.body.data as unknown as Array<Record<string, any>>).length === 1
+    && (agencyLocs.body.data as unknown as Array<Record<string, any>>)[0].kind === 'agency_depot');
+  const agencySeats = await call('GET', '/api/agency/team/seats', { cookie: cookieHeader(agencyOwner.cookies) });
+  await assert('agency GET /seats: its plan\'s limit (3), its one seated member counted', () =>
+    agencySeats.status === 200 && agencySeats.body.data?.limit === 3 && agencySeats.body.data?.members === 1);
 }
 
 async function main(): Promise<void> {
@@ -428,7 +738,12 @@ async function main(): Promise<void> {
   try {
     await mongoose.connect(uri, { dbName: DB_NAME });
     await mongoose.connection.dropDatabase();
-    for (const model of [UserModel, CustomerModel, VendorModel, DeliveryAgencyModel, StoreModel, AgencyMagazinModel, TeamMemberModel, AuthOneTimeCodeModel]) {
+    for (const model of [
+      UserModel, CustomerModel, VendorModel, DeliveryAgencyModel, StoreModel, AgencyMagazinModel, TeamMemberModel, AuthOneTimeCodeModel,
+      // WP-4: the unique indexes are correctness here (one seat per person, one live invitation
+      // per address, one role per name) — autoIndex builds them silently, so build them now.
+      TeamRoleModel, TeamMemberEventModel, PricingPlanModel, SubscriberPlanModel, RoleClosureRequestModel,
+    ]) {
       await (model as typeof UserModel).createCollection();
       await (model as typeof UserModel).syncIndexes();
     }

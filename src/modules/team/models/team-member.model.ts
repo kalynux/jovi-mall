@@ -126,6 +126,14 @@ export interface ITeamMember extends Document {
   /** Orders the plan-quota sweep: the OLDEST members survive a downgrade. */
   joined_at: Date | null;
 
+  /**
+   * The member's name as the team screen shows it (WP-4). Written at acceptance: the name the
+   * person typed when registering through the invitation, or a snapshot of their own profile's
+   * name. Needed because a `users` row carries no name, and an account created by an invitation
+   * (`roles: []`) has no profile to read one from.
+   */
+  display_name: string | null;
+
   suspended_at: Date | null;
   suspended_by_user_id: Types.ObjectId | null;
   suspended_by_source: ActorSource;
@@ -222,6 +230,7 @@ const TeamMemberSchema = new Schema<ITeamMember>(
     },
 
     joined_at: { type: Date, default: null },
+    display_name: { type: String, default: null, trim: true, maxlength: 120 },
 
     suspended_at: { type: Date, default: null },
     suspended_by_user_id: { type: Schema.Types.ObjectId, default: null },

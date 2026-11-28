@@ -147,7 +147,12 @@ export interface ContactStateDto {
 export interface ContactChangeActor {
   userId: string;
   role: string;
-  roleEntityId: string;
+  /**
+   * The person's OWN profile of `role` — attribution only; every write here keys on `userId`.
+   * `null` for a staff session whose person holds no such profile (TEAM-ACCOUNTS-PLAN WP-4): a
+   * staff session's `req.auth.role_entity` is the BUSINESS and must never be passed here.
+   */
+  roleEntityId: string | null;
 }
 
 export class ContactChangeService {

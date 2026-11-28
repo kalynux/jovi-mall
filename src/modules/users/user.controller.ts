@@ -7,6 +7,7 @@ import { issueTokenPair, nowAuthTime } from '../../core/auth/token.issuer';
 import { setAuthCookies, clearAuthCookies } from '../../config/cookie.config';
 import { createAppError } from '../../core/errors';
 import { ERROR_CODES } from '../../core/error-codes';
+import { personalRoleEntityId } from '../team/services/personal-actor';
 
 const userService = new UserService();
 const accountClosureService = new AccountClosureService();
@@ -24,7 +25,8 @@ export class UserController {
     const input = UpdatePasswordSchema.parse(req.body);
     await userService.changePassword(userId, input.oldPassword, input.newPassword, {
       role: req.auth!.role,
-      roleEntityId: req.auth!.role_entity._id.toString(),
+      // The person's OWN profile, never a staff session's business (TEAM-ACCOUNTS-PLAN WP-4).
+      roleEntityId: await personalRoleEntityId(req),
     });
 
     /**

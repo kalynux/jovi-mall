@@ -1009,6 +1009,8 @@ export const DEFAULT_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = Object
     [ERROR_CODES.ORDER_PART_NOT_FOUND]: 'Order part not found',
     [ERROR_CODES.ORDER_CANCEL_NEEDS_ALL_LOCATIONS]:
         'Cancelling an order needs access to every location it ships from. Ask the owner or a manager',
+    [ERROR_CODES.TEAM_INVITE_RESEND_LIMIT_REACHED]:
+        'This invitation has been sent the maximum number of times. Revoke it and send a new one',
 
     // ── System operations (Phase 14) ──────────────────────────────────────────
     // The maintenance message is the one default here written for a CUSTOMER rather than an
