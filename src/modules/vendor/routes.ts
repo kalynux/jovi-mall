@@ -65,14 +65,11 @@ router.get('/profile/completion-status', BOTH, requirePermission.personal(), Ven
  * Update authenticated vendor's profile (general, outside onboarding flow).
  * Body: { displayName?, businessDescription?, email?, phone?, branding?, socialLinks?, ... version }
  */
-router.patch(
-  '/profile',
-  BOTH,
-  // Owner decision 2026-11-27: business-page staff may edit the page; payout, KYC and the
-  // shared notification channel stay the owner's (D-5, and the shared-preference trap).
-  requirePermission('store.edit', { ownerOnlyFields: ['payout_details', 'kyc_details', 'notificationPreferences'] }),
-  VendorProfileController.updateProfile,
-);
+// Owner decision 2026-11-27: business-page staff may edit the page; payout, KYC and the shared
+// notification channel stay the owner's (D-5, and the shared-preference trap). One line: the
+// vendor-kind scan in test:service-listings reads each route as a single line.
+const PROFILE_OWNER_ONLY = { ownerOnlyFields: ['payout_details', 'kyc_details', 'notificationPreferences'] };
+router.patch('/profile', BOTH, requirePermission('store.edit', PROFILE_OWNER_ONLY), VendorProfileController.updateProfile);
 
 /**
  * PATCH /api/vendor/profile/password

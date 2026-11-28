@@ -433,9 +433,11 @@ const src = (f: string): string => stripComments(read(f));
 assert('payout setup is owner-only: PATCH /profile keeps payout + KYC owner-only fields; onboarding payout steps are ownerOnly', () => {
     const v = src('src/modules/vendor/routes.ts');
     const a = src('src/modules/delivery/agency.routes.ts');
-    return /router\.patch\(\s*'\/profile',\s*BOTH,\s*requirePermission\('store\.edit', \{ ownerOnlyFields: \['payout_details', 'kyc_details', 'notificationPreferences'\] \}\)/.test(v)
+    return /const PROFILE_OWNER_ONLY = \{ ownerOnlyFields: \['payout_details', 'kyc_details', 'notificationPreferences'\] \};/.test(v)
+        && /router\.patch\('\/profile', BOTH, requirePermission\('store\.edit', PROFILE_OWNER_ONLY\)/.test(v)
         && /router\.put\('\/onboarding\/basic-setup', SELLER, requirePermission\.ownerOnly\(\)/.test(v)
-        && /router\.patch\(\s*'\/profile',\s*requirePermission\('magazin\.edit', \{ ownerOnlyFields: \['payout_details', 'kyc_details', 'policies'\] \}\)/.test(a)
+        && /const PROFILE_OWNER_ONLY = \{ ownerOnlyFields: \['payout_details', 'kyc_details', 'policies'\] \};/.test(a)
+        && /router\.patch\('\/profile', requirePermission\('magazin\.edit', PROFILE_OWNER_ONLY\)/.test(a)
         && /router\.put\('\/onboarding\/payout', requirePermission\.ownerOnly\(\)/.test(a);
 });
 
