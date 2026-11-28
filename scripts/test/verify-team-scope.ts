@@ -14,7 +14,9 @@
  *   - the LAST part's confirm (by the clerk at B) moves the order to processing;
  *   - cannot-fulfil records the answer and publishes `order.part_cannot_fulfil`;
  *   - deleting an address in someone's scope is refused (409 TEAM_LOCATION_IN_USE, names);
- *   - the owner sees everything, and a whole-order confirm marks every pending part.
+ *   - the owner sees everything, and a whole-order confirm marks every pending part;
+ *   - (O-9) a limited member's new draft starts at their location — an address, or a depot
+ *     with its agency — so they still see it; the owner's draft is unchanged.
  *
  * ⛔ It REFUSES any MongoDB other than localhost / 127.0.0.1 and never reads `.env`'s MONGO_URI:
  * pass one on the command line (default `mongodb://127.0.0.1:27118/?replicaSet=rs0`). It works in
@@ -48,6 +50,9 @@ import { UserModel } from '../../src/modules/users/user.model';
 import { CustomerModel } from '../../src/modules/customers/customer.model';
 import { VendorModel } from '../../src/modules/vendors/vendor.model';
 import { StoreModel } from '../../src/modules/store/models/store.model';
+import { DeliveryAgencyModel } from '../../src/modules/delivery/delivery-agency.model';
+import { AgencyMagazinModel } from '../../src/modules/magazin/models/magazin.model';
+import { PricingPlanModel } from '../../src/modules/billing/models/pricing-plan.model';
 import { ProductModel } from '../../src/modules/catalog/models/product.model';
 import { OrderModel } from '../../src/modules/orders/order.model';
 import { TeamMemberModel } from '../../src/modules/team/models/team-member.model';
@@ -117,6 +122,7 @@ const ids = {
   partA: new Types.ObjectId(), partB: new Types.ObjectId(),
   part2A: new Types.ObjectId(), part2B: new Types.ObjectId(),
   partOA: new Types.ObjectId(), partOB: new Types.ObjectId(),
+  clerkD: new Types.ObjectId(), rowD: new Types.ObjectId(), depot: new Types.ObjectId(),
 };
 
 const address = (id: Types.ObjectId, label: string) => ({
@@ -185,6 +191,7 @@ async function seed(): Promise<void> {
     { _id: ids.clerkA, login_phone: '+237690000202', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
     { _id: ids.clerkB, login_phone: '+237690000203', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
     { _id: ids.buyerUser, login_phone: '+237690000204', password_hash: 'x', roles: ['customer'], status: 'active', password_changed_at: null },
+    { _id: ids.clerkD, login_phone: '+237690000205', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
   ]);
   await CustomerModel.create([
     { _id: ids.buyer, user_id: ids.buyerUser, name: 'Buyer', phone: '+237690000204' },
@@ -193,6 +200,12 @@ async function seed(): Promise<void> {
   await VendorModel.create([{ _id: ids.vendor, user_id: ids.owner, display_name: 'Scope Vendor', phone: '+237690000201', kind: 'seller' }]);
   await VendorModel.collection.updateOne({ _id: ids.vendor }, { $set: { business_addresses: [address(ids.addrA, 'Shop A'), address(ids.addrB, 'Shop B')] } });
   await StoreModel.create([{ vendor_id: ids.vendor, name: 'Verify Scope Shop', slug: 'verify-team-scope-shop' }]);
+  // The seller free tier, so a product create's plan check (`entitlementService`) resolves.
+  await PricingPlanModel.create([{
+    role: 'vendor', code: 'starter', name: 'Verify Starter', price: 0, currency: 'XAF',
+    term_days: null, credit_allowance: 0, max_active_products: null, max_storage_bytes: 1_000_000,
+    commission_percent: 5, max_unterminated_shipments: null, live_tracking_enabled: true, is_active: true,
+  }]);
   await TeamRoleModel.create([{
     _id: ids.refundRole, business_type: 'vendor', business_id: ids.vendor, name: 'Refunds', name_key: 'refunds',
     description: null, permissions: ['orders.refund'], created_by_user_id: ids.owner,
@@ -202,7 +215,21 @@ async function seed(): Promise<void> {
       { kind: 'preset', key: 'order_handler' }, { kind: 'preset', key: 'catalog_editor' }, { kind: 'custom', role_id: ids.refundRole },
     ]),
     teamRow(ids.rowB, ids.clerkB, ids.addrB, [{ kind: 'preset', key: 'order_handler' }]),
+    // A catalog editor limited to ONE agency depot (O-9's depot case).
+    {
+      ...teamRow(ids.rowD, ids.clerkD, ids.addrA, [{ kind: 'preset', key: 'catalog_editor' }]),
+      scope: { all: false, locations: [{ kind: 'agency_depot', id: ids.depot, agency_id: ids.agency }], include_unlocated: false },
+    },
   ]);
+  // The agency warehousing this shop's stock: storage-based fulfilment on, one depot.
+  await DeliveryAgencyModel.collection.insertOne({
+    _id: ids.agency, user_id: new Types.ObjectId(), display_name: 'Verify Scope Agency', status: 'active',
+    policies: { pricing: { storage_based: { enabled: true }, pickup_based: { enabled: true } } },
+  } as never);
+  await AgencyMagazinModel.collection.insertOne({
+    agency_id: ids.agency, name: 'Verify Scope Magazin',
+    headquarters_addresses: [{ _id: ids.depot, label: 'Depot One', address_description: 'Depot One, Douala' }],
+  } as never);
   await ProductModel.collection.insertMany([product(ids.pA, 'Product at A', ids.addrA), product(ids.pB, 'Product at B', ids.addrB)]);
 
   const a1 = line(ids.addrA); const b1 = line(ids.addrB);
@@ -365,7 +392,46 @@ async function run(): Promise<void> {
   const ownerCancel = await call('PATCH', `/api/vendor/orders/${ids.ownerCancel}/status`, owner, { status: 'cancelled' });
   await assert(`the owner cancels a mixed order (${show(ownerCancel)})`, async () =>
     ownerCancel.status === 200 && (await OrderModel.findById(ids.ownerCancel).lean())?.fulfillment_status === 'cancelled');
+
+  console.log('\n▶ 7. A limited member\'s new draft starts at their location (owner decision O-9)');
+
+  const draftBody = (title: string) => ({ type: 'physical', title, description: `${title} description`, category: 'Verify Scope Kitchen' });
+  const clerkDraft = await call('POST', '/api/vendor/products', clerkA, draftBody('Clerk A draft'));
+  const clerkDraftId = String(clerkDraft.body.data?.id ?? '');
+  await assert(`clerk A creates a physical draft → 201, collected from address A (${show(clerkDraft)})`, async () => {
+    const doc = await ProductModel.findById(clerkDraftId).lean();
+    return clerkDraft.status === 201 && doc?.status === 'draft'
+      && doc?.delivery?.pickup_location?.source === 'vendor_address'
+      && String(doc?.delivery?.pickup_location?.vendor_address_id) === String(ids.addrA)
+      && (doc?.delivery?.agency_id ?? null) === null;
+  });
+  const seeDraft = await call('GET', `/api/vendor/products/${clerkDraftId}`, clerkA);
+  const listAfter = await call('GET', '/api/vendor/products?limit=50', clerkA);
+  await assert(`…and still sees it: detail 200, and it is in their list (${show(seeDraft)})`, () =>
+    seeDraft.status === 200 && (listAfter.body.data ?? []).some((p: any) => String(p.id) === clerkDraftId));
+  const clerkBList = await call('GET', '/api/vendor/products?limit=50', clerkB);
+  await assert('…while the clerk at B does not see it', () =>
+    !(clerkBList.body.data ?? []).some((p: any) => String(p.id) === clerkDraftId));
+
+  const depotDraft = await call('POST', '/api/vendor/products', depotClerk(), draftBody('Depot clerk draft'));
+  const depotDraftId = String(depotDraft.body.data?.id ?? '');
+  await assert(`a depot clerk's draft → agency_storage at THEIR depot, the depot's agency as the product's (${show(depotDraft)})`, async () => {
+    const doc = await ProductModel.findById(depotDraftId).lean();
+    return depotDraft.status === 201 && doc?.delivery?.pickup_location?.source === 'agency_storage'
+      && String(doc?.delivery?.pickup_location?.agency_address_id) === String(ids.depot)
+      && String(doc?.delivery?.agency_id) === String(ids.agency);
+  });
+  const depotSees = await call('GET', `/api/vendor/products/${depotDraftId}`, depotClerk());
+  await assert(`…and the depot clerk still sees it (${show(depotSees)})`, () => depotSees.status === 200);
+
+  const ownerDraft = await call('POST', '/api/vendor/products', owner, draftBody('Owner draft'));
+  await assert(`the owner's draft is unchanged: no pickup (${show(ownerDraft)})`, async () => {
+    const doc = await ProductModel.findById(String(ownerDraft.body.data?.id ?? '')).lean();
+    return ownerDraft.status === 201 && !doc?.delivery?.pickup_location;
+  });
 }
+
+const depotClerk = (): string => tokenFor(ids.clerkD, ids.rowD);
 
 async function main(): Promise<void> {
   const uri = CLI_MONGO_URI ?? DEFAULT_URI;

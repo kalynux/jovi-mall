@@ -22,6 +22,8 @@ import {
   productFilter,
   productInScope,
   resolvedProductLocation,
+  draftPickupForScope,
+  DraftPickupDefault,
   OrderPartsSource,
   StoredOrderPart,
 } from '../domain/team-scope';
@@ -35,6 +37,7 @@ import { OrderModel } from '../../orders/order.model';
 import { AgencyStockLevelModel } from '../../inventory/models/agency-stock-level.model';
 import { UserModel } from '../../users/user.model';
 import { CustomerModel } from '../../customers/customer.model';
+import { DeliveryAgencyModel } from '../../delivery/delivery-agency.model';
 
 /**
  * Location scope — the IMPURE half (TEAM-ACCOUNTS-PLAN WP-6).
@@ -180,6 +183,32 @@ export async function resolvePickupTarget(
     },
   };
   return resolvedProductLocation(productShape as never, facts);
+}
+
+/**
+ * Where a new physical draft created by this member starts (owner decision O-9) — see
+ * `draftPickupForScope`. A depot is usable when its agency offers storage-based fulfilment
+ * (`policies.pricing.storage_based.enabled`, the rule `PickupLocationValidationService` applies
+ * on every pickup write and at activation) and still has that depot. `null` for the owner,
+ * "all locations", non-physical products and an "online & services"-only scope (no query then).
+ */
+export async function draftPickupFor(team: TeamContext, productType: string): Promise<DraftPickupDefault | null> {
+  if (isAllLocations(team) || productType !== 'physical' || team.scope.locations.length === 0) return null;
+  const first = team.scope.locations[0];
+  let usable = new Set<string>();
+  if (first.kind === 'agency_depot') {
+    const agencyId = String((first as { agency_id: unknown }).agency_id);
+    const [agency, depots] = await Promise.all([
+      isObjectId(agencyId)
+        ? DeliveryAgencyModel.findById(agencyId).select('policies.pricing.storage_based.enabled').lean().exec()
+        : Promise.resolve(null),
+      depotIdsFor([agencyId]),
+    ]);
+    const storageEnabled = (agency as { policies?: { pricing?: { storage_based?: { enabled?: boolean } } } } | null)
+      ?.policies?.pricing?.storage_based?.enabled === true;
+    if (storageEnabled) usable = new Set((depots.get(agencyId) ?? []).map((d) => `${agencyId}:${d}`));
+  }
+  return draftPickupForScope(team, productType, (agencyId, depotId) => usable.has(`${agencyId}:${depotId}`));
 }
 
 // ─── Orders ───────────────────────────────────────────────────────────────────

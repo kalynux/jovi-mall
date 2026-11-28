@@ -1838,7 +1838,17 @@ Nothing changes for the owner or for a member with "all locations".
   and **creating a simple product** (the pickup named, or the one that would be derived when
   none is named) are allowed only to one of the member's locations: otherwise
   **`422 TEAM_LOCATION_UNKNOWN`**, and nothing is written.
-- ⚠ `POST /api/vendor/products` creates a draft with no pickup yet, i.e. in "online & services".
-  A member without that location will not see the draft again until its pickup is set by
-  someone who can. Give product creators "online & services", or have them use the simple
-  editor, which sets the pickup at creation.
+- **A limited member's new physical draft starts at THEIR location** (owner decision O-9,
+  2026-11-28), so they keep seeing it. `POST /api/vendor/products` (and
+  `POST /:id/duplicate`, whose copy is otherwise born with no pickup) sets
+  `delivery.pickupLocation` from the member's FIRST location:
+  - a business address → `{ source: 'vendor_address', vendorAddressId }`;
+  - an agency depot → `{ source: 'agency_storage', agencyAddressId }`, with that depot's agency
+    as the product's own `delivery.agencyId` — when the agency offers storage-based fulfilment
+    and still has the depot. Otherwise their first business address is used instead; with none,
+    no pickup is set.
+  - A member whose only location is "online & services" (and every digital / service product)
+    keeps today's behaviour: no pickup. The owner and "all locations" members are unchanged.
+  They can change it afterwards to any location inside their scope. The activation rules are
+  unchanged and still run when the product is published. The simple editor already sets a pickup
+  at creation.

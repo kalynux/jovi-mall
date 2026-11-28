@@ -44,7 +44,8 @@ import { DeliveryAgencyRepository } from '../../delivery/delivery-agency.reposit
 import { VendorOrderService } from '../../orders/vendor-order.service';
 import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
 import { assertPickupTargetInScope, isAllLocations } from '../../team/domain/team-scope';
-import { inScopeProductIds, productScopeFilterFor, resolvePickupTarget } from '../../team/services/team-scope-context.service';
+import { draftPickupFor, inScopeProductIds, productScopeFilterFor, resolvePickupTarget } from '../../team/services/team-scope-context.service';
+import { mergeDeliveryConfig } from '../domain/services/delivery-config.merge';
 
 const BulkVectoriseSchema = z.object({
     productIds: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/, 'Must be a valid MongoDB ObjectId')).optional(),
@@ -247,6 +248,10 @@ export class VendorProductController {
         const activeCount = await productRepository.countActiveByVendor(vendorId);
         await entitlementService.assertCanAddProduct(vendorId, activeCount);
 
+        // Owner decision O-9 (WP-6): a location-limited member's physical draft starts at their
+        // first location, so they keep seeing it. `null` (owner, all, online-only) = no pickup.
+        const draftPickup = await draftPickupFor(teamContextOf(req), input.type);
+
         const product = await productDraftService.execute({
             vendorId,
             type: input.type,
@@ -259,6 +264,9 @@ export class VendorProductController {
             seoTitle: input.seoTitle,
             seoDescription: input.seoDescription,
             fileIds: input.fileIds,
+            ...(draftPickup
+                ? { delivery: { ...(draftPickup.agencyId ? { agencyId: draftPickup.agencyId } : {}), pickupLocation: draftPickup.pickupLocation } }
+                : {}),
         });
         const detail = await enrichProduct(product, fileRepository, storageProvider, pickupLocationDetailResolver);
 
@@ -450,7 +458,20 @@ export class VendorProductController {
         const slots = await productRepository.countActiveByVendor(vendorId);
         await entitlementService.assertCanAddProduct(vendorId, slots);
 
-        const duplicatedProduct = await productDuplicateService.execute(id, vendorId);
+        let duplicatedProduct = await productDuplicateService.execute(id, vendorId);
+
+        // A duplicate is born with no pickup. For a location-limited member it starts at their
+        // first location (owner decision O-9, WP-6), exactly like a new draft — otherwise the
+        // copy would vanish from their list the moment it is made.
+        const draftPickup = await draftPickupFor(teamContextOf(req), duplicatedProduct.type);
+        if (draftPickup) {
+            const delivery = mergeDeliveryConfig(undefined, {
+                ...(draftPickup.agencyId ? { agencyId: draftPickup.agencyId } : {}),
+                pickupLocation: draftPickup.pickupLocation,
+            });
+            duplicatedProduct = (await productRepository.update(duplicatedProduct.id, vendorId, { delivery } as never)) ?? duplicatedProduct;
+        }
+
         res.status(201).json({ success: true, data: duplicatedProduct, message: 'Product duplicated successfully' });
     });
 

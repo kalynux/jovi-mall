@@ -190,6 +190,57 @@ export function assertPickupTargetInScope(
   }
 }
 
+/** The delivery fields a new draft starts with (the camelCase patch `mergeDeliveryConfig` takes). */
+export interface DraftPickupDefault {
+  /** Set for a depot only — the depot's agency becomes the product's own agency. */
+  agencyId?: string;
+  pickupLocation: { source: 'vendor_address' | 'agency_storage'; vendorAddressId: string | null; agencyAddressId: string | null };
+  /** `first_location`, or `vendor_address_fallback` when the first location was an unusable depot. */
+  reason: 'first_location' | 'vendor_address_fallback';
+}
+
+/**
+ * Owner decision O-9 (2026-11-28): a PHYSICAL product created by a location-limited member
+ * starts at THEIR location, so they keep seeing their own draft (otherwise it has no pickup,
+ * i.e. it sits in "online & services", which they may not hold).
+ *
+ *   - first scope location is a business address → `vendor_address` + that id;
+ *   - first is an agency depot → `agency_storage` + that depot, and the depot's agency as the
+ *     product's own agency — IF `depotUsable(agency, depot)` (the agency stores goods and still
+ *     has the depot); otherwise the first BUSINESS ADDRESS in the scope;
+ *   - nothing usable (only "online & services", or only unusable depots) → `null`: today's
+ *     behaviour, no pickup.
+ *
+ * `null` too for the owner, "all locations" and every non-physical product. Pure.
+ */
+export function draftPickupForScope(
+  team: TeamContext | null | undefined,
+  productType: string,
+  depotUsable: (agencyId: string, depotId: string) => boolean,
+): DraftPickupDefault | null {
+  if (isAllLocations(team) || productType !== 'physical') return null;
+  const locations = team!.scope.locations;
+  if (locations.length === 0) return null;
+  const addressPickup = (addressId: string, reason: DraftPickupDefault['reason']): DraftPickupDefault => ({
+    pickupLocation: { source: 'vendor_address', vendorAddressId: addressId, agencyAddressId: null },
+    reason,
+  });
+
+  const first = locations[0];
+  if (first.kind === 'vendor_address') return addressPickup(String(first.id), 'first_location');
+
+  const agencyId = String((first as { agency_id: IdLike }).agency_id);
+  if (depotUsable(agencyId, String(first.id))) {
+    return {
+      agencyId,
+      pickupLocation: { source: 'agency_storage', vendorAddressId: null, agencyAddressId: String(first.id) },
+      reason: 'first_location',
+    };
+  }
+  const address = locations.find((l) => l.kind === 'vendor_address');
+  return address ? addressPickup(String(address.id), 'vendor_address_fallback') : null;
+}
+
 // ─── Order parts ──────────────────────────────────────────────────────────────
 
 export const ORDER_PART_STATUSES = ['pending', 'confirmed', 'cannot_fulfil'] as const;

@@ -35,6 +35,7 @@ import {
     coversAllParts,
     depotInScope,
     depotResolverFromIds,
+    draftPickupForScope,
     effectiveParts,
     isAllLocations,
     membersNamingLocations,
@@ -357,6 +358,47 @@ assert('assertPickupTargetInScope → 422 TEAM_LOCATION_UNKNOWN outside; silent 
     && codeOf(() => assertPickupTargetInScope(atA, null)) === ERROR_CODES.TEAM_LOCATION_UNKNOWN);
 
 // ─────────────────────────────────────────────────────────────────────────────
+console.log('\n§ 2b a limited member\'s new draft starts at their location (owner decision O-9)');
+
+const always = (): boolean => true;
+const never = (): boolean => false;
+assert('owner / "all locations" / non-physical → no default (today\'s behaviour)', () =>
+    draftPickupForScope(owner, 'physical', always) === null && draftPickupForScope(allMember, 'physical', always) === null
+    && draftPickupForScope(atA, 'digital', always) === null && draftPickupForScope(atA, 'service', always) === null);
+assert('"online & services" only (no place) → no default', () =>
+    draftPickupForScope(onlineOnly, 'physical', always) === null && draftPickupForScope(nowhere, 'physical', always) === null);
+assert('first location a business address → vendor_address + that id, no agency of its own', () => {
+    const d = draftPickupForScope(atA, 'physical', always);
+    return d !== null && d.pickupLocation.source === 'vendor_address' && d.pickupLocation.vendorAddressId === ADDR_A
+        && d.pickupLocation.agencyAddressId === null && d.agencyId === undefined && d.reason === 'first_location';
+});
+assert('first location a usable depot → agency_storage + that depot, the depot\'s agency as the product\'s', () => {
+    const d = draftPickupForScope(atDepotTwo, 'physical', (a, dep) => a === AGENCY && dep === DEPOT_TWO);
+    return d !== null && d.pickupLocation.source === 'agency_storage' && d.pickupLocation.agencyAddressId === DEPOT_TWO
+        && d.pickupLocation.vendorAddressId === null && d.agencyId === AGENCY && d.reason === 'first_location';
+});
+const depotThenAddress = member({ locations: [{ kind: 'agency_depot', id: DEPOT_TWO, agency_id: AGENCY }, { kind: 'vendor_address', id: ADDR_B }] });
+assert('an UNUSABLE first depot falls back to the first business address in the scope', () => {
+    const d = draftPickupForScope(depotThenAddress, 'physical', never);
+    return d !== null && d.pickupLocation.source === 'vendor_address' && d.pickupLocation.vendorAddressId === ADDR_B
+        && d.agencyId === undefined && d.reason === 'vendor_address_fallback';
+});
+assert('…and to nothing when the scope has no business address', () =>
+    draftPickupForScope(atDepotTwo, 'physical', never) === null);
+assert('the default is always INSIDE the member\'s scope (productInScope of the resulting product)', () => {
+    const product = (d: ReturnType<typeof draftPickupForScope>) => ({
+        type: 'physical',
+        delivery: {
+            agency_id: d?.agencyId ?? null,
+            pickup_location: d ? { source: d.pickupLocation.source, vendor_address_id: d.pickupLocation.vendorAddressId, agency_address_id: d.pickupLocation.agencyAddressId } : null,
+        },
+    });
+    return productInScope(product(draftPickupForScope(atA, 'physical', always)), atA, facts())
+        && productInScope(product(draftPickupForScope(atDepotTwo, 'physical', always)), atDepotTwo, facts())
+        && productInScope(product(draftPickupForScope(depotThenAddress, 'physical', never)), depotThenAddress, facts());
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 console.log('\n§ 3 agency depots, the in-use check, the stock-row filter');
 
 const agencyMember = member({ locations: [{ kind: 'agency_depot', id: DEPOT_TWO, agency_id: AGENCY }, { kind: 'agency_depot', id: OTHER_DEPOT, agency_id: OTHER_AGENCY }] });
@@ -412,6 +454,19 @@ assert('product list applies productScopeFilterFor; bulk archive / status split 
     && /splitByScope\(/.test(bodyOf(productCtl, 'static bulkStatusChange')));
 assert('product update guards the pickup DESTINATION (assertPickupTargetInScope)', () =>
     /assertPickupTargetInScope\(/.test(bodyOf(productCtl, 'static updateProduct')));
+assert('O-9: the full-editor create AND duplicate give a limited member\'s draft their location', () => {
+    const create = bodyOf(productCtl, 'static createProduct');
+    const dup = bodyOf(productCtl, 'static duplicateProduct');
+    return /draftPickupFor\(teamContextOf\(req\), input\.type\)/.test(create) && /delivery: \{/.test(create)
+        && /draftPickupFor\(teamContextOf\(req\), duplicatedProduct\.type\)/.test(dup) && /mergeDeliveryConfig\(undefined,/.test(dup);
+});
+assert('O-9: ProductDraftService persists a given delivery (physical only, via mergeDeliveryConfig)', () =>
+    /input\.delivery && input\.type === 'physical'[\s\S]{0,120}mergeDeliveryConfig\(undefined, input\.delivery\)/.test(
+        code('src/modules/catalog/domain/services/ProductDraftService.ts')));
+assert('O-9: a depot is usable only when its agency offers storage AND still has it', () => {
+    const body = bodyOf(code('src/modules/team/services/team-scope-context.service.ts'), 'export async function draftPickupFor(');
+    return /storage_based\?\.enabled === true/.test(body) && /depotIdsFor\(\[agencyId\]\)/.test(body) && /isAllLocations\(team\)/.test(body);
+});
 const simpleCtl = code('src/modules/catalog/controllers/vendor-simple-product.controller.ts');
 assert('simple product create AND update guard the pickup destination', () =>
     /assertPickupTargetInScope\(/.test(bodyOf(simpleCtl, 'static createSimpleProduct'))
