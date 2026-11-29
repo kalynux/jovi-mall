@@ -13,6 +13,7 @@
  *   § 10 ⛔ source scans: event row in the SAME transaction (array form), every transition a CAS,
  *        WhatsApp gated, `roles: []`, emitViewerRevoked / quota.capacity_freed where required,
  *        route declarations, the strict credential limiter, the personal-route audit
+ *   § 11 O-11: signing up through an invitation requires `terms_accepted: true` and records it
  *
  * Run: npm run test:team-api
  */
@@ -74,6 +75,12 @@ import { STRICT_CREDENTIAL_MOUNTS } from '../../src/api/rate-limit/auth-paths';
 import { SUPPORTED_LANGUAGES } from '../../src/core/constants/languages';
 import { ERROR_CODES } from '../../src/core/error-codes';
 import { DEFAULT_ERROR_MESSAGES } from '../../src/core/errors';
+import { RegisterSchema as InviteRegisterSchema } from '../../src/modules/team/validators/team.validators';
+import {
+  RegisterSchema as AuthRegisterSchema,
+  TERMS_REQUIRED_MESSAGE,
+  TERMS_REQUIRED_ROLES,
+} from '../../src/modules/auth/auth.schemas';
 
 let passed = 0;
 let failed = 0;
@@ -611,6 +618,35 @@ assert('personalRoleEntityId: owner path reads role_entity, staff path looks up 
   const code = stripComments(read('src/modules/team/services/personal-actor.ts'));
   return /if \(!isStaffSession\(req\)\) return auth\.role_entity/.test(code) && /findOne\(\{\s*user_id:\s*userId\s*\}\)/.test(code);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n§ 11 O-11 — signing up through an invitation requires the Terms, as every sign-up does');
+
+const termsIssue = (r: { success: boolean; error?: { issues: Array<{ path: Array<string | number>; message: string }> } }) =>
+  !r.success && !!r.error?.issues.some((i) => i.path.join('.') === 'terms_accepted' && i.message === TERMS_REQUIRED_MESSAGE);
+const goodBody = { password: 'Verify-Team-Pass-1!', displayName: 'Ada' };
+assert('⛔ register without terms_accepted → refused on `terms_accepted` with the sign-up message', () =>
+  termsIssue(InviteRegisterSchema.safeParse(goodBody) as never));
+assert('⛔ terms_accepted: false → refused the same way', () =>
+  termsIssue(InviteRegisterSchema.safeParse({ ...goodBody, terms_accepted: false }) as never));
+assert('terms_accepted: true → accepted', () =>
+  InviteRegisterSchema.safeParse({ ...goodBody, terms_accepted: true }).success);
+assert('a non-boolean is a schema refusal, never coerced', () =>
+  !InviteRegisterSchema.safeParse({ ...goodBody, terms_accepted: 'yes' }).success);
+assert('the field and the message are the ones POST /auth/register uses (TERMS_REQUIRED_ROLES covers vendor + agency)', () => {
+  const r = AuthRegisterSchema.safeParse({ phone: '+237690000199', name: 'Ada', password: 'secret12', role: 'vendor' });
+  return termsIssue(r as never) && ['vendor', 'agency'].every((role) => TERMS_REQUIRED_ROLES.includes(role));
+});
+const registerBody = methodBody(invitationService, 'async register(');
+assert('the service refuses without it too (defence in depth) — 400 VALIDATION_ERROR, the same message', () =>
+  /if \(input\.terms_accepted !== true\)\s*\{\s*throw createAppError\(ERROR_CODES\.VALIDATION_ERROR,\s*400,\s*TERMS_REQUIRED_MESSAGE/.test(registerBody)
+  && registerBody.indexOf('input.terms_accepted !== true') < registerBody.indexOf('runInTransactionWithRetry'));
+assert('⛔ the acceptance is recorded ON CREATE, in the transaction, as AuthService.register records it ({ role, accepted_at })', () =>
+  /UserModel\.create\(\[\{[\s\S]*?terms_acceptances:\s*\[\{\s*role:\s*row\.business_type,\s*accepted_at:\s*now\s*\}\][\s\S]*?\}\],\s*\{\s*session\s*\}\)/.test(registerBody)
+  && /terms_acceptances:\s*input\.terms_accepted\s*\?\s*\[\{\s*role,\s*accepted_at:/.test(stripComments(read('src/modules/auth/auth.service.ts'))));
+assert('the controller parses with the team RegisterSchema (the terms rule) before calling the service', () =>
+  /const input = RegisterSchema\.parse\(req\.body\);\s*sendSuccess\(res, await teamInvitationService\.register\(tokenOf\(req\), input\)/
+    .test(stripComments(read('src/modules/team/controllers/team-invitation.controller.ts'))));
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -585,9 +585,18 @@ async function runTeamApi(): Promise<void> {
 
   // ── invite → register ──
   const t2 = await plantToken(m2);
-  const weak = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: 'short', displayName: 'Two' } });
+  const weak = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: 'short', displayName: 'Two', terms_accepted: true } });
   await assert('register holds the password to the strength rule (400)', () => weak.status === 400);
-  const reg = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Invitee Two' } });
+  // O-11 — the Terms are required, exactly as on POST /auth/register.
+  const noTerms = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Invitee Two' } });
+  const falseTerms = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Invitee Two', terms_accepted: false } });
+  const termsRefused = (r: Reply) => r.status === 400 && codeOf(r) === 'VALIDATION_ERROR'
+    && JSON.stringify(r.body.error?.details ?? {}).includes('terms_accepted');
+  await assert('⛔ O-11: register without terms_accepted, or with false → 400 VALIDATION_ERROR on terms_accepted; nothing created', async () =>
+    termsRefused(noTerms) && termsRefused(falseTerms)
+    && !(await UserModel.exists({ login_email: Q.invitee2 }))
+    && (await TeamMemberModel.findById(m2).lean())?.status === 'invited');
+  const reg = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Invitee Two', terms_accepted: true } });
   await assert('register → 201 { ticket, ticketExpiresIn, workspaceId }, no cookie, no tokens', () =>
     reg.status === 201 && typeof reg.body.data?.ticket === 'string' && reg.body.data?.workspaceId === `team:${m2}`
     && Object.keys(reg.cookies).length === 0 && !('tokens' in (reg.body.data ?? {})));
@@ -595,13 +604,18 @@ async function runTeamApi(): Promise<void> {
     const u = await UserModel.findOne({ login_email: Q.invitee2 }).lean();
     return !!u && Array.isArray(u.roles) && u.roles.length === 0 && !u.login_phone;
   });
+  await assert('O-11: the acceptance is recorded on the account — one { role: vendor, accepted_at }', async () => {
+    const u = await UserModel.findOne({ login_email: Q.invitee2 }).lean();
+    const entries = (u?.terms_acceptances ?? []) as Array<{ role: string; accepted_at: Date }>;
+    return entries.length === 1 && entries[0].role === 'vendor' && entries[0].accepted_at instanceof Date;
+  });
   const redeem2 = await call('POST', '/api/auth/workspace', { body: { ticket: reg.body.data?.ticket, workspaceId: reg.body.data?.workspaceId } });
   await assert('the ticket redeems into the staff seat (cookies, tm)', () =>
     redeem2.status === 200 && claims(redeem2.cookies.access_token).tm === m2);
   const signIn2 = await call('POST', '/api/auth/login', { body: { identifier: Q.invitee2, password: PASSWORD } });
   await assert('…and the person signs in later with the invited address + their password, straight into the seat', () =>
     signIn2.status === 200 && claims(signIn2.cookies.access_token).tm === m2);
-  const regAgain = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Again' } });
+  const regAgain = await call('POST', `/api/team-invitations/${t2}/register`, { body: { password: PASSWORD, displayName: 'Again', terms_accepted: true } });
   await assert('register with a spent link → 404', () => regAgain.status === 404);
 
   // ── suspend / reinstate ──

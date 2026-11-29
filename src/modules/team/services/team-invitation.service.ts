@@ -7,6 +7,7 @@ import { transactionManager } from '../../../core/database/transaction.manager';
 import { nowAuthTime } from '../../../core/auth/token.issuer';
 import { IUser, UserModel } from '../../users/user.model';
 import { workspaceService } from '../../auth/services/workspace.service';
+import { TERMS_REQUIRED_MESSAGE } from '../../auth/auth.schemas';
 import { teamWorkspaceId } from '../domain/team-context.types';
 import { ITeamMember, TeamMemberModel } from '../models/team-member.model';
 import { TeamRoleModel } from '../models/team-role.model';
@@ -119,9 +120,14 @@ export class TeamInvitationService {
    * `POST /api/auth/{,browser,mobile}/workspace` — the session is delivered by that namespace's
    * own convention, so this endpoint sets no cookie and returns no token.
    */
-  async register(token: unknown, input: { password: string; displayName: string }): Promise<{
+  async register(token: unknown, input: { password: string; displayName: string; terms_accepted?: boolean }): Promise<{
     ticket: string; ticketExpiresIn: number; workspaceId: string;
   }> {
+    // O-11 — the schema refuses this already; repeated here so no caller can create an account
+    // that never consented. Same answer as `POST /auth/register` (a 400 on `terms_accepted`).
+    if (input.terms_accepted !== true) {
+      throw createAppError(ERROR_CODES.VALIDATION_ERROR, 400, TERMS_REQUIRED_MESSAGE, { field: 'terms_accepted' });
+    }
     const now = new Date();
     const row = await this.findLive(token, now);
     const business = await businessIdentity(row.business_type as TeamBusinessType, String(row.business_id));
@@ -146,6 +152,10 @@ export class TeamInvitationService {
           // ⛔ EXPLICIT: the schema default is ['customer'].
           roles: [],
           status: 'active',
+          // O-11 — the consent record, exactly as `AuthService.register` writes it (`{ role,
+          // accepted_at }` on create, in this same transaction). The role is the business type the
+          // person signed up to work in — the role every session of theirs here carries.
+          terms_acceptances: [{ role: row.business_type, accepted_at: now }],
         }], { session });
         const next = await this.casAccept(row, token as string, String(created._id), displayName, now, session);
         return { user: created, accepted: next };

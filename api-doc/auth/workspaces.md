@@ -390,8 +390,14 @@ No body. The signed-in account must hold **exactly** the invited address (`login
 ### `POST /api/team-invitations/:token/register` — no session
 
 ```json
-{ "password": "…", "displayName": "Ada Nkemdirim" }
+{ "password": "…", "displayName": "Ada Nkemdirim", "terms_accepted": true }
 ```
+
+**`terms_accepted: true` is required** (owner decision O-11) — the same field, rule and record as a vendor /
+agency / agent sign-up on `POST /auth/register`: show the "I accept the Terms of Service and Privacy Policy"
+checkbox. Missing or `false` → `400 VALIDATION_ERROR` with the issue on `terms_accepted` ("You must accept the
+Terms of Service and Privacy Policy"), and nothing is created. The acceptance is recorded on the new account
+(`terms_acceptances: [{ role: <vendor|agency — the business type>, accepted_at }]`) in the same step that creates it.
 
 Creates a **new account** whose sign-in identifier is the invited address (having the link proves it) and accepts
 the invitation, in one step. The account holds **no role of its own** — it is not a customer, vendor or agency
@@ -405,7 +411,7 @@ Afterwards the person signs in normally with the invited address and their passw
 | Refusal | When |
 |---|---|
 | `409 AUTH_EMAIL_TAKEN` / `409 AUTH_PHONE_TAKEN` | an account already uses that address — sign in and accept instead |
-| `400 VALIDATION_ERROR` | a weak password, a missing name |
+| `400 VALIDATION_ERROR` | a weak password, a missing name, `terms_accepted` missing or not `true` |
 | `404 TEAM_INVITE_NOT_FOUND` | see above |
 
 ### `POST /api/team-invitations/:token/decline` — no session

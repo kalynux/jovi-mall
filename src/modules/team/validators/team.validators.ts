@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SUPPORTED_LANGUAGES } from '../../../core/constants/languages';
 import { PasswordStrengthSchema } from '../../users/user.validator';
+import { TERMS_REQUIRED_MESSAGE } from '../../auth/auth.schemas';
 import { TEAM_MEMBER_STATUSES } from '../models/team-member.model';
 import { TEAM_ROLE_DESCRIPTION_MAX, TEAM_ROLE_NAME_MAX, TEAM_ROLE_PERMISSIONS_MAX } from '../models/team-role.model';
 import { MAX_ROLES_PER_MEMBER, MIN_ROLES_PER_MEMBER } from '../domain/team-presets';
@@ -89,7 +90,19 @@ export const PreviewQuerySchema = z.object({ lang: z.enum(SUPPORTED_LANGUAGES).o
 export const RegisterSchema = z.object({
   password: PasswordStrengthSchema,
   displayName: z.string().trim().min(1).max(120),
-}).strict();
+  /**
+   * Owner decision O-11: creating an account through an invitation REQUIRES consent to the Terms
+   * of Service and Privacy Policy, exactly as a vendor / agency / agent sign-up does — the same
+   * field (`terms_accepted`, snake_case like `POST /auth/register`), the same refusal (a 400
+   * validation issue on `terms_accepted` carrying `TERMS_REQUIRED_MESSAGE`) and the same record
+   * (`users.terms_acceptances[]`, written by the service in the transaction that creates the user).
+   */
+  terms_accepted: z.boolean().optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.terms_accepted !== true) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['terms_accepted'], message: TERMS_REQUIRED_MESSAGE });
+  }
+});
 
 /** `PATCH /api/me/team-settings`. */
 export const TeamSettingsSchema = z.object({
