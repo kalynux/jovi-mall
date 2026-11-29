@@ -23,6 +23,7 @@ export interface UpdatePreferencesPayload {
         codLimitUpdates?: boolean;
         deliveryFeeProposals?: boolean;
         bookingRescheduled?: boolean;
+        orderPartCannotFulfil?: boolean;
     };
 }
 
@@ -68,7 +69,8 @@ export class VendorNotificationPreferenceRepository {
                     agencyStorageUpdates: true,
                     codLimitUpdates: true,
                     deliveryFeeProposals: true,
-                    bookingRescheduled: true
+                    bookingRescheduled: true,
+                    orderPartCannotFulfil: true
                 }
             });
         }
@@ -154,6 +156,8 @@ export class VendorNotificationPreferenceRepository {
                 updates.preferences.deliveryFeeProposals ?? current.preferences.deliveryFeeProposals ?? true;
             updatePayload['preferences.bookingRescheduled'] =
                 updates.preferences.bookingRescheduled ?? current.preferences.bookingRescheduled ?? true;
+            updatePayload['preferences.orderPartCannotFulfil'] =
+                updates.preferences.orderPartCannotFulfil ?? current.preferences.orderPartCannotFulfil ?? true;
         }
 
         const result = await VendorNotificationPreferenceModel.findOneAndUpdate(

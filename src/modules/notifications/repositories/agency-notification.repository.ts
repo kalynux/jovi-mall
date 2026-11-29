@@ -7,6 +7,10 @@ import {
     AgencyNotificationAction,
     AgencyDeliveryChannel
 } from '../models/agency-notification.model';
+import { inboxRecipientFilter } from '../team/inbox-recipient';
+
+/** Whose inbox (TEAM-ACCOUNTS-PLAN WP-9): `null` = the owner's, else a staff member's id. */
+type RecipientId = string | mongoose.Types.ObjectId | null;
 
 export interface CreateAgencyNotificationPayload {
     agencyId: mongoose.Types.ObjectId | string;
@@ -18,6 +22,8 @@ export interface CreateAgencyNotificationPayload {
     action?: AgencyNotificationAction;
     deliveredVia: AgencyDeliveryChannel[];
     idempotencyKey: string;
+    /** TEAM-ACCOUNTS-PLAN WP-9: a staff member's copy; omitted/null = the owner's. */
+    recipientMemberId?: RecipientId;
 }
 
 export interface PaginationOptions {
@@ -47,7 +53,8 @@ export class AgencyNotificationRepository {
                     action: payload.action,
                     deliveredVia: payload.deliveredVia,
                     isRead: false,
-                    readAt: null
+                    readAt: null,
+                    ...inboxRecipientFilter(payload.recipientMemberId)
                 }
             },
             { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -94,11 +101,13 @@ export class AgencyNotificationRepository {
 
     async findByAgency(
         agencyId: string | mongoose.Types.ObjectId,
-        pagination: PaginationOptions = { page: 1, limit: 20 }
+        pagination: PaginationOptions = { page: 1, limit: 20 },
+        recipientMemberId: RecipientId = null
     ): Promise<{ data: IAgencyNotification[]; total: number }> {
         const { page, limit } = pagination;
         const skip = (page - 1) * limit;
-        const query = { agencyId: new mongoose.Types.ObjectId(agencyId) };
+        // One recipient's inbox: the owner's (`null`) or one staff member's (WP-9).
+        const query = { agencyId: new mongoose.Types.ObjectId(agencyId), ...inboxRecipientFilter(recipientMemberId) };
 
         const [data, total] = await Promise.all([
             AgencyNotificationModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
@@ -109,26 +118,29 @@ export class AgencyNotificationRepository {
 
     async markAsRead(
         notificationId: string,
-        agencyId: string | mongoose.Types.ObjectId
+        agencyId: string | mongoose.Types.ObjectId,
+        recipientMemberId: RecipientId = null
     ): Promise<IAgencyNotification | null> {
         return AgencyNotificationModel.findOneAndUpdate(
-            { _id: notificationId, agencyId: new mongoose.Types.ObjectId(agencyId) },
+            // Another recipient's row is "not found" (WP-9).
+            { _id: notificationId, agencyId: new mongoose.Types.ObjectId(agencyId), ...inboxRecipientFilter(recipientMemberId) },
             { $set: { isRead: true, readAt: new Date() } },
             { new: true }
         );
     }
 
-    async markAllAsRead(agencyId: string | mongoose.Types.ObjectId): Promise<number> {
+    async markAllAsRead(agencyId: string | mongoose.Types.ObjectId, recipientMemberId: RecipientId = null): Promise<number> {
         const result = await AgencyNotificationModel.updateMany(
-            { agencyId: new mongoose.Types.ObjectId(agencyId), isRead: false },
+            { agencyId: new mongoose.Types.ObjectId(agencyId), ...inboxRecipientFilter(recipientMemberId), isRead: false },
             { $set: { isRead: true, readAt: new Date() } }
         );
         return result.modifiedCount;
     }
 
-    async countUnread(agencyId: string | mongoose.Types.ObjectId): Promise<number> {
+    async countUnread(agencyId: string | mongoose.Types.ObjectId, recipientMemberId: RecipientId = null): Promise<number> {
         return AgencyNotificationModel.countDocuments({
             agencyId: new mongoose.Types.ObjectId(agencyId),
+            ...inboxRecipientFilter(recipientMemberId),
             isRead: false
         });
     }

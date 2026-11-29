@@ -305,9 +305,16 @@ Future<void> registerDevice() async {
     'token': token,
     'platform': Platform.isIOS ? 'ios' : 'android',
     'userAgent': deviceModelString,   // optional, ≤512 chars
+    'app': 'agent',                   // optional — SEND IT (2026-11-29, see below)
   });
 }
 ```
+
+> **`app` (2026-11-29, owner decision O-2).** One of `vendor` | `agency` | `agent` | `customer`.
+> Agent alerts (offers included) now go only to devices registered as `agent`, plus legacy tokens
+> registered without `app`, which keep receiving everything. A rider who also runs a shop or an
+> agency dashboard on the same phone no longer gets those alerts in the agent app, nor offers in
+> the dashboard. Omitting it keeps today's behaviour; any other value is `400`.
 
 Three call sites, and **all three are required**:
 

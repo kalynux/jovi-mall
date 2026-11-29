@@ -62,6 +62,11 @@ function previousProposedFeeOf(p: any): number | null {
 
 import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
+import { vendorKindOf } from '../../vendors/domain/vendor-kind';
+import { EventLocationSpec, memberContacts, teamAudienceFor } from '../team/team-notification-fanout.service';
+import { AudienceRecipient, memberCopyKey, memberSecondaryChannel, recipientLanguage } from '../team/team-notification-audience';
+import { loadOrderParts, locationPartsDto } from '../../team/services/team-scope-context.service';
+import { ownerTeamContext } from '../../team/domain/team-context.types';
 
 /**
  * Parameters for dispatching a single notification situation.
@@ -139,6 +144,38 @@ interface DispatchParams {
     idempotencyKey: string;
     /** Placeholder values for catalog rendering. */
     context: RenderContext;
+    /**
+     * TEAM-ACCOUNTS-PLAN WP-9 (§ 3.4): the team topic this situation belongs to — which staff
+     * members ALSO receive it — or `null` for an owner-only situation (account / security
+     * messages, and every situation that belongs to no topic). REQUIRED at every call site, so
+     * a new situation cannot forget to decide; `test:team-notify` scans for it.
+     */
+    topic: VendorTeamTopic | null;
+    /** Where the event happened, for `order_parts` / `depot` topics (see the fan-out service). */
+    locations?: EventLocationSpec;
+    /**
+     * The OWNER muted this situation in their preferences. Their own copy is skipped exactly as
+     * before; members whose roles cover the topic still receive theirs (D-3: staff always get
+     * the topics their roles cover — the owner's mute is the owner's).
+     */
+    ownerMuted?: boolean;
+    /** People never copied besides the owner — the member who caused the event, for one. */
+    excludeUserIds?: Array<string | null | undefined>;
+}
+
+/** The vendor topics (`team/domain/team-notification-topics.ts`). */
+type VendorTeamTopic =
+    | 'orderCreated' | 'orderCancelled' | 'paymentReceivedPartial' | 'paymentReceivedFull'
+    | 'shipmentRejected' | 'orderPartCannotFulfil'
+    | 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled'
+    | 'connectionUpdated' | 'deliveryFeeProposals' | 'codLimitUpdates'
+    | 'agencyStorageUpdates' | 'storageAlert' | 'payoutUpdates' | 'planUpdates';
+
+/** Who one copy is delivered to — the owner, or one staff member (WP-9). */
+interface VendorRecipient {
+    userId: string;
+    /** A verified address to email, or null (no email delivery). */
+    email: string | null;
 }
 
 /**
@@ -196,12 +233,14 @@ export class VendorNotificationEventHandler {
             if (partialPayment === true) return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.orderCreated) return; // Disabled
 
             await this.dispatch({
                 situation: 'order.created',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.orderCreated,
+                topic: 'orderCreated',
+                locations: { order: orderId },
                 aggregateType: 'order',
                 aggregateId: orderId,
                 idempotencyKey: `order.created:${orderId}:${vendorId}`,
@@ -224,12 +263,14 @@ export class VendorNotificationEventHandler {
             const { orderId, vendorId, orderNumber, totalAmount, amountPaidOnline, balanceDue, currency } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.orderCreated) return; // Disabled
 
             await this.dispatch({
                 situation: 'order.created.partial',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.orderCreated,
+                topic: 'orderCreated',
+                locations: { order: orderId },
                 aggregateType: 'order',
                 aggregateId: orderId,
                 idempotencyKey: `order.created.partial:${orderId}:${vendorId}`,
@@ -253,12 +294,14 @@ export class VendorNotificationEventHandler {
             const { orderId, vendorId, orderNumber } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.orderCancelled) return;
 
             await this.dispatch({
                 situation: 'order.cancelled',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.orderCancelled,
+                topic: 'orderCancelled',
+                locations: { order: orderId },
                 aggregateType: 'order',
                 aggregateId: orderId,
                 idempotencyKey: `order.cancelled:${orderId}:${vendorId}`,
@@ -306,7 +349,6 @@ export class VendorNotificationEventHandler {
             } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.bookingCreated) return;
 
             // Resolved here rather than in `dispatch` because four of the five
             // context values below are localized, and they have to be composed in
@@ -318,6 +360,8 @@ export class VendorNotificationEventHandler {
                 situation: 'booking.created',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.bookingCreated,
+                topic: 'bookingCreated',
                 aggregateType: 'booking',
                 aggregateId: bookingId,
                 idempotencyKey: `booking.created:${bookingId}:${vendorId}`,
@@ -454,7 +498,6 @@ export class VendorNotificationEventHandler {
             const { bookingId, vendorId, bookingNumber } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.bookingCancelled) return;
 
             const vendor = await this.vendorRepo.findById(String(vendorId));
             const lang = resolveLanguage(vendor);
@@ -463,6 +506,8 @@ export class VendorNotificationEventHandler {
                 situation: 'booking.cancelled',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.bookingCancelled,
+                topic: 'bookingCancelled',
                 aggregateType: 'booking',
                 aggregateId: bookingId,
                 idempotencyKey: `booking.cancelled:${bookingId}:${vendorId}`,
@@ -582,6 +627,8 @@ export class VendorNotificationEventHandler {
             situation: 'booking.reminder',
             prefs,
             vendorId: p.vendorId,
+            // No preference of its own; for staff it follows the bookings topic (WP-9 decision).
+            topic: 'bookingCreated',
             aggregateType: 'booking',
             aggregateId: p.bookingId,
             idempotencyKey,
@@ -616,6 +663,9 @@ export class VendorNotificationEventHandler {
             situation,
             prefs,
             vendorId: p.vendorId,
+            // No preference of its own; for staff it follows the appointment-change topic, the
+            // flow a price proposal rides (WP-9 decision).
+            topic: 'bookingRescheduled',
             aggregateType: 'booking',
             aggregateId: p.bookingId,
             // The amount is in the key: a vendor may propose again, and each answer is its own news.
@@ -640,8 +690,6 @@ export class VendorNotificationEventHandler {
         idempotencyKey: string
     ): Promise<void> {
         const prefs = await this.preferenceRepo.getByVendor(p.vendorId);
-        // Rows from before the flag existed carry no value: `undefined` is ON.
-        if (prefs.preferences.bookingRescheduled === false) return;
 
         const vendor = await this.vendorRepo.findById(String(p.vendorId));
         const lang = resolveLanguage(vendor);
@@ -649,6 +697,9 @@ export class VendorNotificationEventHandler {
             situation,
             prefs,
             vendorId: p.vendorId,
+            // Rows from before the flag existed carry no value: `undefined` is ON.
+            ownerMuted: prefs.preferences.bookingRescheduled === false,
+            topic: 'bookingRescheduled',
             aggregateType: 'booking',
             aggregateId: p.bookingId,
             idempotencyKey,
@@ -670,12 +721,14 @@ export class VendorNotificationEventHandler {
             const { paymentId, vendorId, amount, currency, orderId } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.paymentReceivedPartial) return;
 
             await this.dispatch({
                 situation: 'payment.received.partial',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.paymentReceivedPartial,
+                topic: 'paymentReceivedPartial',
+                locations: { order: orderId },
                 aggregateType: 'payment',
                 aggregateId: paymentId,
                 idempotencyKey: `payment.received.partial:${paymentId}:${vendorId}`,
@@ -697,12 +750,14 @@ export class VendorNotificationEventHandler {
             const { paymentId, vendorId, amount, currency, orderId } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.paymentReceivedFull) return;
 
             await this.dispatch({
                 situation: 'payment.received.full',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.paymentReceivedFull,
+                topic: 'paymentReceivedFull',
+                locations: { order: orderId },
                 aggregateType: 'payment',
                 aggregateId: paymentId,
                 idempotencyKey: `payment.received.full:${paymentId}:${vendorId}`,
@@ -731,12 +786,13 @@ export class VendorNotificationEventHandler {
             const { vendorId, usageBytes, limitBytes, percentUsed, threshold, idempotencyKey } = event.payload;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (prefs.preferences.storageAlert === false) return; // Opted out
 
             await this.dispatch({
                 situation: 'storage.alert',
                 prefs,
                 vendorId,
+                ownerMuted: prefs.preferences.storageAlert === false, // Opted out
+                topic: 'storageAlert',
                 aggregateType: 'storage',
                 aggregateId: vendorId,
                 idempotencyKey: idempotencyKey ?? `storage.alert:${vendorId}:${threshold}`,
@@ -759,12 +815,13 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.request_received',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.request_received:${connectionId}`,
@@ -782,12 +839,13 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.approved',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 // Distinct key per state-change (not just per connection) since the same
@@ -807,12 +865,13 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.rejected',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.rejected:${connectionId}:${event.occurredAt.toISOString()}`,
@@ -830,12 +889,13 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.reapproval_needed',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.reapproval_needed:${connectionId}:${event.occurredAt.toISOString()}`,
@@ -853,12 +913,13 @@ export class VendorNotificationEventHandler {
             if (ownerType !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.requested',
                 prefs,
                 vendorId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 idempotencyKey: `payout.requested:${payoutRequestId}`,
@@ -890,12 +951,13 @@ export class VendorNotificationEventHandler {
             if (ownerType !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.transfer_failed',
                 prefs,
                 vendorId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 /**
@@ -918,12 +980,13 @@ export class VendorNotificationEventHandler {
             if (ownerType !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.paid',
                 prefs,
                 vendorId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 idempotencyKey: `payout.paid:${payoutRequestId}`,
@@ -941,12 +1004,13 @@ export class VendorNotificationEventHandler {
             if (ownerType !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.rejected',
                 prefs,
                 vendorId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 idempotencyKey: `payout.rejected:${payoutRequestId}`,
@@ -971,12 +1035,14 @@ export class VendorNotificationEventHandler {
             if (!vendorId) return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (!prefs.preferences.shipmentRejected) return;
 
             await this.dispatch({
                 situation: 'shipment.rejected',
                 prefs,
                 vendorId,
+                ownerMuted: !prefs.preferences.shipmentRejected,
+                topic: 'shipmentRejected',
+                locations: { order: orderId },
                 aggregateType: 'order',
                 aggregateId: orderId,
                 // One shipment is rejected at most once (status guard on 'assigned'),
@@ -1001,12 +1067,13 @@ export class VendorNotificationEventHandler {
             if (ownerType !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(ownerId);
-            if (prefs.preferences.planUpdates === false) return; // opted out (default on)
 
             await this.dispatch({
                 situation: 'plan.expiring',
                 prefs,
                 vendorId: ownerId,
+                ownerMuted: prefs.preferences.planUpdates === false, // opted out (default on)
+                topic: 'planUpdates',
                 aggregateType: 'plan',
                 aggregateId: ownerId,
                 idempotencyKey: `plan.expiring:${ownerId}:${new Date(expiresAt).toISOString()}`,
@@ -1032,12 +1099,13 @@ export class VendorNotificationEventHandler {
             if (ownerType !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(ownerId);
-            if (prefs.preferences.planUpdates === false) return;
 
             await this.dispatch({
                 situation: 'plan.expired',
                 prefs,
                 vendorId: ownerId,
+                ownerMuted: prefs.preferences.planUpdates === false,
+                topic: 'planUpdates',
                 aggregateType: 'plan',
                 aggregateId: ownerId,
                 idempotencyKey: `plan.expired:${ownerId}:${expiredPlanCode}:${event.occurredAt.toISOString().slice(0, 10)}`,
@@ -1069,17 +1137,20 @@ export class VendorNotificationEventHandler {
         try {
             const {
                 requestId, recipientRole, vendorId, agencyName,
-                productTitle, sku, quantityBefore, requestedQuantity,
+                productTitle, sku, quantityBefore, requestedQuantity, productId,
             } = event.payload;
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (prefs.preferences.agencyStorageUpdates === false) return;
 
             await this.dispatch({
                 situation,
                 prefs,
                 vendorId,
+                ownerMuted: prefs.preferences.agencyStorageUpdates === false,
+                topic: 'agencyStorageUpdates',
+                // The depot the product is warehoused at (where the shelf is).
+                locations: { product: productId },
                 aggregateType: 'stock_request',
                 aggregateId: requestId,
                 idempotencyKey: `${situation}:${requestId}`,
@@ -1116,12 +1187,14 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (prefs.preferences.agencyStorageUpdates === false) return;
 
             await this.dispatch({
                 situation: 'storage.depot_changed',
                 prefs,
                 vendorId,
+                ownerMuted: prefs.preferences.agencyStorageUpdates === false,
+                topic: 'agencyStorageUpdates',
+                locations: { product: productId },
                 aggregateType: 'product',
                 aggregateId: productId,
                 // Timestamped: a depot can be changed repeatedly for one product, and
@@ -1150,12 +1223,14 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (prefs.preferences.agencyStorageUpdates === false) return;
 
             await this.dispatch({
                 situation: 'storage.product_suspended',
                 prefs,
                 vendorId,
+                ownerMuted: prefs.preferences.agencyStorageUpdates === false,
+                topic: 'agencyStorageUpdates',
+                locations: { product: productId },
                 aggregateType: 'product',
                 aggregateId: productId,
                 idempotencyKey: `storage.product_suspended:${productId}:${event.occurredAt.toISOString()}`,
@@ -1176,12 +1251,14 @@ export class VendorNotificationEventHandler {
             if (recipientRole !== 'vendor') return;
 
             const prefs = await this.preferenceRepo.getByVendor(vendorId);
-            if (prefs.preferences.agencyStorageUpdates === false) return;
 
             await this.dispatch({
                 situation: 'storage.product_unsuspended',
                 prefs,
                 vendorId,
+                ownerMuted: prefs.preferences.agencyStorageUpdates === false,
+                topic: 'agencyStorageUpdates',
+                locations: { product: productId },
                 aggregateType: 'product',
                 aggregateId: productId,
                 idempotencyKey: `storage.product_unsuspended:${productId}:${event.occurredAt.toISOString()}`,
@@ -1205,7 +1282,6 @@ export class VendorNotificationEventHandler {
             const p = event.payload;
             if (!p?.vendorId) return;
             const prefs = await this.preferenceRepo.getByVendor(p.vendorId);
-            if (prefs.preferences.codLimitUpdates === false) return;
 
             const lang = resolveLanguage(await this.vendorRepo.findById(String(p.vendorId)));
             const currency = p.currency ?? '';
@@ -1221,6 +1297,8 @@ export class VendorNotificationEventHandler {
                 situation: 'shipment.cod_limit_held',
                 prefs,
                 vendorId: p.vendorId,
+                ownerMuted: prefs.preferences.codLimitUpdates === false,
+                topic: 'codLimitUpdates',
                 aggregateType: 'order',
                 aggregateId: p.orderId,
                 idempotencyKey: `shipment.cod_limit_held:${p.shipmentId}`,
@@ -1269,11 +1347,14 @@ export class VendorNotificationEventHandler {
         try {
             if (!p.vendorId || !p.orderId) return;
             const prefs = await this.preferenceRepo.getByVendor(p.vendorId);
-            if (prefs.preferences.deliveryFeeProposals === false) return;
             await this.dispatch({
                 situation: 'delivery_fee_proposal.customer_declined',
                 prefs,
                 vendorId: p.vendorId,
+                ownerMuted: prefs.preferences.deliveryFeeProposals === false,
+                topic: 'deliveryFeeProposals',
+                // A fee proposal is about ONE order's delivery: its locations (§ 3.4).
+                locations: { order: p.orderId },
                 aggregateType: 'order',
                 aggregateId: p.orderId,
                 idempotencyKey: `delivery_fee_proposal.customer_declined:${p.proposalId}`,
@@ -1305,7 +1386,6 @@ export class VendorNotificationEventHandler {
             const p = event.payload;
             if (!p?.vendorId || !p?.orderId) return;
             const prefs = await this.preferenceRepo.getByVendor(p.vendorId);
-            if (prefs.preferences.deliveryFeeProposals === false) return;
             const lang = resolveLanguage(await this.vendorRepo.findById(String(p.vendorId)));
             const agencyName = (await this.magazinRepo.findNameByAgencyId(String(p.agencyId)).catch(() => null))
                 || this.fallbackAgencyName(lang);
@@ -1314,6 +1394,10 @@ export class VendorNotificationEventHandler {
                 situation,
                 prefs,
                 vendorId: p.vendorId,
+                ownerMuted: prefs.preferences.deliveryFeeProposals === false,
+                topic: 'deliveryFeeProposals',
+                // A fee proposal is about ONE order's delivery: its locations (§ 3.4).
+                locations: { order: p.orderId },
                 aggregateType: 'order',
                 aggregateId: p.orderId,
                 idempotencyKey: `${situation}:${p.proposalId}`,
@@ -1346,7 +1430,6 @@ export class VendorNotificationEventHandler {
             // API refuses. Rows before ADR-A11 carry no approverRole: vendor.
             if (p.approverRole && p.approverRole !== 'vendor') return;
             const prefs = await this.preferenceRepo.getByVendor(p.vendorId);
-            if (prefs.preferences.deliveryFeeProposals === false) return;
 
             const lang = resolveLanguage(await this.vendorRepo.findById(String(p.vendorId)));
             const agencyName = (await this.magazinRepo.findNameByAgencyId(String(p.agencyId)).catch(() => null))
@@ -1357,6 +1440,10 @@ export class VendorNotificationEventHandler {
                 situation,
                 prefs,
                 vendorId: p.vendorId,
+                ownerMuted: prefs.preferences.deliveryFeeProposals === false,
+                topic: 'deliveryFeeProposals',
+                // A fee proposal is about ONE order's delivery: its locations (§ 3.4).
+                locations: { order: p.orderId },
                 aggregateType: 'order',
                 aggregateId: p.orderId,
                 // A proposal is created and withdrawn once; it may be EDITED several times,
@@ -1421,6 +1508,8 @@ export class VendorNotificationEventHandler {
                 situation: 'account.closure_requested',
                 prefs,
                 vendorId: p.roleEntityId,
+                // OWNER-ONLY (§ 3.4): an account message — only the owner can confirm a closure.
+                topic: null,
                 aggregateType: 'account',
                 aggregateId: p.requestId,
                 idempotencyKey: `account.closure_requested:${p.requestId}:${occurredAtIso(event.occurredAt)}`,
@@ -1488,6 +1577,9 @@ export class VendorNotificationEventHandler {
                 situation,
                 prefs,
                 vendorId: p.vendorId,
+                // OWNER-ONLY: listing moderation and listing reviews belong to no topic of § 3.4
+                // (open product question in the WP-9 report — `listings.manage` has no topic).
+                topic: null,
                 aggregateType: 'listing',
                 aggregateId: p.listingId,
                 // One review is one notice, however often the event is replayed; the other five
@@ -1512,13 +1604,14 @@ export class VendorNotificationEventHandler {
                 try {
                     if (!c?.vendorId || !c.connectionId) continue;
                     const prefs = await this.preferenceRepo.getByVendor(c.vendorId);
-                    if (!prefs.preferences.connectionUpdated) continue;
                     const lang = resolveLanguage(await this.vendorRepo.findById(String(c.vendorId)));
 
                     await this.dispatch({
                         situation: 'connection.ended_by_closure',
                         prefs,
                         vendorId: c.vendorId,
+                        ownerMuted: !prefs.preferences.connectionUpdated,
+                        topic: 'connectionUpdated',
                         aggregateType: 'connection',
                         aggregateId: c.connectionId,
                         idempotencyKey: `connection.ended_by_closure:${c.connectionId}:${at}`,
@@ -1537,16 +1630,169 @@ export class VendorNotificationEventHandler {
         }
     }
 
+    // ─── Team accounts (TEAM-ACCOUNTS-PLAN WP-9) ─────────────────────────────
+
+    /**
+     * `order.part_cannot_fulfil` (published by `VendorOrderService.cannotFulfilPart`, post-commit)
+     * → the owner, and members with `orders.manage` whose locations cover ALL of the order's
+     * locations (topic `orderPartCannotFulfil`, `requiresAllLocations`). The member who marked
+     * the part is not told about their own decision.
+     *
+     * Gated for the owner by `orderPartCannotFulfil` — default ON, `undefined` = ON.
+     */
+    async handleOrderPartCannotFulfil(event: DomainEvent): Promise<void> {
+        try {
+            const p = event.payload as {
+                orderId?: string; vendorId?: string; partId?: string; reason?: string | null; decidedByUserId?: string | null;
+            };
+            if (!p?.orderId || !p.vendorId || !p.partId) return;
+
+            const prefs = await this.preferenceRepo.getByVendor(p.vendorId);
+            const lang = resolveLanguage(await this.vendorRepo.findById(String(p.vendorId)));
+
+            // The part's address / depot label, read with the owner's eyes (every label visible).
+            let locationName: string | null = null;
+            let unlocated = false;
+            const loaded = await loadOrderParts(p.orderId, p.vendorId);
+            if (loaded) {
+                const parts = await locationPartsDto(p.vendorId, loaded.order, ownerTeamContext('vendor'));
+                const part = parts.find((candidate) => candidate.id === String(p.partId));
+                locationName = part?.location?.label ?? null;
+                unlocated = !!part && part.location === null && !part.implicit;
+            }
+            const reason = typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim() : null;
+
+            await this.dispatch({
+                situation: 'order.part_cannot_fulfil',
+                prefs,
+                vendorId: p.vendorId,
+                ownerMuted: prefs.preferences.orderPartCannotFulfil === false,
+                topic: 'orderPartCannotFulfil',
+                locations: { order: p.orderId },
+                excludeUserIds: [p.decidedByUserId],
+                aggregateType: 'order',
+                aggregateId: p.orderId,
+                // A part is decided once (`ORDER_PART_ALREADY_DECIDED` on a second answer).
+                idempotencyKey: `order.part_cannot_fulfil:${p.orderId}:${p.partId}`,
+                context: {
+                    orderId: p.orderId,
+                    orderNumber: (await this.orderNumberOf({ orderId: p.orderId })) ?? '—',
+                    locationName: locationName
+                        ?? (unlocated
+                            ? this.line(lang, { en: 'Online & services', fr: 'En ligne et services', pt: 'Online e serviços', es: 'En línea y servicios', ar: 'عبر الإنترنت والخدمات' })
+                            : this.line(lang, { en: 'One of your locations', fr: 'L\'un de vos sites', pt: 'Um dos seus locais', es: 'Uno de tus locales', ar: 'أحد مواقعك' })),
+                    // The location's own words, after a dash — raw text, not localized.
+                    reasonSuffix: reason ? ` — “${reason}”` : ''
+                }
+            });
+        } catch (error) {
+            console.error('[NotificationHandler] Failed to handle order.part_cannot_fulfil:', error);
+        }
+    }
+
+    /**
+     * Copy one notification to every staff member of the business who receives its topic, for
+     * the event's locations (§ 3.4; the rules are `team/team-notification-audience.ts`). Runs
+     * AFTER the owner's delivery and never throws: a team-side failure must not cost the owner
+     * anything, and one member's failure must not cost the others their copy.
+     *
+     * Each member gets: an in-app copy (`recipientMemberId`), a push to their own devices of the
+     * VENDOR app, and — only if they opted in — the business's secondary channel at their OWN
+     * address. Copy is rendered in the member's language (`personal.language`, else the
+     * business's). ⚠ Values a handler localized BEFORE dispatch (a fallback name, an action
+     * line) stay in the business's language — the template around them is the member's.
+     */
+    private async fanOutToTeam(params: DispatchParams, vendor: IVendor, businessLang: Language): Promise<void> {
+        if (params.topic === null) return;
+        let recipients: AudienceRecipient[];
+        try {
+            recipients = await teamAudienceFor({
+                businessType: 'vendor',
+                businessId: params.vendorId.toString(),
+                vendorKind: vendorKindOf(vendor as { kind?: unknown }),
+                topic: params.topic,
+                locations: params.locations,
+                excludeUserIds: [vendor.user_id?.toString(), ...(params.excludeUserIds ?? [])],
+            });
+        } catch (error) {
+            console.error('[NotificationHandler] team audience lookup failed:', error);
+            return;
+        }
+
+        for (const member of recipients) {
+            try {
+                await this.deliverToMember(params, vendor, businessLang, member);
+            } catch (error) {
+                console.error(`[NotificationHandler] team copy for member ${member.memberId} failed:`, error);
+            }
+        }
+    }
+
+    private async deliverToMember(
+        params: DispatchParams,
+        vendor: IVendor,
+        businessLang: Language,
+        member: AudienceRecipient
+    ): Promise<void> {
+        const lang = recipientLanguage(member.language, businessLang);
+        const contacts = member.optIn ? await memberContacts(member.userId) : null;
+        // Q-6 / § 7: the BUSINESS's channel (the owner's preference row, read only), at the
+        // member's own address, and only when they opted in.
+        const channel = contacts ? memberSecondaryChannel(member.optIn, params.prefs, contacts.channels) : null;
+        const deliveredVia: DeliveryChannel[] = channel ? ['in-app', channel] : ['in-app'];
+
+        const inApp = renderInApp(params.situation, lang, params.context);
+        const action = this.resolveAction(params.situation, lang, params.context);
+
+        const copy = await this.notificationRepo.createIfNotExists({
+            vendorId: params.vendorId,
+            recipientMemberId: member.memberId,
+            type: params.situation,
+            title: inApp.title,
+            message: inApp.message,
+            aggregateType: params.aggregateType,
+            aggregateId: params.aggregateId,
+            action: action ?? undefined,
+            deliveredVia,
+            idempotencyKey: memberCopyKey(params.idempotencyKey, member.memberId)
+        });
+
+        await this.deliverPush(copy, params.situation, inApp, action, member.userId);
+        await this.deliverToSecondaryChannels(
+            copy,
+            deliveredVia,
+            params.situation,
+            lang,
+            vendor,
+            params.context,
+            { userId: member.userId, email: channel === 'email' ? contacts?.email ?? null : null }
+        );
+    }
+
     // ─── Dispatch + delivery ─────────────────────────────────────────────────
 
     /**
      * Create the in-app notification (mandatory) and fan out to the selected
      * secondary channel, all rendered in the vendor's preferred language.
+     *
+     * TEAM-ACCOUNTS-PLAN WP-9: the OWNER's delivery below is unchanged (skipped only when the
+     * owner muted the situation, exactly as the early returns used to); then the team copies.
      */
     private async dispatch(params: DispatchParams): Promise<void> {
         const vendor = await this.vendorRepo.findById(params.vendorId.toString());
         const lang = resolveLanguage(vendor);
 
+        if (!params.ownerMuted) {
+            await this.deliverToOwner(params, vendor, lang);
+        }
+
+        if (vendor) {
+            await this.fanOutToTeam(params, vendor, lang);
+        }
+    }
+
+    /** The owner's copy — today's delivery, byte for byte. */
+    private async deliverToOwner(params: DispatchParams, vendor: IVendor | null, lang: Language): Promise<void> {
         const deliveredVia: DeliveryChannel[] = vendor
             ? await this.determineDeliveryChannels(vendor, params.prefs)
             : ['in-app'];
@@ -1574,7 +1820,7 @@ export class VendorNotificationEventHandler {
             // Push is a companion transport for the in-app notification (not a
             // mutually-exclusive secondary channel). Fire it for every vendor
             // that has registered devices, always-on.
-            await this.deliverPush(notification, params.situation, inApp, action, vendor);
+            await this.deliverPush(notification, params.situation, inApp, action, vendor.user_id.toString());
 
             await this.deliverToSecondaryChannels(
                 notification,
@@ -1582,7 +1828,9 @@ export class VendorNotificationEventHandler {
                 params.situation,
                 lang,
                 vendor,
-                params.context
+                params.context,
+                // The owner: their own user, and the vendor profile's email when verified.
+                { userId: vendor.user_id.toString(), email: vendor.email_verified && vendor.email ? vendor.email : null }
             );
         }
     }
@@ -1600,10 +1848,10 @@ export class VendorNotificationEventHandler {
         situation: NotificationType,
         inApp: { title: string; message: string },
         action: NotificationAction | null,
-        vendor: IVendor
+        userId: string
     ): Promise<void> {
         try {
-            const targeted = await this.fcmPushService.sendToUser(vendor.user_id.toString(), {
+            const targeted = await this.fcmPushService.sendToUser(userId, {
                 title: inApp.title,
                 body: inApp.message,
                 data: {
@@ -1613,7 +1861,9 @@ export class VendorNotificationEventHandler {
                     path: action?.path,
                     url: action?.url
                 }
-            });
+            // O-2: a business alert rings in the VENDOR app only (plus legacy devices that never
+            // named their app) — not in the agent app or shop the same person uses.
+            }, { app: 'vendor' });
 
             if (targeted > 0) {
                 await this.notificationRepo.addDeliveredChannel(notification._id as any, 'push');
@@ -1692,27 +1942,29 @@ export class VendorNotificationEventHandler {
         situation: NotificationType,
         lang: Language,
         vendor: IVendor,
-        context: RenderContext
+        context: RenderContext,
+        /** WHO receives it — the owner, or one staff member at their own address (WP-9). */
+        recipient: VendorRecipient
     ): Promise<void> {
         const button = this.resolveButton(situation, lang, context);
 
         if (channels.includes('telegram')) {
             const content = renderChannelText(situation, 'telegram', lang, context);
             await this.attemptDelivery(notification, 'telegram', () =>
-                this.sendTelegram(vendor, content, button)
+                this.sendTelegram(recipient, content, button)
             );
         }
 
         if (channels.includes('email')) {
             const content = renderChannelText(situation, 'email', lang, context);
             await this.attemptDelivery(notification, 'email', () =>
-                this.sendEmail(vendor, content, button, context)
+                this.sendEmail(recipient, vendor, content, button, context)
             );
         }
 
         if (channels.includes('whatsapp')) {
             await this.attemptDelivery(notification, 'whatsapp', () =>
-                this.sendWhatsApp(vendor, notification, situation, lang, context)
+                this.sendWhatsApp(recipient, notification, situation, lang, context)
             );
         }
     }
@@ -1780,18 +2032,21 @@ export class VendorNotificationEventHandler {
 
     /** Send a preformatted email notification with an optional CTA button. */
     private async sendEmail(
+        recipient: VendorRecipient,
         vendor: IVendor,
         content: ChannelText,
         button: { label: string; url: string } | null,
         context: RenderContext
     ): Promise<void> {
-        if (!vendor.email_verified || !vendor.email) return;
+        // The owner's address is the vendor profile's VERIFIED email; a member's is their own
+        // login email. `null` = nothing to send to (the owner's unverified case, as before).
+        if (!recipient.email) return;
 
         // Business name lives on the Store (source of truth).
         const vendorName = (await this.storeRepo.findNameByVendorId(vendor._id.toString())) ?? vendor.display_name ?? '';
 
         await this.mailService.send({
-            to: vendor.email,
+            to: recipient.email,
             subject: content.subject,
             template: 'vendor-notification',
             type: 'SYSTEM',
@@ -1808,7 +2063,7 @@ export class VendorNotificationEventHandler {
 
     /** Send a preformatted Telegram notification with an optional inline URL button. */
     private async sendTelegram(
-        vendor: IVendor,
+        recipient: VendorRecipient,
         content: ChannelText,
         button: { label: string; url: string } | null
     ): Promise<void> {
@@ -1818,7 +2073,7 @@ export class VendorNotificationEventHandler {
         const message = toTelegramNotificationBody(content.subject, content.body);
 
         const result = await this.telegramService.send({
-            userId: vendor.user_id.toString(),
+            userId: recipient.userId,
             message,
             button: button ?? undefined,
             parseMode: 'HTML'
@@ -1843,7 +2098,7 @@ export class VendorNotificationEventHandler {
      * Sent as a free system message (no billing attribution).
      */
     private async sendWhatsApp(
-        vendor: IVendor,
+        recipient: VendorRecipient,
         notification: IVendorNotification,
         situation: NotificationType,
         lang: Language,
@@ -1857,7 +2112,7 @@ export class VendorNotificationEventHandler {
         // The address comes from the connections store now, not from a `wa`
         // sub-document on the role entity. One person, one WhatsApp number,
         // whichever role this notification is for.
-        const connection = await connectionService.getConnection(vendor.user_id, 'whatsapp');
+        const connection = await connectionService.getConnection(recipient.userId, 'whatsapp');
         if (!connection) return;
 
         const waPhoneId = connection.external_id;

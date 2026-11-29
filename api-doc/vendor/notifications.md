@@ -43,6 +43,55 @@ A vendor's notification settings — the values the backend reads when deciding 
 
 ---
 
+## ⭐ Team accounts — staff inboxes (2026-11-29, TEAM-ACCOUNTS-PLAN WP-9)
+
+A shop can have **staff** (see [team.md](./team.md)). Notifications now reach them too. Nothing
+changes for the **owner**: same inbox, same channels, same preferences.
+
+**Who receives what.** Every notification still goes to the owner. It is then **copied** to each
+**active** staff member who holds its **topic** (topics = the preference groups below, covered by
+the member's roles, plus any the owner gave them by name — `GET /api/me/team-context` → `topics`)
+**and** whose locations match the event:
+
+| Topic | Covered by | Which members, by location |
+|---|---|---|
+| `orderCreated` (also the partial-payment "new order"), `orderCancelled`, `paymentReceivedPartial`, `paymentReceivedFull` | `orders.read` | a member covering **at least one** of the order's locations |
+| `shipmentRejected` | `orders.manage` | at least one of the order's locations |
+| **`orderPartCannotFulfil`** (new) | `orders.manage` | a member covering **all** of the order's locations (never the member who marked the part) |
+| `bookingCreated` (also the customer's booking reminder), `bookingCancelled`, `bookingRescheduled` (the four appointment moves and the price-proposal answers) | `bookings.read` | members holding "online & services" |
+| `connectionUpdated`, `codLimitUpdates` | `delivery.manage` | every member with the topic |
+| `deliveryFeeProposals` | `delivery.manage` | at least one of the order's locations |
+| `agencyStorageUpdates` | `inventory.manage` | members covering the depot the product is stored at |
+| `storageAlert` (media quota) | `catalog.manage` | every member with the topic |
+| `payoutUpdates`, `planUpdates` | `payouts.request` / `billing.manage` (**never in a preset** — only when the owner grants the key or the topic by name) | every member with the topic |
+
+**Owner-only, never copied:** the role-closure request (`account.closure_requested`), service-listing
+moderation and listing reviews (`listing.*`), team events, identity-verification results, and any
+account/security message.
+
+**The owner's toggles are the owner's.** Turning a `preferences.*` switch off stops the **owner's**
+copy only. Staff whose roles cover that topic still receive theirs (owner decision D-3: staff
+always get what their roles are for). If the location of an event cannot be determined (e.g. the
+order no longer exists), only members ticked **"all locations"** are copied.
+
+**A staff member's inbox is their own.** The three inbox endpoints below are the same URLs for a
+staff session, and they read **only that member's copies** — a staff member can never list, count
+or mark the owner's notifications or a colleague's (marking another recipient's row answers
+`404 VENDOR_NOTIFICATION_NOT_FOUND`). "Mark all read" marks only the caller's own rows. Copies are
+written in the member's own language (`personal.language`, else the shop's).
+
+**Push.** A staff member's devices get the push exactly like the owner's — register them with
+`POST /api/vendor/devices` and **`app: "vendor"`** (see below).
+
+**Secondary channel (opt-in, Q-6).** A member who switched on `notificationOptIn`
+(`PATCH /api/me/team-settings`) also gets **the shop's** chosen channel (the owner's
+`telegramEnabled` / `emailEnabled` / `whatsappEnabled` here) — at the member's **own** Telegram or
+WhatsApp connection, or their own login email, and only if they have that channel. Staff can
+**read** `GET /notification-preferences` but **cannot change it** —
+`PATCH /notification-preferences` is owner-only (`403 AUTH_TEAM_PERMISSION_FORBIDDEN`).
+
+---
+
 ## Endpoints
 
 ### GET /api/vendor/notification-preferences
@@ -73,11 +122,17 @@ A vendor's notification settings — the values the backend reads when deciding 
       "payoutUpdates": true,
       "shipmentRejected": true,
       "planUpdates": true,
-      "agencyStorageUpdates": true
+      "agencyStorageUpdates": true,
+      "orderPartCannotFulfil": true
     }
   }
 }
 ```
+
+> **`preferences.orderPartCannotFulfil`** (2026-11-29, team accounts): "a location of a mixed order
+> cannot fulfil its part" (`order.part_cannot_fulfil`). Default **on**; writable through the PATCH
+> below. Rows written before this key existed omit it — treat a missing key as **on**. Like every
+> toggle, it mutes the **owner's** copy only.
 
 **Field reference**:
 
@@ -248,7 +303,8 @@ The `*Verified` flags are **computed live** from the vendor's account (email ver
 {
   "token": "fcm-registration-token-from-getToken()",
   "platform": "web",
-  "userAgent": "Mozilla/5.0 ... (optional)"
+  "userAgent": "Mozilla/5.0 ... (optional)",
+  "app": "vendor"
 }
 ```
 
@@ -257,12 +313,13 @@ The `*Verified` flags are **computed live** from the vendor's account (email ver
 | `token` | string | Yes | The FCM registration token from the Firebase Web SDK `getToken()` |
 | `platform` | string | Yes | One of `web` \| `android` \| `ios`. Use `web` for the dashboard. |
 | `userAgent` | string | No | Optional free-text, for your own device-management UX |
+| `app` | string | No — **send it** | **Added 2026-11-29 (team accounts, owner decision O-2).** Which Wi-Mall app is registering: `vendor` \| `agency` \| `agent` \| `customer`. The vendor dashboard sends **`"vendor"`**. Vendor alerts then go only to devices registered as `vendor` — never to the agent app or the shop the same person is signed into on that phone. A token registered **without** `app` keeps the old behaviour (it receives every push meant for this person), so older builds keep working; re-registering without `app` resets a token to that legacy behaviour. Any other value → `400 VALIDATION_ERROR`. |
 
 **Success Response** — `200 OK`:
 ```json
 {
   "success": true,
-  "data": { "id": "string", "platform": "web", "lastUsedAt": "2026-06-27T10:00:00.000Z" },
+  "data": { "id": "string", "platform": "web", "app": "vendor", "lastUsedAt": "2026-06-27T10:00:00.000Z" },
   "message": "Device registered for push notifications"
 }
 ```
@@ -457,6 +514,12 @@ Because `GET /notifications` returns everything regardless of push success, a ve
 - `getToken()` requires the service worker to be registered and `Notification.requestPermission()` to be granted; on insecure origins (non-HTTPS, except `localhost`) it will fail.
 - Re-`POST /api/vendor/devices` whenever the SDK rotates the token (listen for token refresh) — the backend upserts, so duplicates are not created.
 - If the vendor uses multiple browsers/devices, each registers its own token and all receive push.
+- **Send `app: "vendor"` when registering** (2026-11-29, O-2). The backend now pushes a vendor alert
+  only to devices registered for the vendor app (plus legacy tokens registered without `app`). A
+  person who also runs the agent app or the shop on the same phone no longer gets shop alerts
+  there, and vice versa.
+- **Staff** register their devices the same way, in their own staff session; they receive pushes
+  for their own copies only (see [Team accounts — staff inboxes](#-team-accounts--staff-inboxes-2026-11-29-team-accounts-plan-wp-9)).
 
 ---
 
@@ -470,6 +533,7 @@ The subscribable events (`preferences.*` key → notification `type`):
 |---|---|---|---|
 | `orderCreated` | `order.created` | `order` | A new order is received |
 | `orderCancelled` | `order.cancelled` | `order` | An order is cancelled |
+| `orderPartCannotFulfil` 🆕 | `order.part_cannot_fulfil` | `order` | **Team accounts (2026-11-29).** One location of a mixed order marked its part "cannot fulfil" (`POST /api/vendor/orders/:id/parts/:partId/cannot-fulfil`). The order does not move: move those items or cancel. The copy names the location (address / depot label) and the location's own reason after a dash. `action.path` → `orders/{orderId}`. Also reaches staff with `orders.manage` covering **all** the order's locations. **No WhatsApp template yet** — on WhatsApp it is sent only inside the 24-hour window; in-app, push, email and Telegram always carry it. |
 | `bookingCreated` | `booking.created` | `booking` | A new service booking is received |
 | `bookingCancelled` | `booking.cancelled` | `booking` | A service booking is cancelled |
 | `bookingRescheduled` 🆕 | `booking.rescheduled` | `booking` | The CUSTOMER moved a booking to another open time (calendar / capacity services). Both times quoted. |

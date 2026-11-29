@@ -67,11 +67,16 @@ export class VendorNotificationService {
     async listNotifications(
         vendorId: string | mongoose.Types.ObjectId,
         filters: NotificationFilters = {},
-        pagination: PaginationOptions = { page: 1, limit: 20 }
+        pagination: PaginationOptions = { page: 1, limit: 20 },
+        /**
+         * WHOSE inbox (TEAM-ACCOUNTS-PLAN WP-9): `null` = the owner's (unchanged), a member id =
+         * that staff member's own copies. Always taken from the session, never from the request.
+         */
+        recipientMemberId: string | null = null
     ): Promise<ListNotificationsResult> {
         const [result, unreadCount] = await Promise.all([
-            this.notificationRepo.findByVendor(vendorId, filters, pagination),
-            this.notificationRepo.countUnread(vendorId)
+            this.notificationRepo.findByVendor(vendorId, filters, pagination, recipientMemberId),
+            this.notificationRepo.countUnread(vendorId, recipientMemberId)
         ]);
 
         return {
@@ -92,9 +97,10 @@ export class VendorNotificationService {
      */
     async markAsRead(
         notificationId: string | mongoose.Types.ObjectId,
-        vendorId: string | mongoose.Types.ObjectId
+        vendorId: string | mongoose.Types.ObjectId,
+        recipientMemberId: string | null = null
     ): Promise<IVendorNotification> {
-        const notification = await this.notificationRepo.markAsRead(notificationId, vendorId);
+        const notification = await this.notificationRepo.markAsRead(notificationId, vendorId, recipientMemberId);
 
         if (!notification) {
             throw createAppError(ERROR_CODES.VENDOR_NOTIFICATION_NOT_FOUND, 404, 'Notification not found');
@@ -109,8 +115,8 @@ export class VendorNotificationService {
      * @param vendorId - Vendor ID from auth context
      * @returns Count of notifications marked as read
      */
-    async markAllAsRead(vendorId: string | mongoose.Types.ObjectId): Promise<number> {
-        return await this.notificationRepo.markAllAsRead(vendorId);
+    async markAllAsRead(vendorId: string | mongoose.Types.ObjectId, recipientMemberId: string | null = null): Promise<number> {
+        return await this.notificationRepo.markAllAsRead(vendorId, recipientMemberId);
     }
 
     /**
@@ -119,8 +125,8 @@ export class VendorNotificationService {
      * @param vendorId - Vendor ID from auth context
      * @returns Unread count
      */
-    async getUnreadCount(vendorId: string | mongoose.Types.ObjectId): Promise<number> {
-        return await this.notificationRepo.countUnread(vendorId);
+    async getUnreadCount(vendorId: string | mongoose.Types.ObjectId, recipientMemberId: string | null = null): Promise<number> {
+        return await this.notificationRepo.countUnread(vendorId, recipientMemberId);
     }
 
     /**

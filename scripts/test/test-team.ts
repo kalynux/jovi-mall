@@ -441,8 +441,11 @@ const agencyPreferenceKeys = preferenceKeys('modules/notifications/models/agency
 assert('the preference-model scan found the groups (a silent zero would be a false green)', () =>
     vendorPreferenceKeys.length >= 15 && agencyPreferenceKeys.length >= 10);
 
-assert('vendor topics = today\'s vendor preference groups + orderPartCannotFulfil', () =>
-    sameSet(VENDOR_NOTIFICATION_TOPICS.map((t) => t.key), [...vendorPreferenceKeys, 'orderPartCannotFulfil']));
+// orderPartCannotFulfil became a vendor preference key in WP-9 (default ON), so it is now one of
+// the groups rather than an addition to them.
+assert('vendor topics = the vendor preference groups (orderPartCannotFulfil is one since WP-9)', () =>
+    sameSet(VENDOR_NOTIFICATION_TOPICS.map((t) => t.key), vendorPreferenceKeys)
+    && vendorPreferenceKeys.includes('orderPartCannotFulfil'));
 
 assert('agency topics = today\'s agency preference groups, nothing more', () =>
     sameSet(AGENCY_NOTIFICATION_TOPICS.map((t) => t.key), agencyPreferenceKeys));

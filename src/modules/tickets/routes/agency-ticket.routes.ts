@@ -5,6 +5,7 @@ import { TicketController } from '../controllers/ticket.controller';
 import { TicketNoteController } from '../controllers/ticket-note.controller';
 import { TicketAttachmentController } from '../controllers/ticket-attachment.controller';
 import { TicketReferenceController } from '../controllers/ticket-reference.controller';
+import { staffTicketParam } from '../services/ticket-team-access.service';
 
 /**
  * Agency Ticket Routes
@@ -16,6 +17,12 @@ const router = Router();
 
 router.use(requireAuth);
 router.use(requireRole(['agency']));
+
+// TEAM-ACCOUNTS-PLAN WP-9: a STAFF session reaches a ticket when the agency is a party to it
+// and (for a product ticket) it is inside the member's depots — else the existing 404. Owner
+// sessions: a no-op.
+router.param('id', staffTicketParam);
+router.param('ticketId', staffTicketParam);
 
 // Team permission (TEAM-ACCOUNTS-PLAN WP-1): `tickets.manage` everywhere; the reference lookups
 // list the orders the agency delivers (`shipments.read`) and the products it holds

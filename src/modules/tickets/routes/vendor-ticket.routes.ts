@@ -6,6 +6,7 @@ import { TicketController } from '../controllers/ticket.controller';
 import { TicketNoteController } from '../controllers/ticket-note.controller';
 import { TicketAttachmentController } from '../controllers/ticket-attachment.controller';
 import { TicketReferenceController } from '../controllers/ticket-reference.controller';
+import { staffTicketParam } from '../services/ticket-team-access.service';
 
 /**
  * Vendor Ticket Routes
@@ -19,6 +20,11 @@ router.use(requireAuth);
 router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): BOTH — providers need support too (lead reports, L-31); the order/product reference lookups below are seller-only per route.
 router.use(requireVendorKind('both'));
+
+// TEAM-ACCOUNTS-PLAN WP-9: a STAFF session reaches a ticket when the business is a party to it
+// and it is inside the member's locations — else the existing 404. Owner sessions: a no-op.
+router.param('id', staffTicketParam);
+router.param('ticketId', staffTicketParam);
 
 // Team permission (TEAM-ACCOUNTS-PLAN WP-1): `tickets.manage` everywhere; the two reference
 // lookups list the business's orders / products, so they need the read key of that family.

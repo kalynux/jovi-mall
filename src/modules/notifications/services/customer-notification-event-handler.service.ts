@@ -1997,7 +1997,8 @@ export class CustomerNotificationEventHandler {
                     path: action?.path,
                     url: action?.url
                 }
-            });
+            // O-2: the customer app's devices (and legacy devices that never named their app).
+            }, { app: 'customer' });
 
             if (targeted > 0) {
                 await this.notificationRepo.addDeliveredChannel(

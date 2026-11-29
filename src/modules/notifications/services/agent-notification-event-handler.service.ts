@@ -1257,7 +1257,9 @@ export class AgentNotificationEventHandler {
                     path: action?.path,
                     url: action?.url
                 }
-            });
+            // O-2: the agent app's devices (and legacy devices that never named their app) —
+            // never a vendor or agency dashboard the same person is signed into on that phone.
+            }, { app: 'agent' });
 
             if (targeted > 0) {
                 await this.notificationRepo.addDeliveredChannel(notification._id as any, 'push');

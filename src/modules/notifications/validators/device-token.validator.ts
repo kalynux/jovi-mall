@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PUSH_APPS } from '../domain/push-app';
 
 /**
  * Register Device Token Schema
@@ -8,7 +9,12 @@ import { z } from 'zod';
 export const RegisterDeviceTokenSchema = z.object({
     token: z.string().min(1, 'token is required').max(4096),
     platform: z.enum(['web', 'android', 'ios']),
-    userAgent: z.string().max(512).optional()
+    userAgent: z.string().max(512).optional(),
+    /**
+     * Which Wi-Mall app is registering (owner decision O-2). Optional: a client that omits it
+     * keeps today's behaviour and receives every push meant for this person.
+     */
+    app: z.enum(PUSH_APPS).optional()
 });
 
 export type RegisterDeviceToken = z.infer<typeof RegisterDeviceTokenSchema>;

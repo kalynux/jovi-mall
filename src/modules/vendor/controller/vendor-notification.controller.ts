@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { VendorNotificationService } from '../../notifications/services/vendor-notification.service';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
 import {
     ListNotificationsQuerySchema,
     MarkAsReadParamSchema,
@@ -26,10 +27,13 @@ export class VendorNotificationController {
             // Validate and parse query
             const query = ListNotificationsQuerySchema.parse(req.query);
 
+            // WHOSE inbox (TEAM-ACCOUNTS-PLAN WP-9): the owner's (`memberId: null`) or this staff
+            // member's own copies — from the session, so nobody can read another's.
             const result = await VendorNotificationController.service.listNotifications(
                 vendorId,
                 { isRead: query.isRead },
-                { page: query.page, limit: query.limit }
+                { page: query.page, limit: query.limit },
+                teamContextOf(req).memberId
             );
 
             res.json({
@@ -65,7 +69,8 @@ export class VendorNotificationController {
 
             const notification = await VendorNotificationController.service.markAsRead(
                 params.id,
-                vendorId
+                vendorId,
+                teamContextOf(req).memberId
             );
 
             res.json({
@@ -98,7 +103,7 @@ export class VendorNotificationController {
         try {
             const vendorId = req.auth!.role_entity._id;
 
-            const count = await VendorNotificationController.service.markAllAsRead(vendorId);
+            const count = await VendorNotificationController.service.markAllAsRead(vendorId, teamContextOf(req).memberId);
 
             res.json({
                 success: true,

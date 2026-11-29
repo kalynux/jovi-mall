@@ -407,6 +407,15 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: "A LOCATION'S SALES CAN DOUBLE — the nightly per-location rollup upserts on (vendor, location, day) and vendor_location_sales_day_unique is the only thing stopping two racing passes writing two rows; and the seller's product-review list scans every review on the platform without review_by_vendor_product",
     },
+    // TEAM-ACCOUNTS-PLAN WP-9 (2026-11-29). Two non-unique indexes and no data — an owner row
+    // with no `recipientMemberId` reads as null. Named, above the catch-all, so the indexes
+    // behind each recipient's notification inbox are visible in `migrate:status` by name.
+    {
+        name: 'migrate:team-notify-indexes',
+        file: 'scripts/migrate-team-notify-indexes.ts',
+        dryRun: true,
+        note: "EVERY INBOX READS THE WHOLE BUSINESS'S HISTORY — once staff copies sit beside the owner's rows, the list, the unread count and mark-all-read filter on recipientMemberId with no index",
+    },
     // ── The catch-all, and it must stay LAST of all ──────────────────────────
     // Every row above builds a named handful somebody reasoned about. This one builds
     // everything the SCHEMAS declare that the database does not have — ~350 indexes on a

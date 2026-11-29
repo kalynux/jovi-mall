@@ -41,7 +41,7 @@ export interface TeamNotificationTopic {
   financial?: true;
   /** The member's scope must cover every location of the order, not just one. */
   requiresAllLocations?: true;
-  /** Not a preference group today — introduced by team accounts. */
+  /** Introduced by team accounts (its preference key, default ON, was added in WP-9). */
   isNew?: true;
 }
 

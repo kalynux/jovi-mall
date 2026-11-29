@@ -23,6 +23,20 @@ import { sendSuccess, sendMessage } from '../../../../core/responses';
 
 const router = Router();
 const provider = new GoogleCalendarProvider();
+
+/**
+ * The user whose Google Calendar a READ is about (TEAM-ACCOUNTS-PLAN WP-9): for a vendor session
+ * (owner or staff) the business owner — `role_entity.user_id`; for anything else the caller.
+ * Connect / disconnect / test stay keyed on `req.auth.user.id`: they are `ownerOnly()`, so the
+ * caller IS the owner there.
+ */
+export function calendarOwnerUserId(req: Request): string {
+  const auth = req.auth!;
+  const ownerId = auth.role === 'vendor'
+    ? (auth.role_entity as { user_id?: { toString(): string } } | undefined)?.user_id?.toString()
+    : undefined;
+  return ownerId ?? auth.user.id;
+}
 const oauthStateService = new OAuthStateService();
 
 /**
@@ -282,8 +296,11 @@ router.get(
   CALENDAR_SELLER_ONLY,
   requirePermission('bookings.read'),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const userId = req.auth?.user.id;
-    if (!userId) return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401, 'Unauthorized'));
+    if (!req.auth?.user.id) return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401, 'Unauthorized'));
+    // TEAM-ACCOUNTS-PLAN WP-9: Google Calendar is the business OWNER's connection. A staff
+    // session (bookings.read) asks about the business's calendar, so this resolves the owner —
+    // the vendor profile's `user_id` — never the person signed in. Owner: the same id as before.
+    const userId = calendarOwnerUserId(req);
 
     const account = await ConnectedCalendarAccount.findOne({ userId, provider: 'google' });
 

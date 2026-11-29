@@ -2022,8 +2022,11 @@ assert('MIGRATIONS covers every migrate:*/backfill:* binding, and every row has 
 // ⚠ 40 -> 41 with `migrate:team-insights-indexes` (TEAM-ACCOUNTS-PLAN WP-8, 2026-11-28): the
 // unique (vendor, location, day) on the new `vendor_location_sales_daily` and the seller's
 // product-review index. An index build, above the catch-all; no data.
-assert('all forty-one are registered — the count is the count on disk', () =>
-    MIGRATIONS.length === 41);
+// ⚠ 41 -> 42 with `migrate:team-notify-indexes` (TEAM-ACCOUNTS-PLAN WP-9, 2026-11-29): the two
+// recipient-inbox indexes on vendor/agency notifications. An index build, above the catch-all;
+// no data (an absent `recipientMemberId` reads as null — the owner).
+assert('all forty-two are registered — the count is the count on disk', () =>
+    MIGRATIONS.length === 42);
 
 // The catch-all is LAST, and unlike the general index-after-data rule below this is a
 // dependency on the OTHER INDEX MIGRATIONS: it builds only what the declared-vs-live diff
