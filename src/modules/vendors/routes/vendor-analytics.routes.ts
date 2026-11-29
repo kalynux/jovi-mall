@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { VendorAnalyticsController } from '../controllers/vendor-analytics.controller';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
-// Team permission (TEAM-ACCOUNTS-PLAN WP-1): `analytics.read`. ⚠ Until WP-8 these responses still
-// carry the net-money figures; WP-8 withholds them from sessions without `money.read` / all
-// locations. No staff session can exist before WP-5, so nothing is exposed in between.
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): `analytics.read`. Since WP-8 the controller decides
+// what each session sees (`analytics/scoped-analytics.service.ts`): net money only for the owner
+// and all-locations members holding `money.read`; location-limited members get the sales of their
+// locations only.
 import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 
 /**

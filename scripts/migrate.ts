@@ -398,6 +398,15 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: "A CLERK'S PRODUCT AND ORDER LISTS READ THE WHOLE SHOP — the location filters on products and orders have no index, so every page a location-limited member opens scans the vendor's whole catalogue and order history",
     },
+    // TEAM-ACCOUNTS-PLAN WP-8 (2026-11-28). One UNIQUE index on the new per-location sales
+    // rollup and one non-unique on reviews; no data (the nightly pass fills the rollup). Named,
+    // above the catch-all, because the unique one is the nightly upsert's only duplicate guard.
+    {
+        name: 'migrate:team-insights-indexes',
+        file: 'scripts/migrate-team-insights-indexes.ts',
+        dryRun: true,
+        note: "A LOCATION'S SALES CAN DOUBLE — the nightly per-location rollup upserts on (vendor, location, day) and vendor_location_sales_day_unique is the only thing stopping two racing passes writing two rows; and the seller's product-review list scans every review on the platform without review_by_vendor_product",
+    },
     // ── The catch-all, and it must stay LAST of all ──────────────────────────
     // Every row above builds a named handful somebody reasoned about. This one builds
     // everything the SCHEMAS declare that the database does not have — ~350 indexes on a

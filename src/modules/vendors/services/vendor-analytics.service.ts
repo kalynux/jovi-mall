@@ -434,8 +434,15 @@ export class VendorAnalyticsService {
      * is the line's gross at the price the customer paid (negotiated when bargained); deductions
      * are order-level and live on `/sales`.
      */
-    async getProductMetrics(vendorId: string, period: AnalyticsPeriod, limit: number) {
-        const { lines } = mergeFacts(await this.factsFor(vendorId, period));
+    async getProductMetrics(
+        vendorId: string,
+        period: AnalyticsPeriod,
+        limit: number,
+        /** TEAM-ACCOUNTS-PLAN WP-8: a location-limited member keeps only the lines sold from their locations. */
+        keepLines?: (lines: DayLine[]) => Promise<DayLine[]>,
+    ) {
+        const merged = mergeFacts(await this.factsFor(vendorId, period)).lines;
+        const lines = keepLines ? await keepLines(merged) : merged;
         const variants = new Map<string, { variantId: string; productId: string; productTitle: string; sku: string | null; revenue: number; quantity: number; orders: Set<string> }>();
         for (const l of lines) {
             const v = variants.get(l.variantId) ?? {

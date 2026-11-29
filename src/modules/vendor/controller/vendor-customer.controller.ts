@@ -8,6 +8,7 @@ import {
     UpdateFlagSchema
 } from '../validators/vendor-customer.validator';
 import { asyncHandler } from '../../../api/middlewares/async-handler';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
 
 const vendorCustomerService = new VendorCustomerService();
 
@@ -20,6 +21,9 @@ const vendorCustomerService = new VendorCustomerService();
  * - Vendor-local name override + flag assignment
  *
  * SECURITY: all routes are protected by requireAuth + requireRole(['vendor']).
+ * TEAM-ACCOUNTS-PLAN WP-8: every customer read and write carries the session's team context, so
+ * a location-limited member sees (and may tag / rename) only customers who ordered from their
+ * locations, with figures of those items only. Flag DEFINITIONS are the shop's, not location data.
  * The vendor id is taken from req.auth and enforced in every service call.
  */
 export class VendorCustomerController {
@@ -58,14 +62,14 @@ export class VendorCustomerController {
     static listCustomers = asyncHandler(async (req: Request, res: Response) => {
         const vendorId = req.auth!.role_entity._id.toString();
         const query = ListCustomersQuerySchema.parse(req.query);
-        const result = await vendorCustomerService.listCustomers(vendorId, query);
+        const result = await vendorCustomerService.listCustomers(vendorId, query, teamContextOf(req));
         res.json({ success: true, data: result.data, meta: result.meta });
     });
 
     static getCustomerDetail = asyncHandler(async (req: Request, res: Response) => {
         const vendorId = req.auth!.role_entity._id.toString();
         const customerId = req.params.id;
-        const customer = await vendorCustomerService.getCustomerDetail(vendorId, customerId);
+        const customer = await vendorCustomerService.getCustomerDetail(vendorId, customerId, teamContextOf(req));
         res.json({ success: true, data: customer });
     });
 
@@ -73,7 +77,7 @@ export class VendorCustomerController {
         const vendorId = req.auth!.role_entity._id.toString();
         const customerId = req.params.id;
         const { displayName } = UpdateCustomerNameSchema.parse(req.body);
-        const customer = await vendorCustomerService.updateCustomerName(vendorId, customerId, displayName);
+        const customer = await vendorCustomerService.updateCustomerName(vendorId, customerId, displayName, teamContextOf(req));
         res.json({ success: true, data: customer, message: 'Customer name updated successfully' });
     });
 
@@ -81,7 +85,7 @@ export class VendorCustomerController {
         const vendorId = req.auth!.role_entity._id.toString();
         const customerId = req.params.id;
         const { flagIds } = SetCustomerFlagsSchema.parse(req.body);
-        const customer = await vendorCustomerService.setCustomerFlags(vendorId, customerId, flagIds);
+        const customer = await vendorCustomerService.setCustomerFlags(vendorId, customerId, flagIds, teamContextOf(req));
         res.json({ success: true, data: customer, message: 'Customer flags updated successfully' });
     });
 }

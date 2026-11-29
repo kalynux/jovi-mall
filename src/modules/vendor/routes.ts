@@ -8,6 +8,7 @@ import { VendorOrderController } from './controller/vendor-order.controller';
 import { VendorNotificationController } from './controller/vendor-notification.controller';
 import { DeviceTokenController } from '../notifications/controllers/device-token.controller';
 import { VendorCustomerController } from './controller/vendor-customer.controller';
+import { VendorProductReviewController } from '../reviews/controllers/vendor-product-review.controller';
 import { UserController } from '../users/user.controller';
 import { VendorDeliveryFeeProposalController, VendorPayerProposalController } from '../delivery-fee-proposals/controllers/delivery-fee-proposal.controller';
 import { orderParamInScope, requireUnlocatedScope } from '../team/services/team-scope-context.service';
@@ -481,6 +482,16 @@ router.get('/customers', SELLER, requirePermission('customers.read'), VendorCust
 router.get('/customers/:id', SELLER, requirePermission('customers.read'), VendorCustomerController.getCustomerDetail);
 router.patch('/customers/:id/name', SELLER, requirePermission('customers.manage'), VendorCustomerController.updateCustomerName);
 router.put('/customers/:id/flags', SELLER, requirePermission('customers.manage'), VendorCustomerController.setCustomerFlags);
+
+/**
+ * GET /api/vendor/product-reviews   Reviews customers wrote about this seller's products
+ *                                    ?productId=&rating=1..5&page=&limit=
+ *
+ * TEAM-ACCOUNTS-PLAN WP-8 (owner decision O-7). Published rows only, no author identity; a
+ * location-limited member sees the products currently at their locations. Not under `/reviews`:
+ * that prefix is the reviews router's (the ratings a vendor GIVES deliveries).
+ */
+router.get('/product-reviews', SELLER, requirePermission('reviews.reply'), VendorProductReviewController.list);
 
 /**
  * ==========================================

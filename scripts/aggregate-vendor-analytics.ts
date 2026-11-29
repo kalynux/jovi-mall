@@ -3,8 +3,10 @@
  *
  * Same code as the `analytics-aggregation` worker (and `POST /dev-tools/workers/analytics-aggregation/run`):
  * fills every finished day not yet covered, up to a year back, plus the last two days again,
- * into `vendor_money_daily`. Idempotent — safe to re-run. Use it after a deploy so the first
- * dashboard loads do not compute a year live.
+ * into `vendor_money_daily` — and, since TEAM-ACCOUNTS-PLAN WP-8, the per-location SALES rollup
+ * into `vendor_location_sales_daily` (its own coverage markers, so its first run fills its own
+ * year). Idempotent — safe to re-run. Use it after a deploy so the first dashboard loads do not
+ * compute a year live.
  *
  * Replaces `scripts/populate-vendor-analytics.ts` (2026-09-27), which filled the retired
  * `vendor_daily_metrics` one vendor and one range at a time.

@@ -273,9 +273,10 @@ router.get('/tracking/board', requirePermission('tracking.view'), TrackingContro
  * outcomes, COD cash position, a per-agent breakdown, payouts. See
  * `api-doc/agency/analytics.md`.
  */
-// `money.read`, not `analytics.read`: this one response carries earnings, net, payouts and the
-// COD cash position. A money-free projection for `analytics.read` is not built (open question).
-router.get('/analytics', requirePermission('money.read'), DeliveryAnalyticsController.agency);
+// `analytics.read` (TEAM-ACCOUNTS-PLAN WP-8): the response carries earnings, net, payouts and the
+// COD cash position, so the controller returns those parts only to a session holding `money.read`
+// (the owner always does) and the activity figures to everyone else.
+router.get('/analytics', requirePermission('analytics.read'), DeliveryAnalyticsController.agency);
 
 // ─── COD (cash management) ────────────────────────────────────────────────────
 

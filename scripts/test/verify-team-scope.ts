@@ -17,6 +17,10 @@
  *   - the owner sees everything, and a whole-order confirm marks every pending part;
  *   - (O-9) a limited member's new draft starts at their location — an address, or a depot
  *     with its agency — so they still see it; the owner's draft is unchanged.
+ *   - (WP-8) a member at A sees only A's product reviews, customers and sales (the nightly
+ *     per-location rollup really runs and is read back); an all-locations Accountant sees sales
+ *     without net, and with `money.read` the net; an agency analytics member without
+ *     `money.read` gets no earnings, COD cash or payout figures.
  *
  * ⛔ It REFUSES any MongoDB other than localhost / 127.0.0.1 and never reads `.env`'s MONGO_URI:
  * pass one on the command line (default `mongodb://127.0.0.1:27118/?replicaSet=rs0`). It works in
@@ -59,6 +63,13 @@ import { TeamMemberModel } from '../../src/modules/team/models/team-member.model
 import { TeamRoleModel } from '../../src/modules/team/models/team-role.model';
 import { eventBus } from '../../src/core/events/event-bus';
 import { closeRedisClients } from '../../src/infra/redis/redis.factory';
+// WP-8 (per-location reviews, customers, analytics).
+import { ReviewModel } from '../../src/modules/reviews/models/review.model';
+import { VendorCustomerModel } from '../../src/modules/vendors/models/vendor-customer.model';
+import { EarningsAllocationModel } from '../../src/modules/earnings/models/earnings-allocation.model';
+import { VendorLocationSalesDailyModel } from '../../src/modules/vendors/models/vendor-location-sales-daily.model';
+import { analyticsAggregationWorker } from '../../src/core/jobs/aggregation-scheduler';
+import { addDays, localDay } from '../../src/modules/vendors/analytics/net-revenue';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27118/?replicaSet=rs0';
 const DB_NAME = 'verify_team_scope';
@@ -433,6 +444,216 @@ async function run(): Promise<void> {
 
 const depotClerk = (): string => tokenFor(ids.clerkD, ids.rowD);
 
+// ── WP-8: per-location reviews, customers, analytics ─────────────────────────
+
+function tokenAs(role: 'vendor' | 'agency', userId: Types.ObjectId, tm?: Types.ObjectId): string {
+  const payload: Record<string, unknown> = { userId: String(userId), role, auth_time: Math.floor(Date.now() / 1000) };
+  if (tm) payload.tm = String(tm);
+  return jwt.sign(payload, process.env.JWT_SECRET as string, { expiresIn: 600 });
+}
+
+const wp8 = {
+  insightUser: new Types.ObjectId(), insightRow: new Types.ObjectId(), insightRole: new Types.ObjectId(),
+  accUser: new Types.ObjectId(), accRow: new Types.ObjectId(),
+  accMoneyUser: new Types.ObjectId(), accMoneyRow: new Types.ObjectId(), moneyRole: new Types.ObjectId(),
+  agencyOwner: new Types.ObjectId(), agencyStaffUser: new Types.ObjectId(), agencyStaffRow: new Types.ObjectId(),
+  buyer2User: new Types.ObjectId(), buyer2: new Types.ObjectId(),
+  oA: new Types.ObjectId(), oB: new Types.ObjectId(), oAToday: new Types.ObjectId(),
+};
+
+async function seedInsights(): Promise<{ yesterday: string; today: string }> {
+  for (const model of [ReviewModel, VendorCustomerModel, EarningsAllocationModel, VendorLocationSalesDailyModel]) {
+    await (model as unknown as typeof UserModel).createCollection();
+    await (model as unknown as typeof UserModel).syncIndexes();
+  }
+  await UserModel.collection.insertMany([
+    { _id: wp8.insightUser, login_phone: '+237690000211', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
+    { _id: wp8.accUser, login_phone: '+237690000212', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
+    { _id: wp8.accMoneyUser, login_phone: '+237690000213', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
+    { _id: wp8.agencyOwner, login_phone: '+237690000214', password_hash: 'x', roles: ['agency'], status: 'active', password_changed_at: null },
+    { _id: wp8.agencyStaffUser, login_phone: '+237690000215', password_hash: 'x', roles: [], status: 'active', password_changed_at: null },
+    { _id: wp8.buyer2User, login_phone: '+237690000216', password_hash: 'x', roles: ['customer'], status: 'active', password_changed_at: null },
+  ]);
+  await CustomerModel.create([{ _id: wp8.buyer2, user_id: wp8.buyer2User, name: 'Buyer at B', phone: '+237690000216' }]);
+  // The agency gets a real owner, so its owner session resolves.
+  await DeliveryAgencyModel.collection.updateOne({ _id: ids.agency }, { $set: { user_id: wp8.agencyOwner } });
+  await TeamRoleModel.create([
+    {
+      _id: wp8.insightRole, business_type: 'vendor', business_id: ids.vendor, name: 'Insights', name_key: 'insights',
+      description: null, permissions: ['reviews.reply', 'customers.read', 'customers.manage', 'analytics.read'], created_by_user_id: ids.owner,
+    },
+    {
+      _id: wp8.moneyRole, business_type: 'vendor', business_id: ids.vendor, name: 'Money', name_key: 'money',
+      description: null, permissions: ['money.read'], created_by_user_id: ids.owner,
+    },
+  ]);
+  const all = { all: true, locations: [], include_unlocated: true };
+  await TeamMemberModel.create([
+    teamRow(wp8.insightRow, wp8.insightUser, ids.addrA, [{ kind: 'custom', role_id: wp8.insightRole }]),
+    { ...teamRow(wp8.accRow, wp8.accUser, ids.addrA, [{ kind: 'preset', key: 'accountant' }]), scope: all },
+    { ...teamRow(wp8.accMoneyRow, wp8.accMoneyUser, ids.addrA, [{ kind: 'preset', key: 'accountant' }, { kind: 'custom', role_id: wp8.moneyRole }]), scope: all },
+    {
+      ...teamRow(wp8.agencyStaffRow, wp8.agencyStaffUser, ids.addrA, [{ kind: 'preset', key: 'accountant' }]),
+      business_type: 'agency', business_id: ids.agency, scope: all,
+    },
+  ]);
+
+  // Reviews: two published on A's product (5★, 2★), one unpublished on A, one published on B.
+  const review = (productId: Types.ObjectId, rating: number, status: 'published' | 'unpublished') => ({
+    subject_type: 'product', subject_id: productId, author_user_id: new Types.ObjectId(), author_role: 'customer',
+    rating, title: `Rated ${rating}`, body: null, status, published_at: new Date(), moderation: null,
+    order_id: new Types.ObjectId(), shipment_id: null, target_product_id: productId, target_agent_id: null,
+    target_agency_id: null, target_listing_id: null, target_vendor_id: ids.vendor, deletedAt: null,
+    createdAt: new Date(), updatedAt: new Date(),
+  });
+  await ReviewModel.collection.insertMany([
+    review(ids.pA, 5, 'published'), review(ids.pA, 2, 'published'), review(ids.pA, 1, 'unpublished'), review(ids.pB, 4, 'published'),
+  ]);
+
+  // Paid prepaid orders: A for the buyer (yesterday + today), B only for buyer2 (yesterday).
+  const paid = (o: ReturnType<typeof order>, customer: Types.ObjectId, at: Date) => ({
+    ...o, customer_id: customer, payment_method: 'mobile_money', payment_status: 'paid', created_at: at,
+  });
+  const yesterdayAt = new Date(Date.now() - 86_400_000);
+  const lineA = { ...line(ids.addrA), price: 2_000, quantity: 2 };
+  const lineB = { ...line(ids.addrB), price: 7_000, quantity: 1 };
+  const lineAToday = { ...line(ids.addrA), price: 500, quantity: 1 };
+  await OrderModel.collection.insertMany([
+    paid(order(wp8.oA, [lineA], [{ _id: new Types.ObjectId(), at: ids.addrA, items: [lineA] }]), ids.buyer, yesterdayAt),
+    paid(order(wp8.oB, [lineB], [{ _id: new Types.ObjectId(), at: ids.addrB, items: [lineB] }]), wp8.buyer2, yesterdayAt),
+    paid(order(wp8.oAToday, [lineAToday], [{ _id: new Types.ObjectId(), at: ids.addrA, items: [lineAToday] }]), ids.buyer, new Date()),
+  ] as never[]);
+  await VendorCustomerModel.collection.insertMany([
+    { vendor_id: ids.vendor, customer_id: ids.buyer, display_name_override: null, flag_ids: [], source: 'order', order_count: 8, total_spent: 4_500, last_order_at: new Date(), deletedAt: null, created_at: new Date(), updated_at: new Date() },
+    { vendor_id: ids.vendor, customer_id: wp8.buyer2, display_name_override: null, flag_ids: [], source: 'order', order_count: 1, total_spent: 7_000, last_order_at: yesterdayAt, deletedAt: null, created_at: new Date(), updated_at: new Date() },
+  ]);
+  // The allocations the earnings split would have written: vendor net + platform commission (10%).
+  const allocation = (orderId: Types.ObjectId, gross: number, beneficiary: 'vendor' | 'platform', at: Date) => ({
+    source_type: 'order', source_id: orderId, beneficiary_type: beneficiary, beneficiary_id: beneficiary === 'vendor' ? ids.vendor : null,
+    gross_snapshot: gross, commission_percent_snapshot: 10, amount: beneficiary === 'vendor' ? gross * 0.9 : gross * 0.1,
+    clawed_amount: 0, currency: 'XAF', status: 'held', requires_cash_settlement: false, created_at: at, updated_at: at,
+  });
+  await EarningsAllocationModel.collection.insertMany([
+    allocation(wp8.oA, 4_000, 'vendor', yesterdayAt), allocation(wp8.oA, 4_000, 'platform', yesterdayAt),
+    allocation(wp8.oB, 7_000, 'vendor', yesterdayAt), allocation(wp8.oB, 7_000, 'platform', yesterdayAt),
+    allocation(wp8.oAToday, 500, 'vendor', new Date()), allocation(wp8.oAToday, 500, 'platform', new Date()),
+  ]);
+  const today = localDay(new Date(), 'Africa/Douala');
+  return { yesterday: addDays(today, -1), today };
+}
+
+const MONEY_KEYS = ['netRevenue', 'commission', 'bargainFee', 'deliveryFee', 'codFee', 'netEarnings', 'adjustments', 'netFormula'];
+const moneyKeysIn = (value: unknown): string[] => MONEY_KEYS.filter((k) => JSON.stringify(value).includes(`"${k}"`));
+
+async function runInsights(): Promise<void> {
+  const { yesterday, today } = await seedInsights();
+  const owner = tokenAs('vendor', ids.owner);
+  const clerk = tokenAs('vendor', wp8.insightUser, wp8.insightRow);
+  const accountant = tokenAs('vendor', wp8.accUser, wp8.accRow);
+  const accountantMoney = tokenAs('vendor', wp8.accMoneyUser, wp8.accMoneyRow);
+
+  console.log('\n▶ 8. (WP-8) Product reviews: a member at A sees only A\'s');
+
+  const revA = await call('GET', '/api/vendor/product-reviews', clerk);
+  const revIds = (revA.body.data ?? []).map((r: any) => r.productId);
+  await assert(`the member at A lists the 2 PUBLISHED reviews of A's product, none of B's (${show(revA)})`, () =>
+    revA.status === 200 && revA.body.meta?.total === 2 && revIds.every((p: string) => p === String(ids.pA))
+    && revA.body.data[0].productTitle === 'Product at A');
+  await assert('…and no row carries any author identity', () =>
+    !/author|userId|customer/i.test(JSON.stringify(revA.body.data)));
+  const rev5 = await call('GET', '/api/vendor/product-reviews?rating=5', clerk);
+  await assert(`?rating=5 narrows to one (${show(rev5)})`, () => rev5.status === 200 && rev5.body.meta?.total === 1 && rev5.body.data[0].rating === 5);
+  const revB = await call('GET', `/api/vendor/product-reviews?productId=${ids.pB}`, clerk);
+  await assert(`?productId=<B's product> → an empty page, not a 404 (${show(revB)})`, () => revB.status === 200 && revB.body.meta?.total === 0);
+  const revOwner = await call('GET', '/api/vendor/product-reviews', owner);
+  await assert(`the owner sees all 3 published reviews, never the unpublished one (${show(revOwner)})`, () =>
+    revOwner.status === 200 && revOwner.body.meta?.total === 3 && !(revOwner.body.data ?? []).some((r: any) => r.rating === 1));
+  const revNoPerm = await call('GET', '/api/vendor/product-reviews', accountant);
+  await assert(`a member without reviews.reply → 403 AUTH_TEAM_PERMISSION_FORBIDDEN (${show(revNoPerm)})`, () =>
+    revNoPerm.status === 403 && codeOf(revNoPerm) === 'AUTH_TEAM_PERMISSION_FORBIDDEN');
+
+  console.log('\n▶ 9. (WP-8) Customers: computed from A\'s orders');
+
+  const custs = await call('GET', '/api/vendor/customers?limit=50', clerk);
+  const buyerRow = (custs.body.data ?? []).find((c: any) => c.customerId === String(ids.buyer));
+  await assert(`the member at A lists the buyer and not the B-only buyer (${show(custs)})`, () =>
+    custs.status === 200 && custs.body.meta?.total === 1 && !!buyerRow
+    && !(custs.body.data ?? []).some((c: any) => c.customerId === String(wp8.buyer2)));
+  await assert('…with totals of A\'s items of PAID orders only (2 × 2000 + 500), orders with an A item (7)', () =>
+    buyerRow?.totalSpent === 4_500 && buyerRow?.orderCount === 7);
+  const detailB = await call('GET', `/api/vendor/customers/${wp8.buyer2}`, clerk);
+  await assert(`the B-only buyer's detail → 404 VENDOR_CUSTOMER_NOT_FOUND (${show(detailB)})`, () =>
+    detailB.status === 404 && codeOf(detailB) === 'VENDOR_CUSTOMER_NOT_FOUND');
+  const renameB = await call('PATCH', `/api/vendor/customers/${wp8.buyer2}/name`, clerk, { displayName: 'Hijacked' });
+  await assert(`renaming the B-only buyer (customers.manage) → 404, nothing written (${show(renameB)})`, async () =>
+    renameB.status === 404
+    && (await VendorCustomerModel.findOne({ vendor_id: ids.vendor, customer_id: wp8.buyer2 }).lean())?.display_name_override === null);
+  const renameA = await call('PATCH', `/api/vendor/customers/${ids.buyer}/name`, clerk, { displayName: 'Regular at A' });
+  await assert(`renaming the A buyer → 200, and the detail answers with A's figures (${show(renameA)})`, () =>
+    renameA.status === 200 && renameA.body.data?.displayName === 'Regular at A' && renameA.body.data?.totalSpent === 4_500);
+  const ownerCusts = await call('GET', '/api/vendor/customers?limit=50', owner);
+  await assert(`the owner keeps the vendor_customers summary: both buyers (${show(ownerCusts)})`, () =>
+    ownerCusts.status === 200 && ownerCusts.body.meta?.total === 2
+    && (ownerCusts.body.data ?? []).find((c: any) => c.customerId === String(wp8.buyer2))?.totalSpent === 7_000);
+
+  console.log('\n▶ 10. (WP-8) Analytics: sales per location, net only with money.read on all locations');
+
+  const pass = await analyticsAggregationWorker.runOnce();
+  await assert(`the nightly pass ran and filled yesterday's per-location rows (${JSON.stringify(pass)})`, async () => {
+    const rows = await VendorLocationSalesDailyModel.find({ vendor_id: ids.vendor, day: yesterday }).lean();
+    const a = rows.find((r) => r.location_key === `va:${ids.addrA}`);
+    const b = rows.find((r) => r.location_key === `va:${ids.addrB}`);
+    const marker = await VendorLocationSalesDailyModel.findOne({ vendor_id: null, location_key: 'covered:Africa/Douala', day: yesterday }).lean();
+    return pass !== null && pass.failures === 0 && a?.gross_items_amount === 4_000 && a?.units === 2
+      && b?.gross_items_amount === 7_000 && !!marker;
+  });
+  const q = `from=${yesterday}&to=${today}`;
+  const clerkSales = await call('GET', `/api/vendor/analytics/sales?${q}&breakdown=daily`, clerk);
+  await assert(`the member at A: view location_sales, A's sales only — 4000 stored yesterday + 500 live today (${show(clerkSales)})`, () =>
+    clerkSales.status === 200 && clerkSales.body.meta?.view === 'location_sales'
+    && clerkSales.body.data?.totals?.grossSales === 4_500 && clerkSales.body.data?.totals?.orderCount === 2
+    && clerkSales.body.data?.daily?.find((d: any) => d.date === yesterday)?.grossSales === 4_000);
+  await assert('…and not one money field', () => moneyKeysIn(clerkSales.body).length === 0);
+  const clerkDash = await call('GET', `/api/vendor/analytics/dashboard?${q}`, clerk);
+  await assert(`the member's dashboard: A's sales, no money (${show(clerkDash)})`, () =>
+    clerkDash.status === 200 && clerkDash.body.data?.sales?.grossSales === 4_500 && moneyKeysIn(clerkDash.body).length === 0);
+
+  const accSales = await call('GET', `/api/vendor/analytics/sales?${q}`, accountant);
+  await assert(`the Accountant (all locations, no money.read): view sales, every location's gross (${show(accSales)})`, () =>
+    accSales.status === 200 && accSales.body.meta?.view === 'sales' && accSales.body.data?.totals?.grossSales === 11_500);
+  await assert('…and NO net (no netRevenue, commission, formula)', () => moneyKeysIn(accSales.body).length === 0);
+  const accDash = await call('GET', `/api/vendor/analytics/dashboard?${q}`, accountant);
+  await assert(`the Accountant's dashboard: no netEarnings / adjustments (${show(accDash)})`, () =>
+    accDash.status === 200 && moneyKeysIn(accDash.body).length === 0 && accDash.body.data?.sales?.orderCount === 3);
+
+  const accMoneySales = await call('GET', `/api/vendor/analytics/sales?${q}`, accountantMoney);
+  await assert(`the Accountant WITH money.read: view full, the net is there (${show(accMoneySales)})`, () =>
+    accMoneySales.status === 200 && accMoneySales.body.meta?.view === 'full'
+    && accMoneySales.body.data?.totals?.netRevenue === 10_350 && accMoneySales.body.data?.totals?.commission === 1_150);
+  const ownerSales = await call('GET', `/api/vendor/analytics/sales?${q}`, owner);
+  await assert(`the owner: view full, same figures (${show(ownerSales)})`, () =>
+    ownerSales.status === 200 && ownerSales.body.meta?.view === 'full' && ownerSales.body.data?.totals?.netRevenue === 10_350
+    && typeof ownerSales.body.meta?.netFormula === 'string');
+
+  console.log('\n▶ 11. (WP-8) Agency analytics: money parts only with money.read');
+
+  const agencyStaff = tokenAs('agency', wp8.agencyStaffUser, wp8.agencyStaffRow);
+  const agencyOwner = tokenAs('agency', wp8.agencyOwner);
+  const staffAnalytics = await call('GET', `/api/agency/analytics?${q}`, agencyStaff);
+  await assert(`an agency Accountant (analytics.read, no money.read) → 200, view activity (${show(staffAnalytics)})`, () =>
+    staffAnalytics.status === 200 && staffAnalytics.body.meta?.view === 'activity'
+    && typeof staffAnalytics.body.data?.deliveries?.delivered === 'number');
+  await assert('…with no earnings, COD cash or payout figure', () => {
+    const d = staffAnalytics.body.data ?? {};
+    return d.cod === undefined && d.payouts === undefined && d.earnings?.agencyNet === undefined
+      && d.earnings?.netEarnings === undefined && Object.keys(d.earnings ?? {}).join() === 'deliveriesCredited';
+  });
+  const ownerAnalytics = await call('GET', `/api/agency/analytics?${q}`, agencyOwner);
+  await assert(`the agency owner → view full, COD and payouts present (${show(ownerAnalytics)})`, () =>
+    ownerAnalytics.status === 200 && ownerAnalytics.body.meta?.view === 'full'
+    && ownerAnalytics.body.data?.cod !== undefined && ownerAnalytics.body.data?.payouts !== undefined);
+}
+
 async function main(): Promise<void> {
   const uri = CLI_MONGO_URI ?? DEFAULT_URI;
   if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$|\?)/.test(uri)) {
@@ -455,6 +676,7 @@ async function main(): Promise<void> {
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
     await run();
+    await runInsights();
   } catch (err) {
     console.error('  ❌ THROW (suite):', err);
     failed++;

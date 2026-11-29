@@ -119,6 +119,25 @@ export function toPublicReviewDto(review: IReview): PublicReviewDto {
   };
 }
 
+/**
+ * The SELLER's row (TEAM-ACCOUNTS-PLAN WP-8, O-7): the storefront row plus WHICH product it is
+ * about. ⚠ Exactly the public row's author information — none. A seller learns what was said
+ * about their product, never who said it, for the reason {@link toPublicReviewDto} gives.
+ */
+export interface VendorProductReviewDto extends PublicReviewDto {
+  productId: string;
+  /** The product's title now, or null when the product has since been deleted. */
+  productTitle: string | null;
+}
+
+export function toVendorProductReviewDto(review: IReview, productTitle: string | null): VendorProductReviewDto {
+  return {
+    ...toPublicReviewDto(review),
+    productId: review.subject_id.toString(),
+    productTitle,
+  };
+}
+
 export function toAuthorReviewDto(review: IReview): AuthorReviewDto {
   return {
     ...toPublicReviewDto(review),

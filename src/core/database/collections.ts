@@ -207,6 +207,8 @@ export const MODELS = Object.freeze({
   // deleted (their collections are kept in COLLECTIONS below — wi-admin copies that map and the
   // old rows are not dropped). Finished days of vendor MONEY, read from the earnings allocations.
   VENDOR_MONEY_DAILY: 'VendorMoneyDaily',
+  // TEAM-ACCOUNTS-PLAN WP-8: finished days of SALES per location, for location-limited staff.
+  VENDOR_LOCATION_SALES_DAILY: 'VendorLocationSalesDaily',
 
   // Notifications
   VENDOR_NOTIFICATION: 'VendorNotification',
@@ -443,6 +445,7 @@ export const COLLECTIONS = Object.freeze({
   VENDOR_DAILY_METRICS: 'vendor_daily_metrics',
   VENDOR_VARIANT_DAILY_METRICS: 'vendor_variant_daily_metrics',
   VENDOR_MONEY_DAILY: 'vendor_money_daily',
+  VENDOR_LOCATION_SALES_DAILY: 'vendor_location_sales_daily',
 
   // Notifications
   VENDOR_NOTIFICATION: 'vendor_notifications',

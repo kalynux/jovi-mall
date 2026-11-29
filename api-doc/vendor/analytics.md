@@ -68,9 +68,48 @@ Every response includes this `meta`:
   "timezone": "Africa/Douala",
   "computedAt": "2026-09-27T10:15:02.114Z",
   "netFormula": "net = gross - bargainFee - commission - deliveryFee - codFee",
-  "fiscalCalendar": "gregorian"
+  "fiscalCalendar": "gregorian",
+  "view": "full"
 }
 ```
+
+---
+
+## Team members: what each session sees (team accounts, 2026-11-28)
+
+All four routes need the team permission **`analytics.read`** (the owner always has it). What comes
+back then depends on the session, and **`meta.view`** says which of three views you got:
+
+| Session | `meta.view` | What it contains |
+|---|---|---|
+| The owner, or a member with **all locations** who also holds **`money.read`** | `full` | Everything on this page, net money included. |
+| A member with **all locations** but **without** `money.read` (e.g. the Accountant preset) | `sales` | The same responses with **every net-money figure removed**: no `bargainFee`, `commission`, `deliveryFee`, `codFee`, `deliveryAndCodFees`, `netRevenue`, booking `commission` / `netRevenue`, `adjustments`, `netEarnings`, and no `meta.netFormula`. Gross sales, order counts, AOV, booking count and gross, and refunds stay. |
+| A member limited to **some locations** (whatever else they hold) | `location_sales` | **Sales of their locations only** — see below. Never a money figure. Net money needs every location, because a location has no share of an order's commission or fees. |
+
+A location is a business address, an agency depot holding your stock, or "online & services"
+(items with no pickup address). An item counts at the location it was **sold from** — the order
+part it belongs to, or its pickup at checkout for older orders — even if the product has moved
+since.
+
+### The `location_sales` view
+
+`meta` has no `netFormula`; it adds `"view": "location_sales"`, `currency` and
+`"locations": ["va:<addressId>", "ad:<agencyId>:<depotId>", "unlocated"]` (the member's
+locations).
+
+- **`/dashboard`** → `data: { sales: { grossSales, orderCount, aov, units, customers } }`.
+  `grossSales` is price × quantity of the items sold from those locations; `orderCount` and
+  `customers` are distinct orders / customers with at least one such item; `units` the quantity.
+  No bookings, refunds or adjustments.
+- **`/sales`** → `data: { totals: <same shape> }`, plus `daily: [{ date, …same shape }]` with
+  `breakdown=daily`.
+- **`/products`** → the usual shape, keeping only the lines sold from those locations.
+- **`/customers`** → the usual `{ total, repeat, repeatRate }`, counting only orders with an item
+  sold from those locations.
+
+An item is dated **the day its money arrived**, like everything else here: the payment for an
+online order, and the cash collection of **its own parcel** for cash on delivery. Finished days
+are pre-computed at night (`vendor_location_sales_daily`); today is computed live.
 
 ---
 
