@@ -27,3 +27,11 @@ A member who loses access to the live map — **suspended**, **removed**, **leav
 `tracking.view` after a role change (their roles, or a custom role they hold being edited) — is cut off the live
 map immediately (owner decision D-10). Today the platform stops serving them on their next request; the push to the
 tracking service (`viewer.revoked`) is wired and switches on with WP-11b.
+
+## Activity log
+
+`GET /api/agency/team/activity` — the same view as the vendor's, documented in
+[`../vendor/team.md` § Activity log](../vendor/team.md#activity-log-who-did-what): every write made in the agency by
+anyone signed in to it (staff and owner), merged with the team's history, newest first; owner only. Differences:
+routes read `/api/agency/…`, and `permission` takes a key of the **agency** catalog (`shipments.dispatch`,
+`cod.manage`, …) or `owner_only` — a vendor key is refused (`400`).

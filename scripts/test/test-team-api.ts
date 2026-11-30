@@ -571,9 +571,10 @@ assert('owner routers: requireAuth → requireRole → (vendor) requireVendorKin
   return order(vendorTeam, ['router.use(requireAuth)', "router.use(requireRole(['vendor']))", "router.use(requireVendorKind('both'))", 'router.use(requirePermission.ownerOnly())', 'router.get('])
     && order(agencyTeam, ['router.use(requireAuth)', "router.use(requireRole(['agency']))", 'router.use(requirePermission.ownerOnly())', 'router.get(']);
 });
-assert('the two owner routers serve the same 15 routes', () => {
+// 15 (WP-4) + `GET /activity` (WP-10, the owner's audit view).
+assert('the two owner routers serve the same 16 routes', () => {
   const routes = (code: string) => [...code.matchAll(/router\.(get|post|patch|delete)\('([^']+)'/g)].map((m) => `${m[1]} ${m[2]}`).sort().join(',');
-  return routes(vendorTeam) === routes(agencyTeam) && routes(vendorTeam).split(',').length === 15;
+  return routes(vendorTeam) === routes(agencyTeam) && routes(vendorTeam).split(',').length === 16;
 });
 const publicRoutes = stripComments(read('src/modules/team/routes/team-invitation-public.routes.ts'));
 const acceptRoutes = stripComments(read('src/modules/team/routes/team-invitation.routes.ts'));

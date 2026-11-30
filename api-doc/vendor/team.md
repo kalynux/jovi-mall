@@ -169,3 +169,84 @@ services as `includeUnlocated: true`; `all: true` means every location, now and 
 | `TEAM_MEMBER_STATUS_CONFLICT` | 409 | `details.status` (+ `suspendedReason`) |
 | `ROLE_CLOSURE_ALREADY_PENDING` | 409 | invitations closed while the shop's closure request is pending |
 | `VALIDATION_ERROR` | 400 | shape: 1–5 distinct roles, an empty scope, a bad address, … |
+
+---
+
+## Activity log (who did what)
+
+**Team accounts, WP-10** (owner decision D-7/Q-8). `GET /api/vendor/team/activity` — owner only, like every route
+on this page (a staff session gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required: "owner"`).
+
+One list, newest first, of two kinds of row:
+
+- **`activity`** — every **write** (POST / PUT / PATCH / DELETE) made in the shop by **anyone signed in to it**:
+  team members **and the owner**, whether it succeeded, was refused or failed. Reads (GET) are never recorded.
+  Actions on the person's own things (their profile, their inbox, their own team settings) are not recorded either —
+  they are about the person, not the shop. Kept **12 months**.
+- **`team_event`** — the history of the team itself: invited, invitation resent / revoked / declined, accepted,
+  roles / locations / topics changed, suspended, reinstated, removed, left, plan suspensions, custom roles created /
+  changed / deleted. Kept **indefinitely**.
+
+**What is recorded is the action, never its content.** A row names the route (as a template:
+`/api/vendor/orders/:id/status`), the ids in it, the method, the outcome and the permission — never the request
+body, so no address, phone number or price is ever copied into the log. A row appears within a second or two of the
+action; recording is best-effort and never slows down or fails the action itself.
+
+### Query
+
+| Param | | |
+|---|---|---|
+| `memberId` | optional | one member's id: their actions, and the team events **about** them |
+| `permission` | optional | a permission key of this shop's catalog (`GET /permissions`), or `owner_only`. Team events are filed under `team.manage`: filtering on any other key leaves them out |
+| `from`, `to` | optional | ISO date (`2026-11-01`) or date-time with a zone (`2026-11-01T08:00:00Z`). A date-only `to` is the **end** of that day (UTC). Defaults: `to` = now, `from` = 30 days before `to`. At most **90 days** |
+| `page`, `limit` | optional | `page` ≥ 1 (default 1), `limit` 1–100 (default 20). `page × limit` may not exceed **5000** — narrow the window to go further back |
+
+Unknown parameters are refused (`400 VALIDATION_ERROR`), so a misspelt filter never silently returns everything.
+
+### Answer
+
+`{ success, data: Row[], meta: { total, page, limit, pages, from, to } }` — `total` counts both kinds in the window.
+
+```json
+{
+  "id": "6750…",
+  "kind": "activity",
+  "at": "2026-11-28T09:14:03.120Z",
+  "actor": { "kind": "member", "userId": "…", "memberId": "…", "name": "Clerk Carla" },
+  "permission": { "key": "orders.manage", "label": "Handle orders" },
+  "activity": {
+    "method": "PATCH",
+    "route": "/api/vendor/orders/:id/status",
+    "targetIds": { "id": "6741…" },
+    "location": null,
+    "statusCode": 403,
+    "outcome": "refused",
+    "requestId": "…"
+  },
+  "event": null
+}
+```
+
+```json
+{
+  "id": "6750…",
+  "kind": "team_event",
+  "at": "2026-11-28T09:20:00.000Z",
+  "actor": { "kind": "owner", "userId": "…", "memberId": null, "name": "Olive Owner" },
+  "permission": { "key": "team.manage", "label": "Manage the team" },
+  "activity": null,
+  "event": { "type": "suspended", "memberId": "…", "memberName": "Other Oscar", "before": { "status": "active" }, "after": { "status": "suspended" } }
+}
+```
+
+- `actor.kind`: `owner` · `member` · `admin` (Wi-Mall staff; `name` is the name recorded at the time) · `system`
+  (the plan's automatic suspensions, a closure; `name: null`).
+- `outcome`: `success` (2xx) · `refused` (403 — missing permission, or an owner-only action) · `failed` (any other
+  status).
+- `permission.key` `owner_only` (label "Owner-only action") marks the owner-only routes — this team screen, payout
+  setup, identity verification, closure.
+- `location` is the place the action concerned when the platform already knew it; it is `null` today.
+- `event.before` / `event.after` hold only the changed fields.
+
+Errors: `400 VALIDATION_ERROR` (unknown parameter, bad id or date, a window over 90 days or reversed, a permission
+key this shop does not have, `page × limit` over 5000).

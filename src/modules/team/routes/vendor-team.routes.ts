@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from '../../../api/middlewares/auth.middlewa
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
 import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { TeamOwnerController } from '../controllers/team-owner.controller';
+import { TeamActivityController } from '../controllers/team-activity.controller';
 
 /**
  * `/api/vendor/team/*` — the vendor OWNER's team screen (TEAM-ACCOUNTS-PLAN § WP-4).
@@ -41,5 +42,8 @@ router.delete('/roles/:id', TeamOwnerController.deleteRole);
 router.post('/invitations', TeamOwnerController.invite);
 router.post('/invitations/:id/resend', TeamOwnerController.resendInvitation);
 router.delete('/invitations/:id', TeamOwnerController.revokeInvitation);
+
+// WP-10 — the owner's audit view. The router-level ownerOnly() above is its one declaration.
+router.get('/activity', TeamActivityController.list);
 
 export default router;

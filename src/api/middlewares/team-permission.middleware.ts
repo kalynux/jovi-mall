@@ -10,6 +10,17 @@ import {
   findPermission,
   isTeamBusinessType,
 } from '../../modules/team/domain/team-permission.catalog';
+// WP-10 — the activity log. The domain file is pure; the recorder imports one model and the
+// logger, nothing that reaches the people / storage stack, so this guard stays light.
+import {
+  TeamActivityRecord,
+  activityLocationOf,
+  buildActivityRecord,
+  isRecordedMethod,
+  resolveActivityRoute,
+} from '../../modules/team/domain/team-activity';
+import { recordTeamActivity } from '../../modules/team/services/team-activity.recorder';
+import { logger } from '../../core/logging';
 
 /**
  * `requirePermission` — what a vendor or agency route needs from a TEAM MEMBER
@@ -62,6 +73,9 @@ export type TeamRouteDeclaration = TeamPermissionKey | 'owner_only' | 'personal'
 interface TeamAuthView {
   role?: string;
   team?: TeamContext;
+  /** Read by the activity hook only (WP-10): who acted, for which business. */
+  user?: { _id?: unknown } | null;
+  role_entity?: { _id?: unknown } | null;
 }
 
 function authOf(req: Request): TeamAuthView | undefined {
@@ -84,9 +98,108 @@ export function teamContextOf(req: Request): TeamContext {
  * The single point every declaration passes through. WP-5 (undeclared-write detector) and
  * WP-10 (activity log, `res.on('finish')`) add their hook HERE, so no form can skip it.
  */
-function markDeclared(res: Response, declaration: TeamRouteDeclaration): void {
+function markDeclared(req: Request, res: Response, declaration: TeamRouteDeclaration): void {
   res.locals.teamDeclared = true;
   res.locals.teamPermission = declaration;
+  installActivityHook(req, res);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  WP-10 — the activity log (TEAM-ACCOUNTS-PLAN § WP-10, § 3.5 `team_activity`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** `res.locals` keys of the activity hook. */
+const ACTIVITY_HOOKED = 'teamActivityHooked';
+const ACTIVITY_ROUTE = 'teamActivityRoute';
+/** A handler that already resolved the location it acted on may put a `LocationRef` here. */
+export const ACTIVITY_LOCATION = 'teamActivityLocation';
+
+interface ActivityRouteSnapshot {
+  baseUrl: string;
+  routePath: string | null;
+  params: Record<string, string>;
+}
+
+/**
+ * Installs the activity log's `finish` listener — AT MOST ONCE per response.
+ *
+ * ── Exactly once ─────────────────────────────────────────────────────────────────
+ * A request can pass several declarations (a router-level one, then a per-route one in a router it
+ * falls through to). Each call refreshes the route snapshot — the LAST declaration is the most
+ * specific — but only the first installs the listener (`res.locals.teamActivityHooked`), and the
+ * listener reads `res.locals.teamPermission` when it fires. One listener, one `finish`, one row.
+ *
+ * A REFUSAL is covered by the same listener and by nothing else: every form calls
+ * {@link markDeclared} before it decides, so the 403 the error handler sends still fires
+ * `finish` on a response that already carries the hook. There is no second write on the refusal
+ * path — `recordTeamActivity` has exactly one call site, below.
+ *
+ * Reads are filtered here (no listener at all), so GETs cost nothing. `personal()` declarations
+ * and non-business sessions are filtered when the listener fires (`buildActivityRecord`), because
+ * a later declaration may change the verdict.
+ *
+ * ⛔ Nothing here reads `req.body`. The listener is never awaited and swallows its own errors: a
+ * throw inside a socket callback has no handler above it.
+ */
+function installActivityHook(req: Request, res: Response): void {
+  const route = (req as Request & { route?: { path?: unknown } }).route;
+  const snapshot: ActivityRouteSnapshot = {
+    baseUrl: typeof req.baseUrl === 'string' ? req.baseUrl : '',
+    routePath: typeof route?.path === 'string' ? route.path : null,
+    params: { ...((req.params ?? {}) as Record<string, string>) },
+  };
+  res.locals[ACTIVITY_ROUTE] = snapshot;
+  if (res.locals[ACTIVITY_HOOKED] === true) return;
+  // Offline suites drive the guards on a bare `{ locals }` object; a real response is an emitter.
+  if (typeof (res as { on?: unknown }).on !== 'function') return;
+  if (!isRecordedMethod(req.method)) return;
+  res.locals[ACTIVITY_HOOKED] = true;
+  res.on('finish', () => {
+    try {
+      const record = activityRecordOf(req, res);
+      if (record) recordTeamActivity(record);
+    } catch (error) {
+      try {
+        logger().warn(
+          { teamActivityWriteFailed: true, err: error instanceof Error ? error.message : String(error) },
+          'The team activity hook failed before writing (the request it describes was not affected)',
+        );
+      } catch {
+        /* nothing more can be done inside a socket callback */
+      }
+    }
+  });
+}
+
+/** The row this finished request produces, or null. Exported for `test:team-activity`. */
+export function activityRecordOf(req: Request, res: Response): TeamActivityRecord | null {
+  const auth = authOf(req);
+  const snapshot = res.locals?.[ACTIVITY_ROUTE] as ActivityRouteSnapshot | undefined;
+  const liveRoute = (req as Request & { route?: { path?: unknown } }).route;
+  const team = teamContextOf(req);
+  const { route, targetIds } = resolveActivityRoute({
+    baseUrl: snapshot?.baseUrl ?? '',
+    declaredRoutePath: snapshot?.routePath ?? null,
+    declaredParams: snapshot?.params ?? {},
+    liveRoutePath: typeof liveRoute?.path === 'string' ? liveRoute.path : null,
+    concretePath: String(req.originalUrl ?? '').split('?')[0],
+  });
+  const idOf = (value: unknown): string | null => (value == null ? null : String(value));
+  // A narrow cast, like `authOf`: the `requestId` augmentation is not in scope under bare ts-node.
+  const requestId = (req as Request & { requestId?: unknown }).requestId;
+  return buildActivityRecord({
+    method: req.method,
+    statusCode: res.statusCode,
+    declaration: res.locals?.teamPermission,
+    role: auth?.role,
+    businessId: idOf(auth?.role_entity?._id),
+    userId: idOf(auth?.user?._id),
+    memberId: team.isOwner ? null : team.memberId,
+    requestId: typeof requestId === 'string' ? requestId : null,
+    route,
+    targetIds,
+    location: activityLocationOf(res.locals?.[ACTIVITY_LOCATION]),
+  });
 }
 
 /** A staff session acting for a vendor or agency business; `null` for everything else. */
@@ -128,7 +241,7 @@ function touchesOwnerOnlyField(req: Request, fields: readonly string[] | undefin
 
 function permissionGuard(key: TeamPermissionKey, options: RequirePermissionOptions = {}): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    markDeclared(res, key);
+    markDeclared(req, res, key);
     const businessType = staffBusinessType(req);
     if (businessType === null) return next();
     const team = teamContextOf(req);
@@ -142,15 +255,15 @@ function permissionGuard(key: TeamPermissionKey, options: RequirePermissionOptio
 
 function ownerOnlyGuard(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    markDeclared(res, 'owner_only');
+    markDeclared(req, res, 'owner_only');
     if (staffBusinessType(req) === null) return next();
     return next(refuse('owner'));
   };
 }
 
 function personalGuard(): RequestHandler {
-  return (_req: Request, res: Response, next: NextFunction) => {
-    markDeclared(res, 'personal');
+  return (req: Request, res: Response, next: NextFunction) => {
+    markDeclared(req, res, 'personal');
     return next();
   };
 }
