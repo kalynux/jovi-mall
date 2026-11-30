@@ -18,18 +18,18 @@ import { ClosableRole } from '../role-closure.types';
  * ── Why a refusal, not a cascade ───────────────────────────────────────────────
  * Closing the business would otherwise have to end every staff seat on the owner's behalf. The
  * owner decided (D-8) that they do that themselves, one by one, from the team screen — so every
- * staff member is told the normal way and the owner sees who still had access. The refusal is
- * `409 TEAM_MEMBERS_REMAIN` with `details: { members }`; 409 is `conflict`, so the boundary
- * keeps the details on both doors (`/api/me/closure-request/confirm` and wi-admin's
- * `/api/internal/admin/users/:userId/roles/:role/closure`).
+ * staff member is told the normal way and the owner sees who still had access.
  *
- * ── Where it runs ──────────────────────────────────────────────────────────────
- *   role closure  `request` (so the administrator learns now) AND `confirm` (an invitation can
- *                 be sent between the two — the WP-4 guard refuses invitations while a request
- *                 is pending, but it reads outside any transaction). The confirm checks once
- *                 before it starts and again INSIDE its transaction, in the session.
- *   account       an owner closing their own account (`AccountClosureService`), keyed on the
- *   closure       business PROFILES the account owns rather than on `users.roles`.
+ * ── Two refusals, one per closure path (O-21) ──────────────────────────────────
+ *   role closure  a BLOCKER, like every other "settle this first": `team_members` with `count`,
+ *                 listed by `RoleClosureBlockersService` at request, at confirm and on the user's
+ *                 closure screen, refused as `422 ROLE_CLOSURE_BLOCKED` with `details.blockers`.
+ *                 The confirm ALSO re-counts inside its transaction (an invitation can land between
+ *                 the blocker read and the write — the WP-4 guard reads outside any transaction)
+ *                 and refuses with the same code and the same blocker shape (`roleTeamBlocked`).
+ *   account       `409 TEAM_MEMBERS_REMAIN`, `details: { members }`: an owner closing their own
+ *   closure       account (`AccountClosureService`), keyed on the business PROFILES the account
+ *                 owns rather than on `users.roles`. Account closure has no blocker list.
  */
 
 /** The team business type a closable role owns, or null (customers and agents have no staff). */
@@ -53,20 +53,49 @@ export async function assertNoTeamRemains(
   now: Date,
   session?: ClientSession,
 ): Promise<void> {
-  const members = await teamMemberRepository.countRemaining(businessType, businessId, now, session);
+  const members = await countTeamRemaining(businessType, businessId, now, session);
   const error = teamMembersRemainError(members);
   if (error) throw error;
 }
 
-/** The same check for a closable role: a no-op for `customer` and `agent`. */
-export async function assertRoleHasNoTeam(
+/** Active + suspended + live-invited rows of one business — the `team_members` blocker's count. */
+export async function countTeamRemaining(
+  businessType: TeamBusinessType,
+  businessId: string,
+  now: Date,
+  session?: ClientSession,
+): Promise<number> {
+  return await teamMemberRepository.countRemaining(businessType, businessId, now, session);
+}
+
+/**
+ * The role-closure refusal for staff, as the blocker list renders it:
+ * `422 ROLE_CLOSURE_BLOCKED`, `details: { role, blockers: [{ code: 'team_members', count }] }`.
+ * Null with no staff. Pure, for the suites.
+ */
+export function roleTeamBlockedError(role: ClosableRole, count: number) {
+  return count > 0
+    ? createAppError(ERROR_CODES.ROLE_CLOSURE_BLOCKED, 422, undefined, {
+      role,
+      blockers: [{ code: 'team_members', count }],
+    })
+    : null;
+}
+
+/**
+ * The confirm's in-transaction re-count for a closable role: a no-op for `customer` and `agent`.
+ * Throws `roleTeamBlockedError` — the same refusal the blocker list gives before it.
+ */
+export async function assertRoleTeamEmptyInSession(
   role: ClosableRole,
   roleEntityId: string,
   now: Date,
-  session?: ClientSession,
+  session: ClientSession,
 ): Promise<void> {
   const businessType = teamBusinessTypeOfRole(role);
-  if (businessType) await assertNoTeamRemains(businessType, roleEntityId, now, session);
+  if (!businessType) return;
+  const error = roleTeamBlockedError(role, await countTeamRemaining(businessType, roleEntityId, now, session));
+  if (error) throw error;
 }
 
 /**

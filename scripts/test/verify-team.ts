@@ -92,6 +92,7 @@ import crypto from 'crypto';
 import { TrackingOutboxModel } from '../../src/modules/tracking-integration/models/tracking-outbox.model';
 import { buildTrackingDispatchPayload, trackingDispatchWorker } from '../../src/modules/tracking-integration/workers/tracking-dispatch.worker';
 import { emitViewerRevoked } from '../../src/modules/team/events/viewer-revoked.emitter';
+import { roleClosureBlockersService } from '../../src/modules/role-closure/services/role-closure-blockers.service';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27117/?replicaSet=rs0';
 const DB_NAME = 'verify_team';
@@ -920,11 +921,14 @@ async function runClosureAndRevocation(): Promise<void> {
   }
 
   // ── role closure with staff remaining: refused on REQUEST (admin door, details intact) ──
+  // O-21: staff are the `team_members` BLOCKER, refused like every other "settle this first".
+  const teamBlocker = (reply: Reply) =>
+    ((reply.body.error?.details?.blockers ?? []) as Array<{ code: string; count: number }>).find((b) => b.code === 'team_members');
   const reqWithStaff = await adminCall('POST', `/api/internal/admin/users/${R.owner}/roles/agency/closure`, { reason: 'Owner asked by email' });
-  await assert('⛔ a role-closure REQUEST while staff remain → 409 TEAM_MEMBERS_REMAIN { members: 1 } through the admin door; nothing created', async () =>
-    reqWithStaff.status === 409 && codeOf(reqWithStaff) === 'TEAM_MEMBERS_REMAIN'
-    && JSON.stringify(reqWithStaff.body.error?.details) === JSON.stringify({ members: 1 })
-    && (reqWithStaff.body.error as Record<string, unknown> | undefined)?.category === 'conflict'
+  await assert('⛔ a role-closure REQUEST while staff remain → 422 ROLE_CLOSURE_BLOCKED listing team_members (count 1) through the admin door; nothing created', async () =>
+    reqWithStaff.status === 422 && codeOf(reqWithStaff) === 'ROLE_CLOSURE_BLOCKED'
+    && teamBlocker(reqWithStaff)?.count === 1
+    && (reqWithStaff.body.error as Record<string, unknown> | undefined)?.category === 'business_rule'
     && (await RoleClosureRequestModel.countDocuments({ user_id: R.owner })) === 0);
 
   // ── a staff member closes their own account: every seat ends, viewer.revoked for the agency one ──
@@ -964,12 +968,34 @@ async function runClosureAndRevocation(): Promise<void> {
     roles: [{ kind: 'preset', key: 'support' }], scope: { all: true, locations: [], include_unlocated: true },
     invite: { channel: 'email', address: 'late@verify.test', token_hash: hashInviteToken(generateInviteToken()), expires_at: new Date(Date.now() + 86_400_000), sent_at: new Date(), invited_by_user_id: R.owner },
   }]);
+  const screen = await call('GET', '/api/me/closure-request', { cookie: rc });
+  const screenBlockers = (screen.body.data?.blockers ?? []) as Array<{ code: string; count: number }>;
+  await assert('⛔ O-21: the owner\'s closure screen lists team_members (count 1) and the button is disabled (canConfirm false)', () =>
+    screen.status === 200 && screenBlockers.some((b) => b.code === 'team_members' && b.count === 1)
+    && screen.body.data?.canConfirm === false);
   const confirmLate = await call('POST', '/api/me/closure-request/confirm', { cookie: rc, body: { confirm: 'CLOSE MY ACCOUNT' } });
-  await assert('⛔ a CONFIRM after a staff invite → 409 TEAM_MEMBERS_REMAIN { members: 1 }; the request stays pending, the agency open', async () => {
+  await assert('⛔ a CONFIRM after a staff invite → 422 ROLE_CLOSURE_BLOCKED listing team_members (count 1); the request stays pending, the agency open', async () => {
     const request = await RoleClosureRequestModel.findOne({ user_id: R.owner, role: 'agency' }).lean();
     const agency = await DeliveryAgencyModel.findById(R.agency).lean();
-    return confirmLate.status === 409 && codeOf(confirmLate) === 'TEAM_MEMBERS_REMAIN'
-      && JSON.stringify(confirmLate.body.error?.details) === JSON.stringify({ members: 1 })
+    return confirmLate.status === 422 && codeOf(confirmLate) === 'ROLE_CLOSURE_BLOCKED'
+      && teamBlocker(confirmLate)?.count === 1
+      && request?.status === 'pending' && !agency?.closed_at;
+  });
+  // The race itself: the invitation lands AFTER the blocker list was read. Simulated by making the
+  // list read come back empty for one call, so only the in-transaction re-count can refuse.
+  const realEvaluate = roleClosureBlockersService.evaluate.bind(roleClosureBlockersService);
+  roleClosureBlockersService.evaluate = async () => [];
+  let confirmRace: Reply;
+  try {
+    confirmRace = await call('POST', '/api/me/closure-request/confirm', { cookie: rc, body: { confirm: 'CLOSE MY ACCOUNT' } });
+  } finally {
+    roleClosureBlockersService.evaluate = realEvaluate;
+  }
+  await assert('⛔ …and with the list read beaten by the race, the IN-TRANSACTION re-count refuses the same way, rolling the CAS back', async () => {
+    const request = await RoleClosureRequestModel.findOne({ user_id: R.owner, role: 'agency' }).lean();
+    const agency = await DeliveryAgencyModel.findById(R.agency).lean();
+    return confirmRace.status === 422 && codeOf(confirmRace) === 'ROLE_CLOSURE_BLOCKED'
+      && JSON.stringify(confirmRace.body.error?.details) === JSON.stringify({ role: 'agency', blockers: [{ code: 'team_members', count: 1 }] })
       && request?.status === 'pending' && !agency?.closed_at;
   });
 

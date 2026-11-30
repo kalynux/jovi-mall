@@ -58,6 +58,12 @@ export const ROLE_CLOSURE_BLOCKER_CODES = [
   'storage_invoices_open',
   'negotiations_open',
   'stock_requests_pending',
+  /**
+   * Vendor AND agency (team accounts, D-8/Q-9 + O-21): the business still has staff — `count`
+   * active or suspended team members plus invitations that have not expired. Settled by removing
+   * them and withdrawing the invitations on the team screen. An expired invitation never counts.
+   */
+  'team_members',
   // agency
   'shipments_unterminated',
   'cod_cash_held',

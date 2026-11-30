@@ -22,6 +22,7 @@ import { debtToWriteOff } from '../../billing/domain/wallet-debt';
 import { ACTIVE_SHIPMENT_STATUSES } from '../../agents/config/agent.config';
 import { UserModel } from '../../users/user.model';
 import { ReferralPartnerModel } from '../../referrals/models/referral-partner.model';
+import { countTeamRemaining } from './team-closure.guard';
 import {
   ClosableRole,
   RoleClosureBlocker,
@@ -47,7 +48,9 @@ import {
  * physical order never moves past `delivered`, so the status alone would block forever.
  *
  * ── Reads only, and outside any transaction ───────────────────────────────────────
- * These are counts deciding whether to start. The confirm's transaction re-runs nothing here;
+ * These are counts deciding whether to start. The confirm's transaction re-runs nothing here
+ * except the `team_members` count (an invitation is a one-click write a pending request cannot
+ * fully stop — see `RoleClosureService.confirm`);
  * the compare-and-set on the request and on each entity is what guards the race, and the
  * window between this read and that transaction is the same one ADR-A02 self-closure accepts.
  */
@@ -93,7 +96,7 @@ export class RoleClosureBlockersService {
         await this.vendor(roleEntityId, push, now);
         break;
       case 'agency':
-        await this.agency(roleEntityId, push);
+        await this.agency(roleEntityId, push, now);
         break;
       case 'agent':
         await this.agent(roleEntityId, push);
@@ -201,10 +204,11 @@ export class RoleClosureBlockersService {
     push('storage_invoices_open', invoices);
     push('negotiations_open', negotiations);
     push('stock_requests_pending', stockRequests);
+    await this.team('vendor', vendorId, push, now);
     await this.money('vendor', vendorId, push);
   }
 
-  private async agency(agencyId: string, push: Push): Promise<void> {
+  private async agency(agencyId: string, push: Push, now: Date): Promise<void> {
     const [shipments, cod, remittances, discrepancies, stock, invoices, stockRequests] = await Promise.all([
       ShipmentModel.countDocuments({ agency_id: agencyId, status: { $in: AGENCY_LIVE_SHIPMENT_STATUSES } }).exec(),
       CashCollectionModel.countDocuments({ agency_id: agencyId, status: 'pending' }).exec(),
@@ -224,6 +228,7 @@ export class RoleClosureBlockersService {
     push('agency_stock_held', stock);
     push('storage_invoices_open', invoices);
     push('stock_requests_pending', stockRequests);
+    await this.team('agency', agencyId, push, now);
     await this.codCash('agency', agencyId, push);
     await this.money('agency', agencyId, push);
   }
@@ -247,6 +252,19 @@ export class RoleClosureBlockersService {
     push('cod_discrepancies_open', discrepancies);
     await this.codCash('agent', agentId, push);
     await this.money('agent', agentId, push);
+  }
+
+  // ─── Team accounts (D-8/Q-9, O-21) ─────────────────────────────────────────
+
+  /**
+   * Staff still on the business: active, suspended, or a LIVE invitation — the shared
+   * `countRemaining` filter the seat count and the roster use. Listed like every other blocker,
+   * so the user's closure screen names it and `canConfirm` stays false until the team is empty.
+   * `RoleClosureService.confirm` re-counts it INSIDE its transaction (an invitation can land
+   * between this read and that write); both refusals are `ROLE_CLOSURE_BLOCKED`.
+   */
+  private async team(businessType: 'vendor' | 'agency', businessId: string, push: Push, now: Date): Promise<void> {
+    push('team_members', await countTeamRemaining(businessType, businessId, now));
   }
 
   // ─── Shared money checks ──────────────────────────────────────────────────

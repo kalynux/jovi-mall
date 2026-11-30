@@ -95,7 +95,8 @@ import { ClosableRole } from './role-closure.types';
  *
  * ── Team accounts (TEAM-ACCOUNTS-PLAN D-8/Q-9, WP-11b) ─────────────────────────
  * Four collections. A vendor or agency closure is REFUSED while the business has staff
- * (`409 TEAM_MEMBERS_REMAIN`, checked by `RoleClosureService` inside the confirm transaction),
+ * (the `team_members` blocker, `422 ROLE_CLOSURE_BLOCKED` — re-counted by `RoleClosureService`
+ * inside the confirm transaction, O-21),
  * so a closing business has only HISTORY left, and history is kept:
  *   team_members         BUSINESS closure (`retireTeam`): every row not yet `removed` ends with
  *                        `business_closed` — after the guard that can only be an EXPIRED

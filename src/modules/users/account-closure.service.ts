@@ -93,7 +93,8 @@ export class AccountClosureService {
 
     /**
      * Refusal 1b — the owner of a business that still has staff (team accounts, D-8/Q-9):
-     * `409 TEAM_MEMBERS_REMAIN`, `details: { members }`, the refusal role closure gives.
+     * `409 TEAM_MEMBERS_REMAIN`, `details: { members }`. (Role closure reports the same condition
+     * as its `team_members` blocker; account closure has no blocker list, so it has this code.)
      *
      * Keyed on the business PROFILES this account owns, not on `users.roles`, so it holds even
      * where the two disagree. Where they agree — the ordinary case — refusal 1 has already

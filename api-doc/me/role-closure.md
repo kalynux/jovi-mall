@@ -109,26 +109,32 @@ administrator sees the answer.
 | 400 | `VALIDATION_ERROR` | Wrong or missing confirm phrase, or an unknown body key |
 | 404 | `ROLE_CLOSURE_REQUEST_NOT_FOUND` | No pending request for the role signed in |
 | 409 | `ROLE_CLOSURE_REQUEST_EXPIRED` | It expired, or was answered or cancelled, between the read and the write |
-| 409 | `TEAM_MEMBERS_REMAIN` | **Vendor and agency only.** The business still has staff: an `active` or `suspended` team member, or an invitation that has not expired. `details.members` is how many. Send the owner to the team screen to remove them and withdraw the invitations, then confirm again |
 | 422 | `ROLE_CLOSURE_BLOCKED` | Something live is attached. `details.blockers` is the list. Show it; do not retry |
 
-### Staff must go first (team accounts, D-8)
+### Staff must go first (team accounts, D-8 / O-21)
 
-A vendor or agency that has team members cannot be closed. The rule is checked when the
-administrator **asks** (they get the same `409 TEAM_MEMBERS_REMAIN`, `details: { members }`, on
-`POST /api/internal/admin/users/:userId/roles/:role/closure`) and again when the owner
-**confirms** — staff could have been invited in between, so the confirm checks once before it
-starts and once more inside its transaction. While a request is pending, new invitations and
-resends are refused with `409 ROLE_CLOSURE_ALREADY_PENDING` (`details.requestId`, `expiresAt`).
+A vendor or agency that has team members cannot be closed. Staff are a **blocker** like every
+other: `{ "code": "team_members", "count": 2 }` in `blockers`, where `count` is the `active` and
+`suspended` team members plus the invitations that have not expired. So:
+
+- `GET /api/me/closure-request` lists it, and `canConfirm` stays `false` until the team is empty;
+- the administrator's request (`POST /api/internal/admin/users/:userId/roles/:role/closure`) is
+  refused with `422 ROLE_CLOSURE_BLOCKED` naming it;
+- the confirm is refused the same way. Staff could be invited between the request and the
+  confirm, so the confirm also re-counts inside its transaction and answers the same
+  `422 ROLE_CLOSURE_BLOCKED` with `details.blockers: [{ code: "team_members", count }]`.
+
+While a request is pending, new invitations and resends are refused with
+`409 ROLE_CLOSURE_ALREADY_PENDING` (`details.requestId`, `expiresAt`).
 
 An expired invitation does not count. Whatever team history the business has is kept: removed
 members, the history of who had access when, and custom roles. Expired invitations still on the
 list are closed with reason `business_closed` as part of the closure.
 
-`GET /api/me/closure-request` does **not** list staff as a blocker; `canConfirm` can be `true`
-while the confirm would answer `409 TEAM_MEMBERS_REMAIN`. Read the seat count
-(`GET /api/vendor/team/seats` / `GET /api/agency/team/seats`, see
-[vendor/team.md](../vendor/team.md), [agency/team.md](../agency/team.md)) to say so before the button.
+> Changed 2026-11-30 (O-21): for a few days of development this refusal was
+> `409 TEAM_MEMBERS_REMAIN`, `details: { members }`, and staff were not in the blocker list. Role
+> closure no longer raises that code; **account closure still does** (it has no blocker list —
+> see [account-closure.md](./account-closure.md)).
 
 If this was the account's **last** role, the account closes too, and every seat the person holds
 as staff of **another** business ends with reason `account_closed` (see
@@ -158,6 +164,7 @@ as staff of **another** business ends with reason `account_closed` (see
 | `storage_invoices_open` | vendor · agency | settling the storage statements |
 | `negotiations_open` | vendor | open haggles and unspent price locks expiring |
 | `stock_requests_pending` | vendor · agency | answering or withdrawing them |
+| `team_members` | vendor · agency | removing every team member (active or suspended) and withdrawing every invitation that has not expired, on the team screen. `count` is how many remain |
 | `shipments_unterminated` | agency | the shipments finishing (`failed` counts) |
 | `cod_cash_held` | agency · agent | remitting or depositing the cash (`amount`) |
 | `cod_remittances_declared` | agency | the platform confirming or rejecting them |
