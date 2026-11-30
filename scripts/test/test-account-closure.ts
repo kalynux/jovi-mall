@@ -445,6 +445,60 @@ function main(): void {
     assert('the api-doc says what survives, not just what goes', () =>
         /Untouched/i.test(doc) && /Orders, shipments/i.test(doc));
 
+    console.log('\n── Team accounts: staff and owners (TEAM-ACCOUNTS-PLAN D-8/Q-9, WP-11b) ──\n');
+
+    const guard = stripComments(read('modules/role-closure/services/team-closure.guard.ts'));
+    const manifest = stripComments(read('modules/role-closure/role-closure.manifest.ts'));
+
+    assert('an owner whose business has staff is refused — 409 TEAM_MEMBERS_REMAIN, details.members', () =>
+        /for \(const business of await ownedOpenBusinesses\(userId\)\)\s*\{\s*await assertNoTeamRemains\(business\.businessType, business\.businessId, new Date\(\)\);/.test(service)
+        && /createAppError\(ERROR_CODES\.TEAM_MEMBERS_REMAIN, 409, undefined, \{ members \}\)/.test(guard));
+
+    assert('…keyed on the business PROFILES the account owns (not users.roles), open ones only', () =>
+        /VendorModel\.findOne\(\{ user_id: userId, closed_at: null \}\)/.test(guard)
+        && /DeliveryAgencyModel\.findOne\(\{ user_id: userId, closed_at: null \}\)/.test(guard));
+
+    assert('…counted with the shared filter (active, suspended, live invitation)', () =>
+        guard.includes('teamMemberRepository.countRemaining(businessType, businessId, now, session)'));
+
+    assert('…AFTER the role refusal (an owner keeps hearing the refusal they always did) and BEFORE any write', () => {
+        const role = service.indexOf('ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE');
+        const team = service.indexOf('assertNoTeamRemains(');
+        return role > -1 && team > role && team < service.indexOf('runInTransaction')
+            && team < service.indexOf('fileReferenceService.reconcile');
+    });
+
+    assert('a staff member closing their account loses every seat IN the closure transaction', () => {
+        const tx = service.slice(service.indexOf('runInTransaction'), service.indexOf("eventBus.publish('user.account.closed'"));
+        return tx.includes('roleClosureManifest.endTeamPresenceOfPerson(userId, closedAt, session)')
+            && tx.indexOf('anonymiseUser') < tx.indexOf('endTeamPresenceOfPerson');
+    });
+
+    const presence = manifest.slice(
+        manifest.indexOf('async endTeamPresenceOfPerson('),
+        manifest.indexOf('private async retireTeam('),
+    );
+    assert('…each seat a compare-and-set from its status → removed (account_closed), with its event', () =>
+        /\{ _id: seat\._id, user_id: person, status: seat\.status \}/.test(presence)
+        && presence.includes("status: 'removed'") && presence.includes("ended_reason: 'account_closed'")
+        && presence.includes('$unset: { is_member: 1 }')
+        && /teamMemberEventRepository\.record\([\s\S]*?type: 'removed'[\s\S]*?session,?\s*\)/.test(presence));
+
+    assert('…and an AGENCY seat gets viewer.revoked in the same session (D-10)', () =>
+        /business_type === 'agency'[\s\S]{0,80}emitViewerRevoked\(\s*\{[\s\S]*?\},\s*session,?\s*\)/.test(presence));
+
+    assert('…only SEATED rows end (invitations name an address, not this account)', () =>
+        /status: \{ \$in: SEATED_TEAM_MEMBER_STATUSES \}/.test(presence) && !/'invited'/.test(presence));
+
+    assert('…and the person\'s name snapshots on team rows are anonymised, ids kept', () =>
+        presence.length > 0
+        && ['display_name', 'suspended_by_name', 'ended_by_name', 'actor_name'].every((f) =>
+            presence.includes(`$set: { ${f}: ANONYMISED_ROLE_NAME }`))
+        && !/deleteMany/.test(presence));
+
+    assert('the api-doc names the refusal and the staff cascade', () =>
+        doc.includes('TEAM_MEMBERS_REMAIN') && doc.includes('account_closed') && doc.includes('viewer.revoked'));
+
     console.log('\n── geo-tracker\'s position is written down (step 12.5) ──────────────────\n');
 
     // ⚠ This block reads a file in ANOTHER REPOSITORY, and therefore has to be able

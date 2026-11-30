@@ -121,40 +121,7 @@ export class TrackingDispatchWorker implements ObservableWorker {
     // action-shaped body; everything else is a tracking-permission event on the
     // node webhook. Both are HMAC-signed with the same secret.
     const isAgentAction = row.type === 'agent.action';
-    const body = isAgentAction
-      ? JSON.stringify({
-          eventId: row.event_id,
-          agentId: row.agent_id,
-          shipmentId: row.shipment_id,
-          action: row.action,
-          outcome: row.outcome,
-          actorRole: row.actor_role,
-          reason: row.reason,
-          occurredAt: row.occurred_at,
-        })
-      : JSON.stringify({
-          eventId: row.event_id,
-          type: row.type,
-          shipmentId: row.shipment_id,
-          agentId: row.agent_id,
-          agencyId: row.agency_id,
-          customerId: row.customer_id,
-          // Per-shipment tracking-session signals: these open and close the
-          // shipment's tracking session in geo-tracker, which has no shipment
-          // model of its own. shipmentTerminal is omitted rather than sent as
-          // null when absent — geo-tracker reads "" as "did not end".
-          shipmentTrackable: row.shipment_trackable,
-          ...(row.shipment_terminal ? { shipmentTerminal: row.shipment_terminal } : {}),
-          // Aggregate backstop: closes every open session when false.
-          agentHasActiveShipment: row.agent_has_active_shipment,
-          // Agent-level tracking permission (Phase 9). OMITTED rather than sent as null
-          // when absent, for the same reason as shipmentTerminal above: geo-tracker's
-          // field is a *bool, and an explicit null on every shipment event would be
-          // indistinguishable at the wire from a decision, forcing it to guess. Only the
-          // one event type that actually carries a decision sends the key.
-          ...(row.tracking_allowed === null ? {} : { trackingAllowed: row.tracking_allowed }),
-          occurredAt: row.occurred_at,
-        });
+    const body = JSON.stringify(buildTrackingDispatchPayload(row));
 
     const signature = crypto
       .createHmac('sha256', TRACKING_INTEGRATION_CONFIG.WEBHOOK_HMAC_SECRET)
@@ -228,6 +195,92 @@ export class TrackingDispatchWorker implements ObservableWorker {
     });
     console.error(`[TrackingDispatchWorker] Delivery failed for ${row.event_id} (attempt ${attempts}): ${reason}`);
   }
+}
+
+/** The row fields the payload builder reads — every one of them, by name. */
+export type TrackingDispatchRow = Pick<
+  ITrackingOutbox,
+  | 'event_id'
+  | 'type'
+  | 'shipment_id'
+  | 'agent_id'
+  | 'agency_id'
+  | 'customer_id'
+  | 'shipment_trackable'
+  | 'shipment_terminal'
+  | 'agent_has_active_shipment'
+  | 'tracking_allowed'
+  | 'viewer_user_id'
+  | 'viewer_team_member_id'
+  | 'action'
+  | 'outcome'
+  | 'actor_role'
+  | 'reason'
+  | 'occurred_at'
+>;
+
+/**
+ * The webhook body for one outbox row — the wire contract with geo-tracker, field by field.
+ *
+ * ⚠ **Every key is enumerated EXPLICITLY, and that is the property to keep.** A column added
+ * to the model cannot reach geo-tracker until somebody names it here, which is what makes an
+ * additive outbox column (`request_id`, `agency_id` on `viewer.revoked`) a one-repo change and
+ * an event-shape change a deliberate one. Exported, and pure, so `test:tracking-outbox` and
+ * `verify:team` can assert the exact body without a network.
+ *
+ * Three shapes:
+ *   - `agent.action` → `/webhooks/agent-actions`, action-shaped (Phase 6).
+ *   - `viewer.revoked` → `/webhooks/node`, EXACTLY five keys (WP-11b, geo-tracker `afe5497`):
+ *     `eventId`, `type`, `viewerUserId`, `viewerTeamMemberId`, `occurredAt`. It names no agent
+ *     and no shipment, so it sends none of their keys — geo-tracker would ignore them, but a
+ *     body that carries `agentId: null` invites a reader to think the event is about one.
+ *   - everything else → `/webhooks/node`, the shipment/agent shape.
+ */
+export function buildTrackingDispatchPayload(row: TrackingDispatchRow): Record<string, unknown> {
+  if (row.type === 'agent.action') {
+    return {
+      eventId: row.event_id,
+      agentId: row.agent_id,
+      shipmentId: row.shipment_id,
+      action: row.action,
+      outcome: row.outcome,
+      actorRole: row.actor_role,
+      reason: row.reason,
+      occurredAt: row.occurred_at,
+    };
+  }
+  if (row.type === 'viewer.revoked') {
+    return {
+      eventId: row.event_id,
+      type: row.type,
+      viewerUserId: row.viewer_user_id,
+      viewerTeamMemberId: row.viewer_team_member_id,
+      occurredAt: row.occurred_at,
+    };
+  }
+  return {
+    eventId: row.event_id,
+    type: row.type,
+    shipmentId: row.shipment_id,
+    agentId: row.agent_id,
+    agencyId: row.agency_id,
+    customerId: row.customer_id,
+    // Per-shipment tracking-session signals: these open and close the
+    // shipment's tracking session in geo-tracker, which has no shipment
+    // model of its own. shipmentTerminal is omitted rather than sent as
+    // null when absent — geo-tracker reads "" as "did not end".
+    shipmentTrackable: row.shipment_trackable,
+    ...(row.shipment_terminal ? { shipmentTerminal: row.shipment_terminal } : {}),
+    // Aggregate backstop: closes every open session when false.
+    agentHasActiveShipment: row.agent_has_active_shipment,
+    // Agent-level tracking permission (Phase 9). OMITTED rather than sent as null
+    // when absent, for the same reason as shipmentTerminal above: geo-tracker's
+    // field is a *bool, and an explicit null on every shipment event would be
+    // indistinguishable at the wire from a decision, forcing it to guess. Only the
+    // one event type that actually carries a decision sends the key.
+    ...(row.tracking_allowed === null ? {} : { trackingAllowed: row.tracking_allowed }),
+    occurredAt: row.occurred_at,
+  };
 }
 
 export const trackingDispatchWorker = new TrackingDispatchWorker();

@@ -13,6 +13,8 @@ import { eventBus } from '../../core/events/event-bus';
 import { auditLogger } from '../../core/audit/audit-logger';
 import { ReferralPartnerModel } from '../referrals/models/referral-partner.model';
 import { EarningsAccountModel } from '../earnings/models/earnings-account.model';
+import { roleClosureManifest } from '../role-closure/role-closure.manifest';
+import { assertNoTeamRemains, ownedOpenBusinesses } from '../role-closure/services/team-closure.guard';
 
 /**
  * Account closure — ADR-A02 D-1, "anonymise-and-retain".
@@ -87,6 +89,19 @@ export class AccountClosureService {
       throw createAppError(ERROR_CODES.ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE, 422, undefined, {
         blockingRoles,
       });
+    }
+
+    /**
+     * Refusal 1b — the owner of a business that still has staff (team accounts, D-8/Q-9):
+     * `409 TEAM_MEMBERS_REMAIN`, `details: { members }`, the refusal role closure gives.
+     *
+     * Keyed on the business PROFILES this account owns, not on `users.roles`, so it holds even
+     * where the two disagree. Where they agree — the ordinary case — refusal 1 has already
+     * answered, because an owner holds `vendor` or `agency`; this is the backstop behind it,
+     * and deliberately ordered AFTER it so an owner keeps hearing the refusal they always did.
+     */
+    for (const business of await ownedOpenBusinesses(userId)) {
+      await assertNoTeamRemains(business.businessType, business.businessId, new Date());
     }
 
     const customer = await this.customerRepo.findById(customerId);
@@ -171,6 +186,11 @@ export class AccountClosureService {
       const vendorRelationships = await this.closureRepo.clearVendorAnnotations(customerId, session);
       const savedItems = await this.closureRepo.deleteSavedItems(customerId, session);
 
+      // Team accounts (WP-11b): every staff seat this person holds in someone else's business
+      // ends with the account — `removed` (`account_closed`), its event, and `viewer.revoked`
+      // for an agency seat — in THIS transaction. The manifest owns the team collections.
+      const { seatsEnded: teamSeats } = await roleClosureManifest.endTeamPresenceOfPerson(userId, closedAt, session);
+
       return {
         channelConnections,
         deviceTokens,
@@ -178,6 +198,7 @@ export class AccountClosureService {
         notifications,
         vendorRelationships,
         savedItems,
+        teamSeats,
       };
     });
 

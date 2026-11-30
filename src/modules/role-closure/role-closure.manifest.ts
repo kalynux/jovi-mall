@@ -30,6 +30,11 @@ import { trackingOutboxEmitter } from '../tracking-integration/services/tracking
 import { ListingModel } from '../listings/models/listing.model';
 import { listingContactRepository } from '../listings/repositories/listing-contact.repository';
 import { ProviderContactConsentModel } from '../listings/models/provider-contact-consent.model';
+import { TeamMemberModel, SEATED_TEAM_MEMBER_STATUSES } from '../team/models/team-member.model';
+import { TeamMemberEventModel } from '../team/models/team-member-event.model';
+import { teamMemberEventRepository } from '../team/repositories/team-member-event.repository';
+import { emitViewerRevoked } from '../team/events/viewer-revoked.emitter';
+import type { TeamBusinessType } from '../team/domain/team-permission.catalog';
 import { ClosableRole } from './role-closure.types';
 
 /**
@@ -87,6 +92,28 @@ import { ClosableRole } from './role-closure.types';
  *                               account closure). Until 2026-11-08 nothing deleted it.
  *   recently_viewed_items       ⚠ Still KEPT, unchanged and unasked: RS-10 named the saved list
  *                               only. Ids and timestamps, readable by nobody once the role closes.
+ *
+ * ── Team accounts (TEAM-ACCOUNTS-PLAN D-8/Q-9, WP-11b) ─────────────────────────
+ * Four collections. A vendor or agency closure is REFUSED while the business has staff
+ * (`409 TEAM_MEMBERS_REMAIN`, checked by `RoleClosureService` inside the confirm transaction),
+ * so a closing business has only HISTORY left, and history is kept:
+ *   team_members         BUSINESS closure (`retireTeam`): every row not yet `removed` ends with
+ *                        `business_closed` — after the guard that can only be an EXPIRED
+ *                        invitation, whose token hash is nulled so nothing can revive it. An
+ *                        agency row that somehow still had a person gets `viewer.revoked`. The
+ *                        rows stay: they are who had access, and when.
+ *                        ACCOUNT closure (`endTeamPresenceOfPerson`, last role here and ADR-A02
+ *                        self-closure): every seat the person holds in OTHER businesses ends with
+ *                        `account_closed` (+ its event, + `viewer.revoked` for agency seats), and
+ *                        the person's name snapshots (`display_name`, `*_by_name`) become
+ *                        `ANONYMISED_ROLE_NAME` — the rows belong to those businesses' history,
+ *                        the name belonged to the person.
+ *   team_member_events   KEPT, no TTL (plan § 2.2: who had access when). On an account closure the
+ *                        person's `actor_name` snapshots are anonymised; ids stay.
+ *   team_roles           KEPT on a business closure. A custom role is a list of permission keys
+ *                        and a name the OWNER typed for a job — business content, no person.
+ *   team_activity        KEPT. Ids and route templates only, and it ages out on its own
+ *                        365-day TTL (D-7/Q-8).
  *
  * ── User-scoped rows survive a ROLE closure ───────────────────────────────────
  * Messaging connections and device tokens belong to the person, and their remaining roles
@@ -227,6 +254,9 @@ export class RoleClosureManifest {
     // OAuth tokens to the vendor's Google calendar — a live credential to their account.
     await ConnectedCalendarAccount.deleteMany({ vendorId }, { session }).exec();
 
+    // Team accounts: only history is left (the confirm refused while staff remained). See the header.
+    await this.retireTeam('vendor', vendorId, actor, closedAt, session);
+
     return { contracts: [], connections: await this.endConnections('vendor', vendorId, actor, closedAt, session) };
   }
 
@@ -312,6 +342,9 @@ export class RoleClosureManifest {
     await UserPaymentMethodModel.deleteMany({ owner_role: 'agency', owner_id: agencyId }, { session }).exec();
     await AgencyNotificationModel.deleteMany({ agencyId }, { session }).exec();
     await AgencyNotificationPreferenceModel.deleteMany({ agencyId }, { session }).exec();
+
+    // Team accounts: only history is left (the confirm refused while staff remained). See the header.
+    await this.retireTeam('agency', agencyId, actor, closedAt, session);
 
     const contracts = await this.endContracts('agency', agencyId, actor, closedAt, session);
     const connections = await this.endConnections('agency', agencyId, actor, closedAt, session);
@@ -415,7 +448,150 @@ export class RoleClosureManifest {
     if (!closed) return { accountClosed: false };
     await this.accountClosure.deleteChannelConnections(userId, session);
     await this.accountClosure.deleteDeviceTokens(userId, session);
+    // The person may be STAFF of other businesses: those seats end with the account.
+    await this.endTeamPresenceOfPerson(userId, closedAt, session);
     return { accountClosed: true };
+  }
+
+  // ─── team accounts (D-8/Q-9, WP-11b) ───────────────────────────────────────
+
+  /**
+   * An ACCOUNT is closing: end every seat the person holds as STAFF, and take their name off
+   * the team history they appear in. Called by the last-role branch above and by ADR-A02's
+   * self-closure (`AccountClosureService`), both inside their transaction.
+   *
+   * Each seat is a compare-and-set from the status it was read in → `removed`
+   * (`account_closed`), with its `team_member_events` row, and an agency seat gets
+   * `viewer.revoked` — all in `session`. A staff-only account (`roles: []`) cannot reach either
+   * closure path; a person holding staff seats AND a customer role can.
+   *
+   * Invitations addressed to the person are left alone: they name an ADDRESS, not this account,
+   * and whoever holds that address later may still accept one (D-6).
+   */
+  async endTeamPresenceOfPerson(userId: string, closedAt: Date, session: ClientSession): Promise<{ seatsEnded: number }> {
+    const person = new Types.ObjectId(userId);
+    const seats = await TeamMemberModel.find({ user_id: person, status: { $in: SEATED_TEAM_MEMBER_STATUSES } })
+      .session(session)
+      .exec();
+
+    let seatsEnded = 0;
+    for (const seat of seats) {
+      const ended = await TeamMemberModel.findOneAndUpdate(
+        { _id: seat._id, user_id: person, status: seat.status },
+        {
+          $set: {
+            status: 'removed',
+            ended_at: closedAt,
+            ended_reason: 'account_closed',
+            ended_note: null,
+            ended_by_user_id: person,
+            ended_by_source: 'platform',
+            ended_by_name: ANONYMISED_ROLE_NAME,
+          },
+          $unset: { is_member: 1 },
+        },
+        { new: true, session },
+      ).exec();
+      if (!ended) continue;
+      seatsEnded += 1;
+      await teamMemberEventRepository.record(
+        {
+          businessType: ended.business_type,
+          businessId: ended.business_id,
+          memberId: ended._id,
+          type: 'removed',
+          actor: { userId: person, source: 'platform', name: ANONYMISED_ROLE_NAME },
+          before: { status: seat.status },
+          after: { status: 'removed', reason: 'account_closed' },
+        },
+        session,
+      );
+      if (ended.business_type === 'agency') {
+        await emitViewerRevoked(
+          {
+            agencyId: String(ended.business_id),
+            viewerUserId: userId,
+            viewerTeamMemberId: String(ended._id),
+            reason: 'closed',
+          },
+          session,
+        );
+      }
+    }
+
+    // The person's name, wherever a team row snapshotted it. Ids stay (ADR-A02 D-1).
+    await TeamMemberModel.updateMany({ user_id: person }, { $set: { display_name: ANONYMISED_ROLE_NAME } }, { session }).exec();
+    await TeamMemberModel.updateMany({ suspended_by_user_id: person }, { $set: { suspended_by_name: ANONYMISED_ROLE_NAME } }, { session }).exec();
+    await TeamMemberModel.updateMany({ ended_by_user_id: person }, { $set: { ended_by_name: ANONYMISED_ROLE_NAME } }, { session }).exec();
+    await TeamMemberEventModel.updateMany(
+      { actor_user_id: person, actor_source: 'platform' },
+      { $set: { actor_name: ANONYMISED_ROLE_NAME } },
+      { session },
+    ).exec();
+    return { seatsEnded };
+  }
+
+  /**
+   * A BUSINESS is closing: end every `team_members` row it still has that is not `removed`.
+   *
+   * `RoleClosureService.confirm` has already refused, inside this transaction, while any row was
+   * active, suspended or a live invitation — so what this ends is EXPIRED invitations (nobody
+   * can accept them, but the owner could have resent one). Written for any non-removed row all
+   * the same, with `business_closed`, its event and — for an agency row with a person —
+   * `viewer.revoked`, so the closure never depends on the guard for the cut-off.
+   * `team_roles`, `team_member_events` and `team_activity` are KEPT (see the header).
+   */
+  private async retireTeam(
+    businessType: TeamBusinessType,
+    businessId: string,
+    actor: ManifestActor,
+    closedAt: Date,
+    session: ClientSession,
+  ): Promise<void> {
+    const rows = await TeamMemberModel.find({
+      business_type: businessType,
+      business_id: new Types.ObjectId(businessId),
+      status: { $ne: 'removed' },
+    }).session(session).exec();
+
+    for (const row of rows) {
+      const ended = await TeamMemberModel.findOneAndUpdate(
+        { _id: row._id, status: row.status },
+        {
+          $set: {
+            status: 'removed',
+            ended_at: closedAt,
+            ended_reason: 'business_closed',
+            ended_note: null,
+            ended_by_user_id: new Types.ObjectId(actor.userId),
+            ended_by_source: 'platform',
+            ended_by_name: null,
+            'invite.token_hash': null,
+          },
+          $unset: { is_member: 1 },
+        },
+        { new: true, session },
+      ).exec();
+      if (!ended) continue;
+      await teamMemberEventRepository.record(
+        {
+          businessType,
+          businessId,
+          memberId: ended._id,
+          type: row.status === 'invited' ? 'invite_revoked' : 'removed',
+          actor: { userId: actor.userId, source: 'platform', name: null },
+          before: { status: row.status },
+          after: { status: 'removed', reason: 'business_closed' },
+        },
+        session,
+      );
+      if (businessType === 'agency' && ended.user_id) {
+        await emitViewerRevoked(
+          { agencyId: businessId, viewerUserId: String(ended.user_id), viewerTeamMemberId: String(ended._id), reason: 'closed' },
+          session,
+        );
+      }
+    }
   }
 
   // ─── relationships (O-5) ───────────────────────────────────────────────────

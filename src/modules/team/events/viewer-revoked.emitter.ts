@@ -1,23 +1,33 @@
-import type { ClientSession } from 'mongoose';
+import { Types, type ClientSession } from 'mongoose';
+import { TeamMemberModel } from '../models/team-member.model';
+import { trackingOutboxEmitter } from '../../tracking-integration/services/tracking-outbox.emitter';
 
 /**
  * `viewer.revoked` — cut a removed or suspended AGENCY staff member off the live map at once
- * (TEAM-ACCOUNTS-PLAN D-10, WP-11a/11b).
+ * (TEAM-ACCOUNTS-PLAN D-10, WP-11b; the geo-tracker consumer is WP-11a, `afe5497`).
  *
- * ⚠ **A NO-OP TODAY.** TODO(WP-11b): write a `viewer.revoked` row through
- * `TrackingOutboxRepository.enqueue(..., session)` — array-form create, INSIDE the caller's
- * transaction — carrying `viewer_user_id` and `viewer_team_member_id`, and add both fields to
- * the explicit payload list in `tracking-dispatch.worker.ts`. It must not ship before WP-11a
- * (the geo-tracker consumer) is deployed: geo-tracker marks an unknown event type processed
- * and drops it, so a producer deployed first loses its first revocations for good.
+ * Writes one tracking-outbox row through `trackingOutboxEmitter.emitViewerRevoked` — the
+ * outbox's only writer — which reaches `TrackingOutboxRepository.enqueue`'s ARRAY-form create
+ * with the caller's `session`, so the row commits with the change it describes or not at all.
+ * The dispatcher sends it as exactly
+ * `{ eventId, type: 'viewer.revoked', viewerUserId, viewerTeamMemberId, occurredAt }`, and
+ * geo-tracker drops every watcher of that (user, tm) pair with `authorization_expired`.
  *
- * The call sites exist now so WP-11b changes ONE function rather than hunting for every place a
- * member stops having access. Callers today: the plan-quota seat step (`plan_quota`
- * suspensions of agency staff). WP-4 / WP-11b / WP-12 add the owner, admin, leave, role-change
- * and closure paths.
+ * ⚠ It must not reach a geo-tracker older than WP-11a: an unknown type is accepted with a 204
+ * and marked processed, so a revocation sent first is lost for good (plan § 6: R2 before R3).
  *
- * `session` is required already, for the reason `teamMemberEventRepository.record` gives: the
- * revocation must commit with the change it describes, or not at all.
+ * Callers, every one inside its transaction: the plan-quota seat step (`plan_quota`), the
+ * owner's suspend / remove, a member PATCH or a custom-role PATCH that loses `tracking.view`
+ * (WP-4), leave (`team-me`), and the account-closure cascade (WP-11b,
+ * `RoleClosureManifest.endTeamPresenceOfPerson`). WP-12 adds the administrator verbs.
+ *
+ * ── Agency staff only, checked against the row, not the caller ─────────────────
+ * Vendors have no live map, and an owner session carries no `tm` — so a revocation is only ever
+ * about an agency `team_members` row. The input names an agency but not a business TYPE, so the
+ * row is read back IN THE SESSION (it sees the caller's own write) and the event is written only
+ * when that row is an agency row of THAT agency held by THAT person. Anything else is ignored
+ * with a warning rather than thrown: the caller is removing someone, and a removal must not roll
+ * back because a revocation it did not need could not be written.
  */
 export interface ViewerRevokedInput {
   /** The agency (profile `_id`) the person lost access to. Vendor staff never reach here. */
@@ -26,12 +36,50 @@ export interface ViewerRevokedInput {
   viewerUserId: string;
   /** The `team_members._id` — the `tm` claim their staff sockets were opened with. */
   viewerTeamMemberId: string;
-  /** Why access ended — for the log line WP-11b may add; not part of the event contract yet. */
+  /** Why access ended. Stored on the outbox row (`reason`) for the operator; NOT sent on the wire. */
   reason: 'plan_quota' | 'owner' | 'admin' | 'removed' | 'left' | 'role_changed' | 'closed';
 }
 
+/** What the row check found — exported for `test:tracking-outbox`. */
+export type ViewerRevokedVerdict = 'emit' | 'not_found' | 'not_agency' | 'other_business' | 'other_person' | 'missing_ids';
+
+/** Pure: does this row justify a `viewer.revoked` for this input? */
+export function viewerRevokedVerdict(
+  input: Pick<ViewerRevokedInput, 'agencyId' | 'viewerUserId' | 'viewerTeamMemberId'>,
+  row: { business_type?: string | null; business_id?: unknown; user_id?: unknown } | null,
+): ViewerRevokedVerdict {
+  if (!input.agencyId || !input.viewerUserId || !input.viewerTeamMemberId) return 'missing_ids';
+  if (!row) return 'not_found';
+  if (row.business_type !== 'agency') return 'not_agency';
+  if (String(row.business_id) !== String(input.agencyId)) return 'other_business';
+  if (String(row.user_id) !== String(input.viewerUserId)) return 'other_person';
+  return 'emit';
+}
+
 export async function emitViewerRevoked(input: ViewerRevokedInput, session: ClientSession): Promise<void> {
-    // TODO(WP-11b): enqueue the `viewer.revoked` tracking-outbox row in `session`.
-    void input;
-    void session;
+    // Not caught: a read failing inside the transaction (a write conflict, a transient error) must
+    // abort it so `runInTransactionWithRetry` retries the whole change, revocation included.
+    const row = input.viewerTeamMemberId && Types.ObjectId.isValid(input.viewerTeamMemberId)
+        ? await TeamMemberModel.findById(input.viewerTeamMemberId)
+            .select('business_type business_id user_id')
+            .session(session)
+            .lean<{ business_type: string; business_id: unknown; user_id: unknown }>()
+            .exec()
+        : null;
+    const verdict = viewerRevokedVerdict(input, row);
+    if (verdict !== 'emit') {
+        console.warn(
+            `[viewer.revoked] not written (${verdict}) for team member ${input.viewerTeamMemberId || '∅'}, reason ${input.reason}`,
+        );
+        return;
+    }
+    await trackingOutboxEmitter.emitViewerRevoked(
+        {
+            agencyId: String(input.agencyId),
+            viewerUserId: String(input.viewerUserId),
+            viewerTeamMemberId: String(input.viewerTeamMemberId),
+            reason: input.reason,
+        },
+        session,
+    );
 }

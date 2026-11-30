@@ -2869,6 +2869,18 @@ also the one hop with no alarm.
 
 Plus `agentActionAuditService.emitShipmentTransition(doc, role, session)` at the first two.
 
+**One event type, `viewer.revoked` (team accounts, WP-11b), is about a VIEWER, not an agent, and its write sites are outside the nine.** One
+agency staff session lost tracking access; the row carries `viewer_user_id` +
+`viewer_team_member_id` and no verdict, and the dispatcher sends **exactly** `eventId`, `type`,
+`viewerUserId`, `viewerTeamMemberId`, `occurredAt` (`buildTrackingDispatchPayload`, exported and
+pure). Its one door is `team/events/viewer-revoked.emitter.ts` → `emitViewerRevoked(input,
+session)` (session REQUIRED; it reads the `team_members` row back in the session and writes only
+for an agency row of that agency held by that person). Callers: the team verbs (suspend, remove,
+member/role PATCH losing `tracking.view`, leave), the plan-quota seat step, and the closure
+manifest (`endTeamPresenceOfPerson`, `retireTeam`). ⚠ geo-tracker's consumer (`afe5497`) must be
+deployed first — an older one marks the unknown type processed and the revocation is lost.
+Contract: `api-doc/tracking/live-tracking.md` § The outbox event types.
+
 ⚠ **`_emitTrackingStatusChanged` (and the identically-named method on `ShipmentAssignmentService`)
 is now BUS-ONLY.** Both keep their names and their `eventBus.publish` because in-process consumers
 need the event — the customer notification stack and `assignment-event-subscriber.ts` — but neither

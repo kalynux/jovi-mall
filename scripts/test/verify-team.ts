@@ -25,7 +25,12 @@
  * the address mismatch, seats incl. pending invitations, custom roles (owner-only key refused,
  * role in use refused), revoke, resend, decline, suspend / reinstate (and the two reinstatements
  * an owner may not do), removal on the next request, leave, a pending role closure, the WhatsApp
- * gate, and the expired-invitation re-invite. Mail goes to the CONSOLE provider (forced below):
+ * gate, and the expired-invitation re-invite. § 9 (WP-11b) proves the closure rules and the
+ * `viewer.revoked` producer: one outbox row per agency removal (none for a vendor), abort ⇒ no
+ * row, the five-key body and its HMAC captured off the wire by a FAKE geo-tracker on
+ * 127.0.0.1:${VERIFY_TEAM_GEO_PORT ?? 18977}, the role-closure refusal on request (through the
+ * real admin door) and on a confirm after a late invitation, a staff member's account closure
+ * ending every seat, and an owner's account closure refused. Mail goes to the CONSOLE provider (forced below):
  * invitation tokens are never returned by the API, so the suite plants a known one on the row
  * after each invite — exactly what reading the link out of the message would give.
  *
@@ -53,6 +58,14 @@ process.env.STOREFRONT_URL = 'https://shop.verify.test';
 // nothing — and WhatsApp invitations are proven OFF by default.
 process.env.MAIL_PROVIDER = 'console';
 process.env.TEAM_WHATSAPP_INVITES_ENABLED = 'false';
+// WP-11b: the tracking dispatcher POSTs to a FAKE geo-tracker this suite runs on 127.0.0.1, so the
+// `viewer.revoked` body is captured off the wire, signature included. Set before the imports: the
+// integration config is frozen at load. Nothing starts the dispatcher on its own — § 9 drains once.
+const GEO_FAKE_PORT = Number(process.env.VERIFY_TEAM_GEO_PORT || 18977);
+process.env.GEO_TRACKER_BASE_URL = `http://127.0.0.1:${GEO_FAKE_PORT}`;
+process.env.GEO_TRACKER_WEBHOOK_SECRET = 'verify-team-webhook-hmac-secret-0123456789';
+// WP-11b: the administrator's role-closure request goes through the real `requireAdminCaller` door.
+process.env.INTERNAL_ADMIN_SERVICE_TOKEN = 'verify-team-internal-admin-token-0123456789abcdef';
 
 import http from 'http';
 import bcrypt from 'bcrypt';
@@ -75,6 +88,10 @@ import { PricingPlanModel } from '../../src/modules/billing/models/pricing-plan.
 import { SubscriberPlanModel } from '../../src/modules/billing/models/subscriber-plan.model';
 import { RoleClosureRequestModel } from '../../src/modules/role-closure/models/role-closure-request.model';
 import { generateInviteToken, hashInviteToken } from '../../src/modules/team/domain/team-invitation';
+import crypto from 'crypto';
+import { TrackingOutboxModel } from '../../src/modules/tracking-integration/models/tracking-outbox.model';
+import { buildTrackingDispatchPayload, trackingDispatchWorker } from '../../src/modules/tracking-integration/workers/tracking-dispatch.worker';
+import { emitViewerRevoked } from '../../src/modules/team/events/viewer-revoked.emitter';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27117/?replicaSet=rs0';
 const DB_NAME = 'verify_team';
@@ -434,6 +451,7 @@ async function run(): Promise<void> {
     crossType.status === 401 && codeOf(crossType) === 'AUTH_TEAM_SESSION_INVALID');
 
   await runTeamApi();
+  await runClosureAndRevocation();
 }
 
 // ── § 8 · The team API and invitations (WP-4) ────────────────────────────────
@@ -741,6 +759,247 @@ async function runTeamApi(): Promise<void> {
     agencySeats.status === 200 && agencySeats.body.data?.limit === 3 && agencySeats.body.data?.members === 1);
 }
 
+// ── § 9 · Closure rules and the viewer.revoked producer (WP-11b) ─────────────
+
+const R = {
+  owner: new Types.ObjectId(), agency: new Types.ObjectId(), phone: '+237690000120',
+  // W: a customer who is staff of agency R AND of vendor Q — closes their own account.
+  w: new Types.ObjectId(), wCustomer: new Types.ObjectId(), wPhone: '+237690000121',
+  rowWR: new Types.ObjectId(), rowWQ: new Types.ObjectId(),
+  // X: staff of agency R the owner removes; also a vendor seat at Q the owner of Q removes.
+  x: new Types.ObjectId(), xPhone: '+237690000122', rowXR: new Types.ObjectId(), rowXQ: new Types.ObjectId(),
+  // U: owns a vendor PROFILE while `users.roles` says only customer (the backstop case).
+  u: new Types.ObjectId(), uCustomer: new Types.ObjectId(), uVendor: new Types.ObjectId(), uPhone: '+237690000123',
+  admin: new Types.ObjectId(),
+};
+const ADMIN_HEADERS = {
+  'X-Service-Token': process.env.INTERNAL_ADMIN_SERVICE_TOKEN as string,
+  'X-Actor-Id': String(R.admin),
+  'X-Actor-Name': 'Verify Admin',
+};
+
+/** The fake geo-tracker: records every POST, answers 204 like the real one. */
+interface Captured { path: string; body: string; signature: string | undefined }
+function startFakeGeoTracker(captured: Captured[]): Promise<http.Server> {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        captured.push({ path: req.url ?? '', body, signature: req.headers['x-node-signature'] as string | undefined });
+        res.statusCode = 204;
+        res.end();
+      });
+    });
+    server.listen(GEO_FAKE_PORT, '127.0.0.1', () => resolve(server));
+  });
+}
+
+async function adminCall(method: string, path: string, body?: unknown): Promise<Reply> {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...ADMIN_HEADERS },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : {}, cookies: {} };
+}
+
+const revokedRows = () => TrackingOutboxModel.find({ type: 'viewer.revoked' }).lean();
+
+async function seedClosure(): Promise<void> {
+  const hash = await bcrypt.hash(PASSWORD, 10);
+  await UserModel.create([
+    { _id: R.owner, login_phone: R.phone, password_hash: hash, roles: ['agency'], status: 'active' },
+    { _id: R.w, login_phone: R.wPhone, password_hash: hash, roles: ['customer'], status: 'active' },
+    { _id: R.x, login_phone: R.xPhone, password_hash: hash, roles: [], status: 'active' },
+    { _id: R.u, login_phone: R.uPhone, password_hash: hash, roles: ['customer'], status: 'active' },
+  ]);
+  await DeliveryAgencyModel.create([{ _id: R.agency, user_id: R.owner, display_name: 'Owner R', phone: R.phone }]);
+  // `headquarters_addresses` present (the schema default): the closure's `$[]` update needs the path.
+  await AgencyMagazinModel.collection.insertOne({ agency_id: R.agency, name: 'Verify Agency R', headquarters_addresses: [] });
+  await CustomerModel.create([
+    { _id: R.wCustomer, user_id: R.w, name: 'Staff W', phone: R.wPhone },
+    { _id: R.uCustomer, user_id: R.u, name: 'Owner U', phone: R.uPhone },
+  ]);
+  await VendorModel.create([{ _id: R.uVendor, user_id: R.u, display_name: 'Owner U', phone: R.uPhone, kind: 'seller' }]);
+  await TeamMemberModel.create([
+    { ...teamRow(R.rowWR, 'agency', R.agency, R.w, 'dispatcher'), display_name: 'Staff W' },
+    { ...teamRow(R.rowWQ, 'vendor', Q.vendor, R.w, 'support'), display_name: 'Staff W' },
+    teamRow(R.rowXR, 'agency', R.agency, R.x, 'dispatcher'),
+    teamRow(R.rowXQ, 'vendor', Q.vendor, R.x, 'support'),
+  ]);
+  // U's vendor has one LIVE invitation and nothing else.
+  await TeamMemberModel.create([{
+    business_type: 'vendor', business_id: R.uVendor, user_id: null, status: 'invited',
+    roles: [{ kind: 'preset', key: 'support' }], scope: { all: true, locations: [], include_unlocated: true },
+    invite: { channel: 'email', address: 'u-invitee@verify.test', token_hash: hashInviteToken(generateInviteToken()), expires_at: new Date(Date.now() + 86_400_000), sent_at: new Date(), invited_by_user_id: R.u },
+  }]);
+}
+
+async function runClosureAndRevocation(): Promise<void> {
+  console.log('\n▶ 9. Closure rules and the viewer.revoked producer (WP-11b)');
+  await seedClosure();
+  await TrackingOutboxModel.deleteMany({});
+
+  const rLogin = await call('POST', '/api/auth/login', { body: { identifier: R.phone, password: PASSWORD } });
+  const rc = cookieHeader(rLogin.cookies);
+  await assert('the agency owner signs in', () => rLogin.status === 200 && rLogin.body.data?.role === 'agency');
+
+  // ── removal of an AGENCY staff member: exactly one row, the right ids ──
+  const removeX = await call('DELETE', `/api/agency/team/members/${R.rowXR}`, { cookie: rc, body: { reason: 'verify' } });
+  const afterRemove = await revokedRows();
+  await assert('⛔ removing an agency staff member writes EXACTLY ONE viewer.revoked row with the right ids', () =>
+    removeX.status === 200 && afterRemove.length === 1
+    && afterRemove[0].viewer_user_id === String(R.x) && afterRemove[0].viewer_team_member_id === String(R.rowXR)
+    && afterRemove[0].agency_id === String(R.agency) && afterRemove[0].status === 'pending'
+    && afterRemove[0].shipment_id === null && afterRemove[0].agent_id === null && afterRemove[0].tracking_allowed === null);
+  await assert('…committed with the removal itself (the row is removed, its event written)', async () => {
+    const row = await TeamMemberModel.findById(R.rowXR).lean();
+    return row?.status === 'removed' && row?.ended_reason === 'removed_by_owner'
+      && (await TeamMemberEventModel.countDocuments({ member_id: R.rowXR, type: 'removed' })) === 1;
+  });
+
+  const qLogin = await call('POST', '/api/auth/login', { body: { identifier: Q.phone, password: PASSWORD } });
+  const removeXQ = await call('DELETE', `/api/vendor/team/members/${R.rowXQ}`, { cookie: cookieHeader(qLogin.cookies), body: { reason: 'verify' } });
+  await assert('removing a VENDOR staff member writes none (vendors have no live map)', async () =>
+    removeXQ.status === 200 && (await revokedRows()).length === 1);
+
+  // ── the door writes INSIDE the caller's transaction ──
+  await assert('the door in an ABORTED transaction leaves no row; in a COMMITTED one, exactly one', async () => {
+    const aborted = await mongoose.startSession();
+    try {
+      await aborted.withTransaction(async () => {
+        await emitViewerRevoked({ agencyId: String(R.agency), viewerUserId: String(R.w), viewerTeamMemberId: String(R.rowWR), reason: 'owner' }, aborted);
+        throw new Error('deliberate abort');
+      });
+    } catch { /* expected */ } finally { await aborted.endSession(); }
+    const afterAbort = (await revokedRows()).filter((r) => r.viewer_team_member_id === String(R.rowWR)).length;
+    const committed = await mongoose.startSession();
+    try {
+      await committed.withTransaction(async () => {
+        await emitViewerRevoked({ agencyId: String(R.agency), viewerUserId: String(R.w), viewerTeamMemberId: String(R.rowWR), reason: 'owner' }, committed);
+      });
+    } finally { await committed.endSession(); }
+    const rows = (await revokedRows()).filter((r) => r.viewer_team_member_id === String(R.rowWR));
+    await TrackingOutboxModel.deleteMany({ _id: { $in: rows.map((r) => r._id) } });
+    return afterAbort === 0 && rows.length === 1;
+  });
+  await assert('…and ignores a mismatched person (the row is read back in the session)', async () => {
+    const s = await mongoose.startSession();
+    try {
+      await s.withTransaction(async () => {
+        await emitViewerRevoked({ agencyId: String(R.agency), viewerUserId: String(R.x), viewerTeamMemberId: String(R.rowWR), reason: 'owner' }, s);
+      });
+    } finally { await s.endSession(); }
+    return (await revokedRows()).length === 1;
+  });
+
+  // ── the dispatched body, off the wire ──
+  const captured: Captured[] = [];
+  const geo = await startFakeGeoTracker(captured);
+  try {
+    const ran = await trackingDispatchWorker.drainOnce();
+    const sent = captured.filter((c) => c.path === '/webhooks/node' && JSON.parse(c.body).type === 'viewer.revoked');
+    const wire = sent[0] ? JSON.parse(sent[0].body) : {};
+    await assert('⛔ the dispatched body is EXACTLY { eventId, type, viewerUserId, viewerTeamMemberId, occurredAt }', () =>
+      ran && sent.length === 1
+      && JSON.stringify(Object.keys(wire)) === JSON.stringify(['eventId', 'type', 'viewerUserId', 'viewerTeamMemberId', 'occurredAt'])
+      && wire.eventId === afterRemove[0].event_id && wire.type === 'viewer.revoked'
+      && wire.viewerUserId === String(R.x) && wire.viewerTeamMemberId === String(R.rowXR)
+      && !Number.isNaN(Date.parse(wire.occurredAt)));
+    await assert('…HMAC-SHA256 over the raw body with the shared secret, and the builder produces the same bytes', () => {
+      const expected = crypto.createHmac('sha256', process.env.GEO_TRACKER_WEBHOOK_SECRET as string).update(sent[0]?.body ?? '').digest('hex');
+      return sent[0]?.signature === expected
+        && JSON.stringify(buildTrackingDispatchPayload(afterRemove[0] as never)) === sent[0]?.body;
+    });
+    await assert('…and the row is marked sent after the 204', async () =>
+      (await TrackingOutboxModel.findOne({ event_id: afterRemove[0].event_id }).lean())?.status === 'sent');
+  } finally {
+    await new Promise<void>((resolve) => geo.close(() => resolve()));
+  }
+
+  // ── role closure with staff remaining: refused on REQUEST (admin door, details intact) ──
+  const reqWithStaff = await adminCall('POST', `/api/internal/admin/users/${R.owner}/roles/agency/closure`, { reason: 'Owner asked by email' });
+  await assert('⛔ a role-closure REQUEST while staff remain → 409 TEAM_MEMBERS_REMAIN { members: 1 } through the admin door; nothing created', async () =>
+    reqWithStaff.status === 409 && codeOf(reqWithStaff) === 'TEAM_MEMBERS_REMAIN'
+    && JSON.stringify(reqWithStaff.body.error?.details) === JSON.stringify({ members: 1 })
+    && (reqWithStaff.body.error as Record<string, unknown> | undefined)?.category === 'conflict'
+    && (await RoleClosureRequestModel.countDocuments({ user_id: R.owner })) === 0);
+
+  // ── a staff member closes their own account: every seat ends, viewer.revoked for the agency one ──
+  const wLogin = await call('POST', '/api/auth/login', { body: { identifier: R.wPhone, password: PASSWORD, workspaceId: 'own:customer' } });
+  const wClose = await call('POST', '/api/me/close', { cookie: cookieHeader(wLogin.cookies), body: { confirm: 'CLOSE MY ACCOUNT' } });
+  await assert('a staff member (customer + two seats) closes their account → 200', () =>
+    wLogin.status === 200 && wLogin.body.data?.role === 'customer' && wClose.status === 200);
+  await assert('⛔ …BOTH seats are removed (account_closed) with a removed event each, in the closure', async () => {
+    const [ra, rv] = await Promise.all([TeamMemberModel.findById(R.rowWR).lean(), TeamMemberModel.findById(R.rowWQ).lean()]);
+    const events = await TeamMemberEventModel.find({ member_id: { $in: [R.rowWR, R.rowWQ] }, type: 'removed' }).lean();
+    return ra?.status === 'removed' && ra?.ended_reason === 'account_closed' && ra?.is_member === undefined
+      && rv?.status === 'removed' && rv?.ended_reason === 'account_closed'
+      && events.length === 2 && events.every((e) => (e.after as Record<string, unknown>)?.reason === 'account_closed');
+  });
+  await assert('…viewer.revoked for the AGENCY seat only', async () => {
+    const forW = (await revokedRows()).filter((r) => r.viewer_user_id === String(R.w));
+    return forW.length === 1 && forW[0].viewer_team_member_id === String(R.rowWR) && forW[0].status === 'pending';
+  });
+  await assert('…and the person\'s name is gone from the team rows (ids kept)', async () => {
+    const rows = await TeamMemberModel.find({ user_id: R.w }).lean();
+    return rows.length === 2 && rows.every((r) => r.display_name === 'Closed account');
+  });
+
+  // ── no staff left: the request goes through; an invitation slipped in before the confirm is refused ──
+  const req = await adminCall('POST', `/api/internal/admin/users/${R.owner}/roles/agency/closure`, { reason: 'Owner asked by email' });
+  await assert('with no staff left the request is created (201)', () => req.status === 201);
+  const blockedInvite = await call('POST', '/api/agency/team/invitations', {
+    cookie: rc, body: { channel: 'email', address: 'late@verify.test', roles: [{ kind: 'preset', key: 'support' }], scope: { all: true } },
+  });
+  await assert('(WP-4) an invitation while the request is pending → 409 ROLE_CLOSURE_ALREADY_PENDING', () =>
+    blockedInvite.status === 409 && codeOf(blockedInvite) === 'ROLE_CLOSURE_ALREADY_PENDING');
+  // The race the WP-4 guard cannot close (it reads outside any transaction): a live invitation
+  // written between the request and the confirm.
+  const lateId = new Types.ObjectId();
+  await TeamMemberModel.create([{
+    _id: lateId, business_type: 'agency', business_id: R.agency, user_id: null, status: 'invited',
+    roles: [{ kind: 'preset', key: 'support' }], scope: { all: true, locations: [], include_unlocated: true },
+    invite: { channel: 'email', address: 'late@verify.test', token_hash: hashInviteToken(generateInviteToken()), expires_at: new Date(Date.now() + 86_400_000), sent_at: new Date(), invited_by_user_id: R.owner },
+  }]);
+  const confirmLate = await call('POST', '/api/me/closure-request/confirm', { cookie: rc, body: { confirm: 'CLOSE MY ACCOUNT' } });
+  await assert('⛔ a CONFIRM after a staff invite → 409 TEAM_MEMBERS_REMAIN { members: 1 }; the request stays pending, the agency open', async () => {
+    const request = await RoleClosureRequestModel.findOne({ user_id: R.owner, role: 'agency' }).lean();
+    const agency = await DeliveryAgencyModel.findById(R.agency).lean();
+    return confirmLate.status === 409 && codeOf(confirmLate) === 'TEAM_MEMBERS_REMAIN'
+      && JSON.stringify(confirmLate.body.error?.details) === JSON.stringify({ members: 1 })
+      && request?.status === 'pending' && !agency?.closed_at;
+  });
+
+  // Once that invitation has EXPIRED it holds nothing open, and the closure retires it.
+  await TeamMemberModel.updateOne({ _id: lateId }, { $set: { 'invite.expires_at': new Date(Date.now() - 1000) } });
+  const confirmOk = await call('POST', '/api/me/closure-request/confirm', { cookie: rc, body: { confirm: 'CLOSE MY ACCOUNT' } });
+  await assert('an EXPIRED invitation does not block: the confirm closes the agency (200)', async () => {
+    const agency = await DeliveryAgencyModel.findById(R.agency).lean();
+    return confirmOk.status === 200 && !!agency?.closed_at;
+  });
+  await assert('…and retires it: removed (business_closed), token hash nulled, invite_revoked event; history kept', async () => {
+    const late = await TeamMemberModel.findById(lateId).lean();
+    const historyKept = (await TeamMemberModel.countDocuments({ business_id: R.agency })) === 3
+      && (await TeamMemberEventModel.countDocuments({ business_id: R.agency })) >= 3;
+    return late?.status === 'removed' && late?.ended_reason === 'business_closed' && late?.invite?.token_hash === null
+      && (await TeamMemberEventModel.countDocuments({ member_id: lateId, type: 'invite_revoked' })) === 1 && historyKept;
+  });
+
+  // ── account closure of an owner with staff ──
+  const qClose = await call('POST', '/api/me/close', { cookie: cookieHeader(qLogin.cookies), body: { confirm: 'CLOSE MY ACCOUNT' } });
+  await assert('an owner signed in as their business is refused account closure (422 ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE, unchanged)', () =>
+    qClose.status === 422 && codeOf(qClose) === 'ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE');
+  const uLogin = await call('POST', '/api/auth/login', { body: { identifier: R.uPhone, password: PASSWORD } });
+  const uClose = await call('POST', '/api/me/close', { cookie: cookieHeader(uLogin.cookies), body: { confirm: 'CLOSE MY ACCOUNT' } });
+  await assert('⛔ an account that OWNS a business with staff (here a live invitation) → 409 TEAM_MEMBERS_REMAIN { members: 1 }; still active', async () =>
+    uLogin.status === 200 && uClose.status === 409 && codeOf(uClose) === 'TEAM_MEMBERS_REMAIN'
+    && JSON.stringify(uClose.body.error?.details) === JSON.stringify({ members: 1 })
+    && (await UserModel.findById(R.u).lean())?.status === 'active');
+}
+
 async function main(): Promise<void> {
   const uri = CLI_MONGO_URI ?? DEFAULT_URI;
   if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$|\?)/.test(uri)) {
@@ -757,6 +1016,8 @@ async function main(): Promise<void> {
       // WP-4: the unique indexes are correctness here (one seat per person, one live invitation
       // per address, one role per name) — autoIndex builds them silently, so build them now.
       TeamRoleModel, TeamMemberEventModel, PricingPlanModel, SubscriberPlanModel, RoleClosureRequestModel,
+      // WP-11b: `event_id` is unique (geo-tracker dedups on it).
+      TrackingOutboxModel,
     ]) {
       await (model as typeof UserModel).createCollection();
       await (model as typeof UserModel).syncIndexes();

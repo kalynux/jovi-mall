@@ -84,6 +84,7 @@ tokens are already dead (see *What happens to your session*, below).
 | 401 | `AUTH_MISSING_TOKEN` / `AUTH_TOKEN_EXPIRED` | |
 | 404 | `USER_NOT_FOUND` / `CUSTOMER_NOT_FOUND` | |
 | 409 | `USER_STATUS_CONFLICT` | The account is not `active` — most often, it was already closed by a request that raced this one |
+| 409 | `TEAM_MEMBERS_REMAIN` | The account **owns** a vendor or agency business that still has staff (an `active` or `suspended` team member, or an invitation that has not expired). `details.members` is how many. See [Staff seats](#staff-seats-end-with-the-account) |
 | 422 | `ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE` | The account holds a role beyond `customer`. `details.blockingRoles` names them |
 | 422 | `ACCOUNT_CLOSURE_ORDERS_IN_FLIGHT` | Orders are still moving. `details.activeOrderCount` says how many. An order counts when it is neither **completed** (`completion.confirmedAt` set — confirmed by the customer, by the COD code, or by the auto-confirm sweep) nor `fulfilled` / `cancelled` / `returned`, **or** it is under a dispute hold. A `delivered` order the customer has not yet confirmed still counts; a confirmed one never does (fixed 2026-10-09 — confirmed physical orders, which stay at `delivered`, used to block forever) |
 
@@ -111,6 +112,27 @@ be given a code for.
 An order counts as in flight when its `fulfillment_status` is anything other than `fulfilled`,
 `cancelled` or `returned`, **or** it is under a dispute hold. Tell the customer to come back
 when their orders finish, and show the count.
+
+### Staff seats end with the account
+
+*Team accounts (D-8/Q-9, 2026-11).* Two rules, one per side of a team:
+
+- **An owner whose business still has staff is refused** with `409 TEAM_MEMBERS_REMAIN`,
+  `details: { members }` — the same refusal role closure gives. In practice an owner already
+  hears `ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE` first, because owning a shop or an agency means
+  holding the `vendor` / `agency` role; the staff check is keyed on the business the account
+  **owns**, so it holds even if the two ever disagree. Staff have to be removed (and invitations
+  withdrawn) from the team screen before the business, and then the account, can close.
+- **A person who works as staff for other businesses** loses every seat when the account
+  closes, in the same transaction: each `active` or `suspended` seat becomes `removed` with
+  reason `account_closed`, the business's team history records it, and the person's name on
+  those team rows becomes *Closed account*. For an **agency** seat, geo-tracker is told at once
+  (`viewer.revoked`, see below), so the person is cut off the live map immediately.
+  Invitations addressed to the person's email or phone are left alone — they name an address,
+  not this account.
+
+A staff-only account (created through an invitation, `roles: []`) has no customer profile and
+cannot reach this endpoint; it can still **leave** each team.
 
 ---
 
@@ -150,6 +172,13 @@ Anonymising here does not reach the second service. It does not have to —
 records the position and the evidence for it: geo-tracker stores **no customer identity at
 all**, and the one customer-derived value it holds (the drop-off coordinate on a live tracking
 session) never reaches Postgres and dies with the session.
+
+**One exception since team accounts (WP-11b):** if the person held an **agency staff** seat,
+the closure writes a `viewer.revoked` outbox row in its transaction, and geo-tracker drops that
+staff session's watchers and cached permissions. The event carries two ids (`viewerUserId`,
+`viewerTeamMemberId`) and no identity; geo-tracker stores only the event id and type for dedup.
+It is a revocation, not an anonymisation request — geo-tracker still holds nothing to anonymise.
+([live-tracking.md § viewer.revoked](../tracking/live-tracking.md#viewerrevoked--a-staff-member-cut-off-the-live-map-team-accounts))
 
 ---
 

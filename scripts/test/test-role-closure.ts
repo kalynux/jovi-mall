@@ -30,6 +30,10 @@ import {
     ROLE_CLOSURE_CONFIRMATION_PHRASE,
 } from '../../src/modules/role-closure/role-closure.validators';
 import { effectiveStatus } from '../../src/modules/role-closure/role-closure.dto';
+import { teamBusinessTypeOfRole, teamMembersRemainError } from '../../src/modules/role-closure/services/team-closure.guard';
+import { AppError } from '../../src/core/errors';
+import { ERROR_CATEGORIES } from '../../src/core/error-category';
+import { projectDetails } from '../../src/core/error-detail-policy';
 
 let passed = 0;
 let failed = 0;
@@ -248,7 +252,84 @@ function main(): void {
     assert('the user\'s view names no administrator', () =>
         !/requestedBy|requested_by/.test(span(code('modules/role-closure/role-closure.dto.ts'), 'export function toSelfRoleClosureDto', '\n}\n')));
 
-    console.log('\n10. The index');
+    console.log('\n10. Team accounts — a business with staff cannot close (D-8/Q-9, WP-11b)');
+
+    assert('only vendor and agency own a team; customer and agent have none', () =>
+        teamBusinessTypeOfRole('vendor') === 'vendor' && teamBusinessTypeOfRole('agency') === 'agency'
+        && teamBusinessTypeOfRole('customer') === null && teamBusinessTypeOfRole('agent') === null);
+
+    assert('no staff ⇒ no refusal', () => teamMembersRemainError(0) === null);
+    assert('staff ⇒ 409 TEAM_MEMBERS_REMAIN with details.members', () => {
+        const error = teamMembersRemainError(3) as AppError;
+        return error.code === 'TEAM_MEMBERS_REMAIN' && error.statusCode === 409
+            && JSON.stringify(error.details) === JSON.stringify({ members: 3 });
+    });
+    assert('…a `conflict`, so the boundary passes details.members to the client (and to wi-admin)', () => {
+        const error = teamMembersRemainError(2) as AppError;
+        return error.category === ERROR_CATEGORIES.CONFLICT
+            && JSON.stringify(projectDetails(error.category, error.details)) === JSON.stringify({ members: 2 });
+    });
+
+    const guardSrc = code('modules/role-closure/services/team-closure.guard.ts');
+    assert('the guard counts with the shared filter (active, suspended, LIVE invitations)', () =>
+        guardSrc.includes('teamMemberRepository.countRemaining(businessType, businessId, now, session)'));
+
+    const requestSpan = span(service, 'async request(', 'async cancel(');
+    assert('request refuses on staff BEFORE the blockers and before the create', () => {
+        const team = requestSpan.indexOf('this.teamGuard(role, roleEntityId, now)');
+        return team > -1 && team < requestSpan.indexOf('this.blockers.evaluate(')
+            && team < requestSpan.indexOf('this.requests.create(');
+    });
+
+    assert('confirm refuses on staff BEFORE the transaction (the readable refusal)…', () => {
+        const team = confirm.indexOf('this.teamGuard(role, roleEntityId, new Date())');
+        return team > -1 && team < confirm.indexOf('runInTransaction(');
+    });
+    assert('…and AGAIN inside it, in the session, right after the request CAS (an invite may land in between)', () => {
+        const tx = span(confirm, 'runInTransaction(', 'const outcome');
+        const cas = tx.indexOf('this.requests.confirm(');
+        const team = tx.indexOf('this.teamGuard(role, roleEntityId, closedAt, session)');
+        return cas > -1 && team > cas && team < tx.indexOf('this.manifest.close');
+    });
+
+    const teamService = code('modules/team/services/team-management.service.ts');
+    assert('(WP-4) invitations AND resends are refused while a closure request is pending', () => {
+        const guardBody = span(teamService, 'private async assertNoPendingClosure(', '\n  }\n');
+        return guardBody.includes('ROLE_CLOSURE_ALREADY_PENDING')
+            && (teamService.match(/await this\.assertNoPendingClosure\(ctx\);/g) ?? []).length >= 2;
+    });
+
+    const vendorClose = span(manifest, 'async closeVendor(', '\n  }\n');
+    const agencyClose = span(manifest, 'async closeAgency(', '\n  }\n');
+    assert('a vendor AND an agency closure retire the team in the session', () =>
+        vendorClose.includes("await this.retireTeam('vendor', vendorId, actor, closedAt, session)")
+        && agencyClose.includes("await this.retireTeam('agency', agencyId, actor, closedAt, session)"));
+
+    const retire = span(manifest, 'private async retireTeam(', '\n  }\n');
+    assert('retireTeam ends every non-removed row with business_closed and nulls the token hash', () =>
+        retire.includes("status: { $ne: 'removed' }") && retire.includes("ended_reason: 'business_closed'")
+        && retire.includes("'invite.token_hash': null") && /\{ _id: row\._id, status: row\.status \}/.test(retire));
+    assert('…with an event per row, and viewer.revoked for an agency row with a person, in the session', () =>
+        /teamMemberEventRepository\.record\([\s\S]*?session,?\s*\)/.test(retire)
+        && /businessType === 'agency' && ended\.user_id[\s\S]{0,40}emitViewerRevoked\(\s*\{[\s\S]*?\},\s*session,?\s*\)/.test(retire));
+    assert('team HISTORY is kept: nothing in the manifest deletes a team collection', () =>
+        !/Team(Member|MemberEvent|Role|Activity)Model\.delete/.test(manifest)
+        && !/TeamRoleModel|TeamActivityModel/.test(manifest.split('\n').filter((l) => l.startsWith('import')).join('\n')));
+
+    assert('the last-role branch ends the person\'s staff seats elsewhere, after the account closes', () =>
+        lastRole.includes('await this.endTeamPresenceOfPerson(userId, closedAt, session)')
+        && lastRole.indexOf('anonymiseUser(') < lastRole.indexOf('endTeamPresenceOfPerson('));
+
+    const manifestRaw = read('modules/role-closure/role-closure.manifest.ts');
+    assert('the manifest header classifies all four team collections', () =>
+        ['team_members', 'team_member_events', 'team_roles', 'team_activity'].every((c) => manifestRaw.includes(`*   ${c}`)));
+
+    const doc = read('../api-doc/me/role-closure.md');
+    assert('the api-doc names the refusal on both doors', () =>
+        doc.includes('TEAM_MEMBERS_REMAIN') && doc.includes('details.members')
+        && read('../api-doc/admin/internal-service-api.md').includes('`TEAM_MEMBERS_REMAIN`'));
+
+    console.log('\n11. The index');
 
     const model = code('modules/role-closure/models/role-closure-request.model.ts');
     const migration = read('../scripts/migrate-role-closure-indexes.ts');

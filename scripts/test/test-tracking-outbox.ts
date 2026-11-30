@@ -192,6 +192,20 @@ const CALLER_TRANSACTION_SITES: Array<{
  */
 const DECLARED_NON_TRANSACTIONAL = 'modules/agents/workers/tracking-allow-reconcile.worker.ts';
 
+/**
+ * `viewer.revoked` (team accounts, WP-11b) has ONE door into the emitter — the team module's
+ * `emitViewerRevoked(input, session)` — and many callers, each opening its own transaction (or
+ * being handed one). §7 holds every caller to the rule the lexical scan above applies to the
+ * shipment sites, discovered AND declared, so a new caller fails until it is written down here.
+ */
+const VIEWER_REVOKED_DOOR = 'modules/team/events/viewer-revoked.emitter.ts';
+const VIEWER_REVOKED_CALLERS: Array<{ file: string; calls: number; what: string }> = [
+  { file: 'modules/plan-quota/domain/services/plan-quota-enforcement.service.ts', calls: 1, what: 'the plan-quota seat step (plan_quota suspensions)' },
+  { file: 'modules/team/services/team-management.service.ts', calls: 4, what: 'member PATCH, suspend, remove, custom-role PATCH (revokeLostTrackingForRole)' },
+  { file: 'modules/team/services/team-me.service.ts', calls: 1, what: 'leave' },
+  { file: 'modules/role-closure/role-closure.manifest.ts', calls: 2, what: 'account closure (endTeamPresenceOfPerson), business closure (retireTeam)' },
+];
+
 // An in-memory stand-in for the outbox repository — records rows AND the session it was
 // handed, because "the session is forwarded" is half of what §4 exists to prove.
 class FakeOutbox {
@@ -280,6 +294,8 @@ async function main(): Promise<void> {
       ...WRITE_SITES.map((s) => s.file),
       ...CALLER_TRANSACTION_SITES.map((s) => s.file),
       DECLARED_NON_TRANSACTIONAL,
+      // `viewer.revoked`'s one door (WP-11b). Its callers' transactions are held by §7.
+      VIEWER_REVOKED_DOOR,
     ]);
     const stray: string[] = [];
     walk(SRC, (abs, rel) => {
@@ -599,6 +615,9 @@ async function main(): Promise<void> {
     return input.actorRole === 'system' && input.trackingAllowed === false;
   });
 
+  // ── §7 ─────────────────────────────────────────────────────────────────────
+  await viewerRevokedCases(SESSION);
+
   // ── §6 ─────────────────────────────────────────────────────────────────────
   if (process.env.TRACKING_OUTBOX_DB === '1') {
     await integrationCase();
@@ -612,6 +631,216 @@ async function main(): Promise<void> {
   // suite prints its result and then hangs forever, which in CI reads as a broken build
   // rather than a passing one.
   process.exit(failed > 0 ? 1 : 0);
+}
+
+/**
+ * §7 — `viewer.revoked` (team accounts, D-10 / WP-11b).
+ *
+ * The wire contract is geo-tracker's (`afe5497`, `api-doc/webhooks.md` § viewer.revoked):
+ * `{ eventId, type, viewerUserId, viewerTeamMemberId, occurredAt }`, both ids REQUIRED non-empty.
+ * Asserted against the dispatcher's own exported builder, so what is checked is what is sent.
+ */
+async function viewerRevokedCases(SESSION: unknown): Promise<void> {
+  console.log('\n▶ §7 — viewer.revoked: the type, the fields, the five-key body, agency only');
+
+  const modelSrc = readFileSync(join(SRC, 'modules/tracking-integration/models/tracking-outbox.model.ts'), 'utf8');
+  const repoSrc = readFileSync(join(SRC, 'modules/tracking-integration/repositories/tracking-outbox.repository.ts'), 'utf8');
+  const emitterSrc = readFileSync(join(SRC, 'modules/tracking-integration/services/tracking-outbox.emitter.ts'), 'utf8');
+  const doorSrc = readFileSync(join(SRC, VIEWER_REVOKED_DOOR), 'utf8');
+
+  await assert('the model declares the type and BOTH fields, defaulting to null', () =>
+    /\|\s*'viewer\.revoked'/.test(modelSrc)
+    && /viewer_user_id: string \| null;/.test(modelSrc) && /viewer_team_member_id: string \| null;/.test(modelSrc)
+    && /viewer_user_id: \{ type: String, default: null \}/.test(modelSrc)
+    && /viewer_team_member_id: \{ type: String, default: null \}/.test(modelSrc));
+
+  await assert('enqueue writes both fields (inside the one ARRAY-form create §2 pins)', () =>
+    /viewer_user_id: input\.viewerUserId \?\? null/.test(repoSrc)
+    && /viewer_team_member_id: input\.viewerTeamMemberId \?\? null/.test(repoSrc));
+
+  await assert('the emitter method REQUIRES the session (no sweep, no recovery path)', () =>
+    /async emitViewerRevoked\(\s*input: \{[\s\S]*?\},\s*session: ClientSession\s*\)/.test(emitterSrc));
+
+  await assert('emitViewerRevoked writes one row: the type, both ids, NO verdict, the session forwarded', async () => {
+    const outbox = new FakeOutbox();
+    const emitter = new TrackingOutboxEmitter(outbox as any);
+    await emitter.emitViewerRevoked(
+      { agencyId: 'g1', viewerUserId: 'u1', viewerTeamMemberId: 'tm1', reason: 'removed' },
+      SESSION as any
+    );
+    const { input, session } = outbox.rows[0] ?? ({} as any);
+    return outbox.rows.length === 1
+      && input.type === 'viewer.revoked'
+      && input.viewerUserId === 'u1' && input.viewerTeamMemberId === 'tm1'
+      && input.agencyId === 'g1' && input.reason === 'removed'
+      && (input.shipmentId ?? null) === null && (input.agentId ?? null) === null
+      && (input.shipmentTrackable ?? null) === null && (input.shipmentTerminal ?? null) === null
+      && (input.agentHasActiveShipment ?? null) === null && (input.trackingAllowed ?? null) === null
+      && session === SESSION;
+  });
+
+  await assert('…and writes NOTHING without both ids (geo-tracker would 400 it forever)', async () => {
+    const outbox = new FakeOutbox();
+    const emitter = new TrackingOutboxEmitter(outbox as any);
+    await emitter.emitViewerRevoked({ agencyId: 'g1', viewerUserId: '', viewerTeamMemberId: 'tm1' }, SESSION as any);
+    await emitter.emitViewerRevoked({ agencyId: 'g1', viewerUserId: 'u1', viewerTeamMemberId: '' }, SESSION as any);
+    return outbox.rows.length === 0;
+  });
+
+  // The dispatcher's own builder — imported lazily: the worker module reaches the metrics registry.
+  const { buildTrackingDispatchPayload } = await import(
+    '../../src/modules/tracking-integration/workers/tracking-dispatch.worker'
+  );
+  const at = new Date('2026-11-29T09:00:00.000Z');
+  const baseRow = {
+    event_id: 'evt-1', shipment_id: null, agent_id: null, agency_id: 'g1', customer_id: null,
+    shipment_trackable: null, shipment_terminal: null, agent_has_active_shipment: null,
+    tracking_allowed: null, viewer_user_id: null, viewer_team_member_id: null,
+    action: null, outcome: null, actor_role: null, reason: null, occurred_at: at,
+  };
+
+  await assert('the dispatched body is EXACTLY { eventId, type, viewerUserId, viewerTeamMemberId, occurredAt }', () => {
+    const body = JSON.parse(JSON.stringify(buildTrackingDispatchPayload({
+      ...baseRow, type: 'viewer.revoked', viewer_user_id: 'u1', viewer_team_member_id: 'tm1', reason: 'removed',
+    } as any)));
+    return JSON.stringify(Object.keys(body)) === JSON.stringify(['eventId', 'type', 'viewerUserId', 'viewerTeamMemberId', 'occurredAt'])
+      && body.eventId === 'evt-1' && body.type === 'viewer.revoked'
+      && body.viewerUserId === 'u1' && body.viewerTeamMemberId === 'tm1'
+      && body.occurredAt === '2026-11-29T09:00:00.000Z';
+  });
+
+  await assert('…the stored agencyId and reason do NOT travel', () => {
+    const wire = JSON.stringify(buildTrackingDispatchPayload({
+      ...baseRow, type: 'viewer.revoked', viewer_user_id: 'u1', viewer_team_member_id: 'tm1', reason: 'removed',
+    } as any));
+    return !wire.includes('agencyId') && !wire.includes('"reason"') && !wire.includes('agentId');
+  });
+
+  await assert('a shipment event carries NO viewer key (the shape geo-tracker already reads is unchanged)', () => {
+    const body = buildTrackingDispatchPayload({
+      ...baseRow, type: 'shipment.status_changed', shipment_id: 's1', agent_id: 'a1',
+      shipment_trackable: true, agent_has_active_shipment: true,
+    } as any);
+    return JSON.stringify(Object.keys(body)) === JSON.stringify(
+      ['eventId', 'type', 'shipmentId', 'agentId', 'agencyId', 'customerId', 'shipmentTrackable', 'agentHasActiveShipment', 'occurredAt'],
+    );
+  });
+
+  await assert('an agent.action body is unchanged too', () =>
+    JSON.stringify(Object.keys(buildTrackingDispatchPayload({ ...baseRow, type: 'agent.action', agent_id: 'a1' } as any)))
+    === JSON.stringify(['eventId', 'agentId', 'shipmentId', 'action', 'outcome', 'actorRole', 'reason', 'occurredAt']));
+
+  await assert('deliver() signs exactly what the builder returns (one body, no second copy)', () => {
+    const workerSrc = readFileSync(join(SRC, 'modules/tracking-integration/workers/tracking-dispatch.worker.ts'), 'utf8');
+    const deliver = workerSrc.slice(workerSrc.indexOf('private async deliver('), workerSrc.indexOf('private async fail('));
+    return /const body = JSON\.stringify\(buildTrackingDispatchPayload\(row\)\);/.test(deliver)
+      && (deliver.match(/JSON\.stringify\(/g) ?? []).length === 1;
+  });
+
+  // ── the team door: agency only, row-checked, in the session ──────────────
+  const { viewerRevokedVerdict } = await import('../../src/modules/team/events/viewer-revoked.emitter');
+  const input = { agencyId: 'g1', viewerUserId: 'u1', viewerTeamMemberId: 'tm1' };
+  const agencyRow = { business_type: 'agency', business_id: 'g1', user_id: 'u1' };
+
+  await assert('the door emits for an agency row of that agency held by that person', () =>
+    viewerRevokedVerdict(input, agencyRow) === 'emit');
+  await assert('…and ignores a VENDOR row (vendors have no live map)', () =>
+    viewerRevokedVerdict(input, { ...agencyRow, business_type: 'vendor' }) === 'not_agency');
+  await assert('…another agency\'s row, another person\'s row, a missing row, a missing id', () =>
+    viewerRevokedVerdict(input, { ...agencyRow, business_id: 'g2' }) === 'other_business'
+    && viewerRevokedVerdict(input, { ...agencyRow, user_id: 'u2' }) === 'other_person'
+    && viewerRevokedVerdict(input, null) === 'not_found'
+    && viewerRevokedVerdict({ ...input, viewerTeamMemberId: '' }, agencyRow) === 'missing_ids');
+
+  const door = doorSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  await assert('the door REQUIRES the session, reads the row IN it, and forwards it to the emitter', () =>
+    /export async function emitViewerRevoked\(input: ViewerRevokedInput, session: ClientSession\)/.test(door)
+    && /\.session\(session\)/.test(door)
+    && /trackingOutboxEmitter\.emitViewerRevoked\(\s*\{[\s\S]*?\},\s*session,?\s*\)/.test(door)
+    && !/\.catch\(/.test(door));
+
+  // ── every caller: declared, and inside its transaction ───────────────────
+  // The team door (a bare function call), never the emitter METHOD it forwards to.
+  const CALL = /(?<![.\w])emitViewerRevoked\(/;
+  const callLines = (lines: string[]): number[] => lines
+    .map((line, i) => {
+      const t = line.trim();
+      if (t.startsWith('*') || t.startsWith('//') || t.startsWith('/*')) return -1;
+      if (/function emitViewerRevoked|async emitViewerRevoked|import /.test(line)) return -1;
+      return CALL.test(line) ? i : -1;
+    })
+    .filter((i) => i >= 0);
+
+  await assert('every emitViewerRevoked( call in src/ is in a DECLARED caller file, with the declared count', () => {
+    const found = new Map<string, number>();
+    walk(SRC, (abs, rel) => {
+      if (!rel.endsWith('.ts') || rel === VIEWER_REVOKED_DOOR) return;
+      const n = callLines(readFileSync(abs, 'utf8').split('\n')).length;
+      if (n > 0) found.set(rel, n);
+    });
+    const declared = new Map(VIEWER_REVOKED_CALLERS.map((c) => [c.file, c.calls]));
+    const bad = [...new Set([...found.keys(), ...declared.keys()])]
+      .filter((f) => found.get(f) !== declared.get(f));
+    if (bad.length === 0) return true;
+    console.error(`     mismatched: ${bad.map((f) => `${f} found ${found.get(f) ?? 0}, declared ${declared.get(f) ?? 0}`).join('; ')}`);
+    return false;
+  });
+
+  // A transaction opened by this file (`transactionManager` OR an injected `this.tx`), or a method
+  // that REQUIRES the session from its caller.
+  const TX_OPEN_ANY = /^(\s*)(?:(?:const|let)\s+[^=]+=\s*)?(?:await\s+)?(?:transactionManager|this\.tx)\.runInTransaction(?:WithRetry)?\(\s*async\s*\(\s*session\s*\)\s*=>\s*\{/;
+  const rangesAny = (lines: string[]): Range[] => {
+    const out: Range[] = [];
+    lines.forEach((line, i) => {
+      const m = TX_OPEN_ANY.exec(line);
+      if (!m) return;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (closesAt(lines[j], m[1])) { out.push({ start: i, end: j }); return; }
+      }
+      out.push({ start: i, end: i });
+    });
+    return out;
+  };
+  /** The signature of the method enclosing line `i`, when it is a member taking a REQUIRED session. */
+  const inSessionMethod = (lines: string[], i: number): boolean => {
+    for (let k = i; k >= 0; k--) {
+      if (/^\s{2}(?:private |public )?async \w+\(/.test(lines[k])) {
+        let sig = '';
+        for (let j = k; j < lines.length && j <= i; j++) {
+          sig += lines[j];
+          if (/\)\s*:\s*Promise<[\s\S]*>\s*\{\s*$/.test(lines[j])) break;
+        }
+        return /session: ClientSession\s*[,)]/.test(sig);
+      }
+    }
+    return false;
+  };
+
+  for (const caller of VIEWER_REVOKED_CALLERS) {
+    const lines = read(caller.file);
+    const calls = callLines(lines);
+    const ranges = rangesAny(lines);
+    const name = caller.file.split('/').pop();
+    await assert(`${name} — every viewer.revoked call is inside a transaction (or a session-REQUIRING method): ${caller.what}`, () => {
+      const outside = calls.filter((c) => !ranges.some((r) => c > r.start && c < r.end) && !inSessionMethod(lines, c));
+      if (outside.length === 0) return true;
+      console.error(`     outside a transaction at line(s) ${outside.map((l) => l + 1).join(', ')}`);
+      return false;
+    });
+    await assert(`${name} — every viewer.revoked call passes \`session\` as its second argument`, () =>
+      calls.every((c) => /\},\s*session,?\s*\)\s*;?\s*$/.test(callText(lines, c).trim())));
+  }
+
+  await assert('the manifest\'s two callers are themselves called inside a transaction, with the session', () => {
+    const manifest = read('modules/role-closure/role-closure.manifest.ts').join('\n');
+    const accountSvc = read('modules/users/account-closure.service.ts');
+    const accountTx = rangesAny(accountSvc);
+    const accountCall = accountSvc.findIndex((l) => l.includes('roleClosureManifest.endTeamPresenceOfPerson(userId, closedAt, session)'));
+    return manifest.includes('await this.endTeamPresenceOfPerson(userId, closedAt, session);')
+      && manifest.includes("await this.retireTeam('vendor', vendorId, actor, closedAt, session);")
+      && manifest.includes("await this.retireTeam('agency', agencyId, actor, closedAt, session);")
+      && accountCall > -1 && accountTx.some((r) => accountCall > r.start && accountCall < r.end);
+  });
 }
 
 /**

@@ -25,6 +25,9 @@ export interface EnqueueInput {
   agentHasActiveShipment?: boolean | null;
   // Agent-level tracking permission (Phase 9). Gates the LIVE POSITION, not a session.
   trackingAllowed?: boolean | null;
+  // `viewer.revoked` only (team accounts, WP-11b): the staff session that lost access.
+  viewerUserId?: string | null;
+  viewerTeamMemberId?: string | null;
   // Agent-action audit fields (Phase 6).
   action?: AgentActionKind | null;
   outcome?: AgentActionOutcome | null;
@@ -71,6 +74,8 @@ export class TrackingOutboxRepository {
       shipment_terminal: input.shipmentTerminal ?? null,
       agent_has_active_shipment: input.agentHasActiveShipment ?? null,
       tracking_allowed: input.trackingAllowed ?? null,
+      viewer_user_id: input.viewerUserId ?? null,
+      viewer_team_member_id: input.viewerTeamMemberId ?? null,
       action: input.action ?? null,
       outcome: input.outcome ?? null,
       actor_role: input.actorRole ?? null,

@@ -212,6 +212,7 @@ requestedAt, expiresAt, warnings[], resolvedAt, resolvedBy, declineNote, outcome
 | 422 | `ROLE_CLOSURE_ROLE_NOT_HELD` | the user does not hold that role |
 | 409 | `ROLE_CLOSED` | that role is already closed |
 | 409 | `ROLE_CLOSURE_ALREADY_PENDING` | one is already waiting (`details.requestId`, `expiresAt`) |
+| 409 | `TEAM_MEMBERS_REMAIN` | `vendor` / `agency` only: the business still has staff — active, suspended or a live invitation. `details: { members }` (team accounts, D-8; the owner's confirm re-checks it). A `conflict`, so the details pass the boundary unchanged |
 | 422 | `ROLE_CLOSURE_BLOCKED` | live work or money; `details.blockers` itemised |
 | 404 | `ROLE_CLOSURE_REQUEST_NOT_FOUND` | `DELETE` with nothing pending |
 

@@ -160,3 +160,51 @@ reader who found just one would reasonably conclude the mount had only one.
 Emitting on *every* status transition is safe: geo-tracker only drops watchers
 who fail a fresh authorization check, so non-terminal transitions simply keep
 caches fresh.
+
+### The outbox event types
+
+| `type` | Written when | Body (camelCase, as dispatched) |
+|---|---|---|
+| `shipment.status_changed` | a shipment transition, an agent release (reassignment / agent cancel), an offer accepted | `eventId`, `type`, `shipmentId`, `agentId`, `agencyId`, `customerId`, `shipmentTrackable`, `shipmentTerminal` (only when it ended), `agentHasActiveShipment`, `occurredAt` |
+| `cod.collection.recorded` | COD cash collected | same shape as above |
+| `agent.tracking_allow_changed` | an administrator (or a role closure) changed `tracking.allowed` | same shape, all three verdicts `null`, plus `trackingAllowed` |
+| `agent.action` | an agent shipment action (Phase 6) — sent to `/webhooks/agent-actions` instead | `eventId`, `agentId`, `shipmentId`, `action`, `outcome`, `actorRole`, `reason`, `occurredAt` |
+| **`viewer.revoked`** | an **agency staff** session lost tracking access (team accounts, D-10) | **exactly** `eventId`, `type`, `viewerUserId`, `viewerTeamMemberId`, `occurredAt` |
+
+#### `viewer.revoked` — a staff member cut off the live map (team accounts)
+
+A team member of an **agency** stops being able to watch riders the moment any of
+these commits, and the outbox row is written **inside the same transaction**:
+
+- the owner **suspends** or **removes** them;
+- the plan-quota sweep **suspends** them after a downgrade;
+- they **leave** the team;
+- a member PATCH or a custom-role PATCH takes away their last path to `tracking.view`;
+- their **account closes** (their seat ends with reason `account_closed`);
+- (WP-12) an administrator suspends or removes them.
+
+```json
+{
+  "eventId": "c41d0b8e-…",
+  "type": "viewer.revoked",
+  "viewerUserId": "6650a1…",
+  "viewerTeamMemberId": "6650b2…",
+  "occurredAt": "2026-11-29T09:00:00.000Z"
+}
+```
+
+`viewerUserId` is the person's `users._id`; `viewerTeamMemberId` is the
+`team_members._id` — the `tm` claim their staff session carries. geo-tracker
+drops every watcher of **that pair** with reason `authorization_expired` and
+clears its permission cache for it; the same person's sockets opened as an
+owner, a customer or another business's staff are untouched. Contract:
+[`geo-tracker/api-doc/webhooks.md` § viewer.revoked](../../../geo-tracker/api-doc/webhooks.md).
+
+- **Agency rows only.** Vendors have no live map, so a vendor staff change writes
+  nothing. The emitter reads the `team_members` row back in the transaction and
+  writes only when it is an agency row of that agency held by that person.
+- `agencyId` and the internal `reason` are stored on the outbox row for operators
+  and are **not** sent.
+- ⚠ **Deploy order:** geo-tracker's consumer (WP-11a) must be live first. An older
+  geo-tracker accepts an unknown `type` with `204`, marks it processed, and the
+  revocation is lost for good.

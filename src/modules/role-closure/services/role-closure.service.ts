@@ -1,6 +1,6 @@
 import bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
-import { Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import { UserRepository } from '../../users/user.repository';
 import { CustomerRepository } from '../../customers/customer.repository';
 import { VendorRepository } from '../../vendors/vendor.repository';
@@ -20,6 +20,7 @@ import { RoleClosureBlockersService, roleClosureBlockersService } from './role-c
 import { RoleClosureManifest, roleClosureManifest, EndedRelationships, countEnded } from '../role-closure.manifest';
 import { ClosableRole, ROLE_CLOSURE_REQUEST_TTL_DAYS, RoleClosureOutcome } from '../role-closure.types';
 import { CreditWalletService, creditWalletService } from '../../billing/services/credit-wallet.service';
+import { assertRoleHasNoTeam } from './team-closure.guard';
 
 /**
  * Role closure — the lifecycle (ADR-A10).
@@ -94,6 +95,10 @@ export class RoleClosureService {
         expiresAt: existing.expires_at.toISOString(),
       });
     }
+
+    // D-8/Q-9 (team accounts): a vendor or agency with staff — active, suspended or a live
+    // invitation — cannot be closed. `409 TEAM_MEMBERS_REMAIN`, `details: { members }`.
+    await this.teamGuard(role, roleEntityId, now);
 
     const blockers = await this.blockers.evaluate(role, roleEntityId, userId);
     if (blockers.length > 0) {
@@ -200,6 +205,10 @@ export class RoleClosureService {
   }> {
     const request = await this.requirePendingForCaller(userId, role, roleEntityId);
 
+    // D-8/Q-9, again: staff may have been invited between the request and now. Checked here for
+    // the readable refusal, and once more inside the transaction below.
+    await this.teamGuard(role, roleEntityId, new Date());
+
     const blockers = await this.blockers.evaluate(role, roleEntityId, userId);
     if (blockers.length > 0) {
       throw createAppError(ERROR_CODES.ROLE_CLOSURE_BLOCKED, 422, undefined, { role, blockers });
@@ -223,6 +232,10 @@ export class RoleClosureService {
         session,
       );
       if (!confirmed) throw this.answeredOrExpired(role);
+
+      // The in-transaction half of the staff check: the count reads the same snapshot the
+      // cascade writes against, and a refusal here rolls the request's CAS back with it.
+      await this.teamGuard(role, roleEntityId, closedAt, session);
 
       let ended: EndedRelationships;
       switch (role) {
@@ -316,6 +329,11 @@ export class RoleClosureService {
   }
 
   // ─── internals ─────────────────────────────────────────────────────────────
+
+  /** `409 TEAM_MEMBERS_REMAIN` while a vendor / agency has staff; nothing for customer / agent. */
+  private async teamGuard(role: ClosableRole, roleEntityId: string, now: Date, session?: ClientSession): Promise<void> {
+    await assertRoleHasNoTeam(role, roleEntityId, now, session);
+  }
 
   private async requirePendingForCaller(userId: string, role: ClosableRole, roleEntityId: string): Promise<IRoleClosureRequest> {
     const now = new Date();
