@@ -8,6 +8,7 @@
  *   § 3  where each item is — stored parts first, the item snapshot (primary-depot fallback) else
  *   § 4  the customer-from-orders reduction a limited member's customer list is built from
  *   § 5  the daily rollup keyed by location, dated by when the money arrived, and its reader merge
+ *   § 5b bookings on "online & services" (O-16) and refunds subtracted per location (O-17)
  *   § 6  the agency analytics' money stripping (Q-3: no location filter there)
  *   § 7  ⛔ source scans — every listed controller applies the scope or the projection; the routes
  *        carry their declarations; NET_FORMULA and the money rollup are untouched (`git show HEAD`);
@@ -34,7 +35,10 @@ import {
     keyInScope,
     mergeLocationRows,
     MoneyMoments,
+    orderLocationWeights,
+    refundGoodsShare,
     repeatCustomers,
+    splitByWeights,
     scopeLocationKeys,
     sortCustomers,
     stripDashboardMoney,
@@ -302,6 +306,90 @@ assert('repeatCustomers: two orders of one customer → a repeat', () => {
     const r = repeatCustomers(new Map([['o1', 'c1'], ['o2', 'c1'], ['o3', 'c2']]));
     return r.total === 2 && r.repeat === 1 && r.repeatRate === 50;
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n§ 5b bookings on "online & services" (O-16) and refunds subtracted per location (O-17)');
+
+assert('refundGoodsShare: the goods part of a transaction, by the request\'s attribution', () =>
+    refundGoodsShare(6_000, { gross_amount: 6_000, attribution: { goods: 5_000 } }) === 5_000
+    && refundGoodsShare(3_000, { gross_amount: 6_000, attribution: { goods: 5_000 } }) === 2_500);
+assert('refundGoodsShare: a delivery-only refund takes nothing off the sales', () =>
+    refundGoodsShare(1_000, { gross_amount: 1_000, attribution: { goods: 0 } }) === 0);
+assert('refundGoodsShare: a legacy row (no request) is all goods, capped at the order\'s item total', () =>
+    refundGoodsShare(9_000, null) === 9_000 && refundGoodsShare(9_000, null, 7_000) === 7_000);
+assert('splitByWeights: whole units that always add up, largest remainder', () => {
+    const s = splitByWeights(1_000, new Map([['a', 1], ['b', 1], ['c', 1]]));
+    return [...s.values()].reduce((x, y) => x + y, 0) === 1_000 && s.get('a') === 334 && s.get('b') === 333 && s.get('c') === 333;
+});
+assert('splitByWeights: a whole-goods refund gives each location exactly its item amount', () => {
+    const s = splitByWeights(5_000, new Map([['va:A', 3_000], ['va:B', 2_000]]));
+    return s.get('va:A') === 3_000 && s.get('va:B') === 2_000;
+});
+assert('splitByWeights: no positive weight → everything on the first key', () =>
+    splitByWeights(700, new Map([['unlocated', 0]])).get('unlocated') === 700);
+assert('orderLocationWeights: item amounts per location (the prepaid order: A 3000, B 2000)', () => {
+    const w = orderLocationWeights(prepaid, resolveDepot);
+    return w.get(`va:${addrA}`) === 3_000 && w.get(`va:${addrB}`) === 2_000;
+});
+
+const bookingId = oid();
+const extraRows = buildLocationSalesRows([prepaid, cod], moments, resolveDepot, tz, days, {
+    bookings: [
+        { bookingId, at: t('2026-11-12T09:00:00Z'), gross: 15_000 },
+        { bookingId: oid(), at: t('2026-11-20T09:00:00Z'), gross: 99_000 }, // outside the window
+    ],
+    refunds: [
+        // The whole prepaid order's goods back on the 13th: A loses 3000, B 2000.
+        { at: t('2026-11-13T12:00:00Z'), orderId: String(prepaid._id), bookingId: null, goodsAmount: 5_000 },
+        // Part of the booking back on the 12th.
+        { at: t('2026-11-12T15:00:00Z'), orderId: null, bookingId, goodsAmount: 5_000 },
+        // Nothing of goods (delivery money only) — no row is made for it.
+        { at: t('2026-11-11T15:00:00Z'), orderId: String(cod._id), bookingId: null, goodsAmount: 0 },
+    ],
+});
+const xrow = (key: string, day: string) => extraRows.find((r) => r.location_key === key && r.day === day);
+assert('a booking is sold on "online & services" on the day its money arrived; one outside the window is not', () => {
+    const r = xrow('unlocated', '2026-11-12');
+    return !!r && r.bookings.length === 1 && r.bookings[0] === bookingId && r.booking_amount === 15_000
+        && !extraRows.some((x) => x.booking_amount === 99_000);
+});
+assert('…and its refund is booking_refunded_amount on the same row', () => xrow('unlocated', '2026-11-12')?.booking_refunded_amount === 5_000);
+assert('⛔ a refund lands on the refunded items\' locations, dated when it completed (a day with no sale)', () =>
+    xrow(`va:${addrA}`, '2026-11-13')?.refunded_amount === 3_000 && xrow(`va:${addrA}`, '2026-11-13')?.gross_items_amount === 0
+    && xrow(`va:${addrB}`, '2026-11-13')?.refunded_amount === 2_000 && xrow(`va:${addrB}`, '2026-11-13')?.gross_items_amount === 4_000);
+assert('a goods share of 0 creates no row', () => !xrow(`va:${addrB}`, '2026-11-11') && !xrow(`va:${addrA}`, '2026-11-11')?.refunded_amount);
+assert('the sales rows themselves are unchanged by the extras', () =>
+    extraRows.reduce((s, r) => s + r.gross_items_amount, 0) === 10_000);
+
+const clerkTotals = mergeLocationRows(extraRows.filter((r) => keyInScope(keysA, r.location_key)));
+assert('the clerk at A: gross 4000, refunded 3000, netSales 1000 — and no booking (they do not hold "online & services")', () =>
+    clerkTotals.grossSales === 4_000 && clerkTotals.refundedAmount === 3_000 && clerkTotals.netSales === 1_000
+    && clerkTotals.bookings.count === 0 && clerkTotals.bookings.grossRevenue === 0);
+const onlineKeys = scopeLocationKeys(staff([], { all: false, locations: [], include_unlocated: true }));
+const onlineTotals = mergeLocationRows(extraRows.filter((r) => keyInScope(onlineKeys, r.location_key)));
+assert('an "online & services" member sees the booking: 1, 15000 gross, 5000 refunded, 10000 net', () =>
+    onlineTotals.bookings.count === 1 && onlineTotals.bookings.grossRevenue === 15_000
+    && onlineTotals.bookings.refundedAmount === 5_000 && onlineTotals.bookings.netSales === 10_000 && onlineTotals.grossSales === 0);
+assert('distinct bookings across days: one booking on two rows counts once', () =>
+    mergeLocationRows([
+        { orders: [], customers: [], units: 0, gross_items_amount: 0, bookings: ['b1'], booking_amount: 100 },
+        { orders: [], customers: [], units: 0, gross_items_amount: 0, bookings: ['b1'], booking_amount: 0 },
+    ]).bookings.count === 1);
+assert('⛔ still no money field in a location total with refunds and bookings', () => hasMoneyKey(onlineTotals).length === 0);
+
+const locService = stripComments(read('src/modules/vendors/analytics/location-sales.service.ts'));
+assert('the rollup reads booking allocations, completed refund transactions and their requests\' attribution', () =>
+    /source_type: \{ \$in: \['order', 'cod_collection', 'booking'\] \}/.test(locService)
+    && /RefundTransactionModel\.find\(\{ vendorId: vendor, status: 'completed', completedAt: window \}\)/.test(locService)
+    && /RefundRequestModel\.find\(/.test(locService) && /refundGoodsShare\(/.test(locService)
+    && /\{ bookings, refunds \}/.test(locService));
+assert('the nightly vendor list includes vendors with only a booking or a refund in the span', () =>
+    /RefundTransactionModel\.distinct\('vendorId', \{ status: 'completed', completedAt: span \}\)/.test(locService));
+const locModel = stripComments(read('src/modules/vendors/models/vendor-location-sales-daily.model.ts'));
+assert('the row stores bookings, booking_amount, refunded_amount, booking_refunded_amount', () =>
+    ['bookings:', 'booking_amount:', 'refunded_amount:', 'booking_refunded_amount:'].every((f) => locModel.includes(f)));
+assert('the coverage marker is versioned (v2), so days covered before bookings/refunds are recomputed', () =>
+    /LOCATION_SALES_ROLLUP_VERSION = 'v2'/.test(locModel) && locModel.includes('`covered:${LOCATION_SALES_ROLLUP_VERSION}:${timezone}`'));
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n§ 6 agency analytics: money parts only with money.read');

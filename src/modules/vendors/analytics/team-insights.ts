@@ -225,12 +225,119 @@ export interface LocationSalesRow {
   customers: string[];
   units: number;
   gross_items_amount: number;
+  /**
+   * Owner decision O-16 (2026-11-29): service BOOKINGS sold that day — only ever on the
+   * `unlocated` row ("online & services"), since a booking has no pickup address. Distinct
+   * booking ids (a list, like `orders`) and the gross the customer paid.
+   */
+  bookings: string[];
+  booking_amount: number;
+  /**
+   * Owner decision O-17: the GOODS part of the refunds COMPLETED that day on this location's
+   * items (delivery money is not in `gross_items_amount`, so it is not taken off either), and,
+   * on the `unlocated` row, on bookings.
+   */
+  refunded_amount: number;
+  booking_refunded_amount: number;
+}
+
+/** One booking's money arriving (its vendor allocation): the rollup's booking dating rule (O-2 / O-16). */
+export interface BookingSale {
+  bookingId: string;
+  at: Date;
+  /** The allocation's `gross_snapshot` — what the owner's dashboard sums as booking gross. */
+  gross: number;
+}
+
+/**
+ * One COMPLETED refund transaction, reduced to what the rollup needs. Exactly one of
+ * `orderId` / `bookingId` is set. `goodsAmount` is the goods share of this transaction
+ * (`refundGoodsShare`), dated by `at` — when the money went back (`completedAt`), as the
+ * owner's dashboard dates its refunds.
+ */
+export interface RefundOut {
+  at: Date;
+  orderId: string | null;
+  bookingId: string | null;
+  goodsAmount: number;
+}
+
+/**
+ * The GOODS part of one refund transaction (O-17). A refund request records what it is for —
+ * `attribution { goods, delivery }`, goods first — but not which items; each transaction of it
+ * returns `refundAmount` of its `gross_amount`. So the goods share is `refundAmount × goods /
+ * gross`. No request (a legacy ledger row) → all of it is goods, capped at the order's item total
+ * when that is known.
+ */
+export function refundGoodsShare(
+  refundAmount: number,
+  request: { gross_amount?: number | null; attribution?: { goods?: number | null } | null } | null,
+  itemsTotal: number | null = null,
+): number {
+  const amount = Math.max(0, Math.round(refundAmount || 0));
+  const gross = request?.gross_amount ?? 0;
+  const goods = request?.attribution?.goods;
+  let share = request && gross > 0 && typeof goods === 'number' ? Math.round((amount * Math.max(0, goods)) / gross) : amount;
+  share = Math.min(share, amount);
+  return itemsTotal === null ? share : Math.min(share, Math.max(0, itemsTotal));
+}
+
+/**
+ * Split `amount` across keys in proportion to `weights`, in whole units (largest remainder,
+ * ties by key, so the parts always add up to `amount`). A refund names no item, so the goods
+ * share of an order's refund is spread over its locations by the item amounts sold from each:
+ * a whole-order refund gives each location exactly its items' amount (O-17).
+ * All-zero weights → everything on the first key.
+ */
+export function splitByWeights(amount: number, weights: Map<string, number>): Map<string, number> {
+  const out = new Map<string, number>();
+  const entries = [...weights.entries()].filter(([, w]) => w > 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const whole = Math.max(0, Math.round(amount));
+  if (entries.length === 0) {
+    const first = [...weights.keys()][0];
+    if (first !== undefined) out.set(first, whole);
+    return out;
+  }
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  const shares = entries.map(([key, w]) => {
+    const exact = (whole * w) / total;
+    return { key, floor: Math.floor(exact), rest: exact - Math.floor(exact) };
+  });
+  let left = whole - shares.reduce((s, x) => s + x.floor, 0);
+  for (const x of [...shares].sort((a, b) => b.rest - a.rest || (a.key < b.key ? -1 : 1))) {
+    if (left <= 0) break;
+    x.floor += 1;
+    left -= 1;
+  }
+  for (const x of shares) out.set(x.key, x.floor);
+  return out;
+}
+
+/** The item amount (price × quantity) an order sold from each of its locations. */
+export function orderLocationWeights(order: InsightOrderSource, resolveDepot: DepotResolver): Map<string, number> {
+  const located = itemLocationKeys(order, resolveDepot);
+  const weights = new Map<string, number>();
+  order.items.forEach((item, index) => {
+    const key = located.get(itemIdOf(item, index)) ?? UNLOCATED_LOCATION_KEY;
+    weights.set(key, (weights.get(key) ?? 0) + lineAmount(item));
+  });
+  return weights;
+}
+
+export interface LocationSalesExtras {
+  bookings?: BookingSale[];
+  refunds?: RefundOut[];
 }
 
 /**
  * Group every item of these orders whose sale moment falls on one of `days` (local days in
  * `timezone`) by (location, day). An item sold on a day outside `days` is not counted here — it
  * belongs to that other day's row, which is what keeps the sums additive.
+ *
+ * `extras` adds the bookings sold (on the `unlocated` row) and the refunds completed (on the
+ * refunded items' locations, or `unlocated` for a booking) on those days. `orders` must include
+ * every order a refund names, or that refund has no locations to land on and is put on
+ * `unlocated`.
  */
 export function buildLocationSalesRows(
   orders: InsightOrderSource[],
@@ -238,8 +345,28 @@ export function buildLocationSalesRows(
   resolveDepot: DepotResolver,
   timezone: string,
   days: ReadonlySet<string>,
+  extras: LocationSalesExtras = {},
 ): LocationSalesRow[] {
-  const rows = new Map<string, { row: LocationSalesRow; orders: Set<string>; customers: Set<string> }>();
+  type Entry = { row: LocationSalesRow; orders: Set<string>; customers: Set<string>; bookings: Set<string> };
+  const rows = new Map<string, Entry>();
+  const entryOf = (key: string, day: string): Entry => {
+    const id = `${key}|${day}`;
+    let entry = rows.get(id);
+    if (!entry) {
+      entry = {
+        row: {
+          location_key: key, day, orders: [], customers: [], units: 0, gross_items_amount: 0,
+          bookings: [], booking_amount: 0, refunded_amount: 0, booking_refunded_amount: 0,
+        },
+        orders: new Set(),
+        customers: new Set(),
+        bookings: new Set(),
+      };
+      rows.set(id, entry);
+    }
+    return entry;
+  };
+
   for (const order of orders) {
     const located = itemLocationKeys(order, resolveDepot);
     order.items.forEach((item, index) => {
@@ -247,50 +374,90 @@ export function buildLocationSalesRows(
       if (!at) return;
       const day = localDay(at, timezone);
       if (!days.has(day)) return;
-      const key = located.get(itemIdOf(item, index)) ?? UNLOCATED_LOCATION_KEY;
-      const id = `${key}|${day}`;
-      let entry = rows.get(id);
-      if (!entry) {
-        entry = {
-          row: { location_key: key, day, orders: [], customers: [], units: 0, gross_items_amount: 0 },
-          orders: new Set(),
-          customers: new Set(),
-        };
-        rows.set(id, entry);
-      }
+      const entry = entryOf(located.get(itemIdOf(item, index)) ?? UNLOCATED_LOCATION_KEY, day);
       entry.orders.add(String(order._id));
       if (order.customer_id) entry.customers.add(String(order.customer_id));
       entry.row.units += item.quantity ?? 0;
       entry.row.gross_items_amount += lineAmount(item);
     });
   }
+
+  for (const booking of extras.bookings ?? []) {
+    const day = localDay(booking.at, timezone);
+    if (!days.has(day)) continue;
+    const entry = entryOf(UNLOCATED_LOCATION_KEY, day);
+    entry.bookings.add(booking.bookingId);
+    entry.row.booking_amount += Math.max(0, booking.gross);
+  }
+
+  const orderById = new Map(orders.map((o) => [String(o._id), o]));
+  for (const refund of extras.refunds ?? []) {
+    const day = localDay(refund.at, timezone);
+    if (!days.has(day) || refund.goodsAmount <= 0) continue;
+    if (refund.bookingId && !refund.orderId) {
+      entryOf(UNLOCATED_LOCATION_KEY, day).row.booking_refunded_amount += refund.goodsAmount;
+      continue;
+    }
+    const order = refund.orderId ? orderById.get(refund.orderId) : undefined;
+    const weights = order ? orderLocationWeights(order, resolveDepot) : new Map([[UNLOCATED_LOCATION_KEY, 0]]);
+    for (const [key, part] of splitByWeights(refund.goodsAmount, weights)) {
+      if (part > 0) entryOf(key, day).row.refunded_amount += part;
+    }
+  }
+
   return [...rows.values()]
-    .map((e) => ({ ...e.row, orders: [...e.orders], customers: [...e.customers] }))
+    .map((e) => ({ ...e.row, orders: [...e.orders], customers: [...e.customers], bookings: [...e.bookings] }))
     .sort((a, b) => (a.day === b.day ? (a.location_key < b.location_key ? -1 : 1) : a.day < b.day ? -1 : 1));
 }
 
 // ─── Reading the rollup for a limited member ────────────────────────────────────
 
 export interface LocationSalesTotals extends SalesFigures {
+  /** The goods refunded on these locations' items (O-17). */
+  refundedAmount: number;
+  /** `grossSales − refundedAmount`. */
+  netSales: number;
   units: number;
   /** Distinct customers across the rows. */
   customers: number;
+  /** Service bookings — only the "online & services" location carries any (O-16). */
+  bookings: { count: number; grossRevenue: number; refundedAmount: number; netSales: number };
 }
 
-/** Merge rows (already filtered to the member's keys): distinct orders / customers, summed units and gross. */
-export function mergeLocationRows(rows: Array<Pick<LocationSalesRow, 'orders' | 'customers' | 'units' | 'gross_items_amount'>>): LocationSalesTotals {
+type MergeableRow = Pick<LocationSalesRow, 'orders' | 'customers' | 'units' | 'gross_items_amount'>
+  & Partial<Pick<LocationSalesRow, 'bookings' | 'booking_amount' | 'refunded_amount' | 'booking_refunded_amount'>>;
+
+/** Merge rows (already filtered to the member's keys): distinct orders / customers / bookings, summed amounts. */
+export function mergeLocationRows(rows: MergeableRow[]): LocationSalesTotals {
   const orders = new Set<string>();
   const customers = new Set<string>();
+  const bookings = new Set<string>();
   let units = 0;
   let gross = 0;
+  let refunded = 0;
+  let bookingGross = 0;
+  let bookingRefunded = 0;
   for (const r of rows) {
     for (const o of r.orders) orders.add(String(o));
     for (const c of r.customers) customers.add(String(c));
+    for (const b of r.bookings ?? []) bookings.add(String(b));
     units += r.units;
     gross += r.gross_items_amount;
+    refunded += r.refunded_amount ?? 0;
+    bookingGross += r.booking_amount ?? 0;
+    bookingRefunded += r.booking_refunded_amount ?? 0;
   }
   const orderCount = orders.size;
-  return { grossSales: gross, orderCount, aov: orderCount > 0 ? Math.round(gross / orderCount) : 0, units, customers: customers.size };
+  return {
+    grossSales: gross,
+    refundedAmount: refunded,
+    netSales: gross - refunded,
+    orderCount,
+    aov: orderCount > 0 ? Math.round(gross / orderCount) : 0,
+    units,
+    customers: customers.size,
+    bookings: { count: bookings.size, grossRevenue: bookingGross, refundedAmount: bookingRefunded, netSales: bookingGross - bookingRefunded },
+  };
 }
 
 /** Per-customer order counts from (orderId → customerId) — the `/customers` analytics' repeat rule. */

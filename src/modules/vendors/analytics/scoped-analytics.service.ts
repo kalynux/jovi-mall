@@ -63,7 +63,9 @@ export class ScopedVendorAnalyticsService {
         if (view === 'location_sales') {
             const keys = scopeLocationKeys(team) ?? [];
             const rows = await this.locations.rowsFor(vendorId, period, keys);
-            return { data: { sales: mergeLocationRows(rows) }, meta: await this.locationMeta(vendorId, period, keys) };
+            // The owner dashboard's shape: products under `sales`, bookings beside them (O-16).
+            const { bookings, ...sales } = mergeLocationRows(rows);
+            return { data: { sales, bookings }, meta: await this.locationMeta(vendorId, period, keys) };
         }
         const full = await this.analytics.getDashboardMetrics(vendorId, period);
         return view === 'full' ? this.viewed(full, view) : this.viewed(stripDashboardMoney(full), view);

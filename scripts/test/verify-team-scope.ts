@@ -20,7 +20,8 @@
  *   - (WP-8) a member at A sees only A's product reviews, customers and sales (the nightly
  *     per-location rollup really runs and is read back); an all-locations Accountant sees sales
  *     without net, and with `money.read` the net; an agency analytics member without
- *     `money.read` gets no earnings, COD cash or payout figures.
+ *     `money.read` gets no earnings, COD cash or payout figures. (O-16 / O-17) a booking lands on
+ *     "online & services" and a refund's goods come off the refunded items' location.
  *
  * ⛔ It REFUSES any MongoDB other than localhost / 127.0.0.1 and never reads `.env`'s MONGO_URI:
  * pass one on the command line (default `mongodb://127.0.0.1:27118/?replicaSet=rs0`). It works in
@@ -70,6 +71,8 @@ import { EarningsAllocationModel } from '../../src/modules/earnings/models/earni
 import { VendorLocationSalesDailyModel } from '../../src/modules/vendors/models/vendor-location-sales-daily.model';
 import { analyticsAggregationWorker } from '../../src/core/jobs/aggregation-scheduler';
 import { addDays, localDay } from '../../src/modules/vendors/analytics/net-revenue';
+import { RefundRequestModel } from '../../src/modules/payments/models/refund-request.model';
+import { RefundTransactionModel } from '../../src/modules/payments/models/refund-transaction.model';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27118/?replicaSet=rs0';
 const DB_NAME = 'verify_team_scope';
@@ -459,6 +462,9 @@ const wp8 = {
   agencyOwner: new Types.ObjectId(), agencyStaffUser: new Types.ObjectId(), agencyStaffRow: new Types.ObjectId(),
   buyer2User: new Types.ObjectId(), buyer2: new Types.ObjectId(),
   oA: new Types.ObjectId(), oB: new Types.ObjectId(), oAToday: new Types.ObjectId(),
+  // O-16 / O-17: an "online & services"-only member, a booking, and a refund on A's order.
+  onlineUser: new Types.ObjectId(), onlineRow: new Types.ObjectId(),
+  booking: new Types.ObjectId(), refundRequest: new Types.ObjectId(),
 };
 
 async function seedInsights(): Promise<{ yesterday: string; today: string }> {
@@ -537,7 +543,27 @@ async function seedInsights(): Promise<{ yesterday: string; today: string }> {
     allocation(wp8.oA, 4_000, 'vendor', yesterdayAt), allocation(wp8.oA, 4_000, 'platform', yesterdayAt),
     allocation(wp8.oB, 7_000, 'vendor', yesterdayAt), allocation(wp8.oB, 7_000, 'platform', yesterdayAt),
     allocation(wp8.oAToday, 500, 'vendor', new Date()), allocation(wp8.oAToday, 500, 'platform', new Date()),
+    // O-16: a service booking paid yesterday (15000), on "online & services".
+    { ...allocation(wp8.booking, 15_000, 'vendor', yesterdayAt), source_type: 'booking' },
+    { ...allocation(wp8.booking, 15_000, 'platform', yesterdayAt), source_type: 'booking' },
   ]);
+  // O-17: 1800 refunded yesterday on A's order, 1500 of it goods (the request's attribution) —
+  // only the goods come off A's sales.
+  await RefundRequestModel.collection.insertOne({
+    _id: wp8.refundRequest, source_kind: 'order', source_id: wp8.oA, vendor_id: ids.vendor, customer_id: ids.buyer,
+    reason_kind: 'return', attribution: { goods: 1_500, delivery: 300 }, gross_amount: 1_800, net_amount: 1_800,
+    currency: 'XAF', status: 'completed', completed_at: yesterdayAt,
+  } as never);
+  await RefundTransactionModel.collection.insertOne({
+    orderId: wp8.oA, bookingId: null, vendorId: ids.vendor, userId: ids.buyerUser, refundAmount: 1_800, currency: 'XAF',
+    status: 'completed', refundRequestId: wp8.refundRequest, initiatedBy: ids.owner, initiatedByRole: 'vendor',
+    completedAt: yesterdayAt, createdAt: yesterdayAt, updatedAt: yesterdayAt,
+  } as never);
+  await UserModel.collection.insertOne({ _id: wp8.onlineUser, login_phone: '+237690000217', password_hash: 'x', roles: [], status: 'active', password_changed_at: null } as never);
+  await TeamMemberModel.create([{
+    ...teamRow(wp8.onlineRow, wp8.onlineUser, ids.addrA, [{ kind: 'custom', role_id: wp8.insightRole }]),
+    scope: { all: false, locations: [], include_unlocated: true },
+  }]);
   const today = localDay(new Date(), 'Africa/Douala');
   return { yesterday: addDays(today, -1), today };
 }
@@ -603,9 +629,17 @@ async function runInsights(): Promise<void> {
     const rows = await VendorLocationSalesDailyModel.find({ vendor_id: ids.vendor, day: yesterday }).lean();
     const a = rows.find((r) => r.location_key === `va:${ids.addrA}`);
     const b = rows.find((r) => r.location_key === `va:${ids.addrB}`);
-    const marker = await VendorLocationSalesDailyModel.findOne({ vendor_id: null, location_key: 'covered:Africa/Douala', day: yesterday }).lean();
+    const marker = await VendorLocationSalesDailyModel.findOne({ vendor_id: null, location_key: 'covered:v2:Africa/Douala', day: yesterday }).lean();
     return pass !== null && pass.failures === 0 && a?.gross_items_amount === 4_000 && a?.units === 2
       && b?.gross_items_amount === 7_000 && !!marker;
+  });
+  await assert('…with the O-17 refund\'s GOODS on A (1500 of 1800) and the O-16 booking on "online & services"', async () => {
+    const rows = await VendorLocationSalesDailyModel.find({ vendor_id: ids.vendor, day: yesterday }).lean();
+    const a = rows.find((r) => r.location_key === `va:${ids.addrA}`);
+    const b = rows.find((r) => r.location_key === `va:${ids.addrB}`);
+    const online = rows.find((r) => r.location_key === 'unlocated');
+    return a?.refunded_amount === 1_500 && b?.refunded_amount === 0
+      && online?.booking_amount === 15_000 && (online?.bookings ?? []).map(String).includes(String(wp8.booking));
   });
   const q = `from=${yesterday}&to=${today}`;
   const clerkSales = await call('GET', `/api/vendor/analytics/sales?${q}&breakdown=daily`, clerk);
@@ -614,6 +648,16 @@ async function runInsights(): Promise<void> {
     && clerkSales.body.data?.totals?.grossSales === 4_500 && clerkSales.body.data?.totals?.orderCount === 2
     && clerkSales.body.data?.daily?.find((d: any) => d.date === yesterday)?.grossSales === 4_000);
   await assert('…and not one money field', () => moneyKeysIn(clerkSales.body).length === 0);
+  await assert('(O-17) …refundedAmount 1500 and netSales 3000 (gross − refunded); no booking at A', () =>
+    clerkSales.body.data?.totals?.refundedAmount === 1_500 && clerkSales.body.data?.totals?.netSales === 3_000
+    && clerkSales.body.data?.daily?.find((d: any) => d.date === yesterday)?.refundedAmount === 1_500
+    && clerkSales.body.data?.totals?.bookings?.count === 0);
+  const online = tokenAs('vendor', wp8.onlineUser, wp8.onlineRow);
+  const onlineDash = await call('GET', `/api/vendor/analytics/dashboard?${q}`, online);
+  await assert(`(O-16) an "online & services" member sees the booking: 1, 15000, and none of A's or B's sales (${show(onlineDash)})`, () =>
+    onlineDash.status === 200 && onlineDash.body.meta?.view === 'location_sales'
+    && onlineDash.body.data?.bookings?.count === 1 && onlineDash.body.data?.bookings?.grossRevenue === 15_000
+    && onlineDash.body.data?.sales?.grossSales === 0 && moneyKeysIn(onlineDash.body).length === 0);
   const clerkDash = await call('GET', `/api/vendor/analytics/dashboard?${q}`, clerk);
   await assert(`the member's dashboard: A's sales, no money (${show(clerkDash)})`, () =>
     clerkDash.status === 200 && clerkDash.body.data?.sales?.grossSales === 4_500 && moneyKeysIn(clerkDash.body).length === 0);

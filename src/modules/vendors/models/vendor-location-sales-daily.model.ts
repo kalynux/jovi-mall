@@ -30,7 +30,16 @@ import { COLLECTIONS, MODELS } from '../../../core/database/collections';
  * `day` is a `YYYY-MM-DD` STRING in `timezone` (the vendor's), like `vendor_money_daily`. The
  * reader only trusts rows of the timezone it is asked for; anything else is computed live.
  *
- * A row with `vendor_id: null` and `location_key: 'covered:<timezone>'` is a COVERAGE MARKER:
+ * ── Bookings and refunds (owner decisions O-16 / O-17, 2026-11-29) ───────────────
+ * Service bookings belong to "online & services": `bookings` / `booking_amount` are only ever
+ * set on the `unlocated` row, dated when the booking's money arrived (its vendor allocation, as
+ * the owner's dashboard dates bookings). Refunds are SUBTRACTED per location: `refunded_amount`
+ * is the goods part of the refunds completed that day, spread over the refunded order's
+ * locations by item amount (a refund names no item), dated when the money went back
+ * (`completedAt`, as the owner's dashboard dates refunds). A day may therefore carry a refund
+ * and no sale. `booking_refunded_amount` is the same for bookings, on `unlocated`.
+ *
+ * A row with `vendor_id: null` and `location_key: 'covered:v2:<timezone>'` is a COVERAGE MARKER:
  * "the nightly job computed every vendor of that timezone for this day" — so a covered day with
  * no row is a genuine zero. Written only when every vendor of the zone succeeded.
  */
@@ -42,6 +51,12 @@ export interface LocationSalesFacts {
     customers: mongoose.Types.ObjectId[];
     units: number;
     gross_items_amount: number;
+    /** O-16: service bookings sold that day — only on the `unlocated` row. */
+    bookings: mongoose.Types.ObjectId[];
+    booking_amount: number;
+    /** O-17: goods refunded that day on this location's items; on `unlocated`, on bookings too. */
+    refunded_amount: number;
+    booking_refunded_amount: number;
 }
 
 export interface IVendorLocationSalesDaily extends Document, LocationSalesFacts {
@@ -50,8 +65,15 @@ export interface IVendorLocationSalesDaily extends Document, LocationSalesFacts 
     computed_at: Date;
 }
 
-/** The coverage marker's `location_key` for one timezone. */
-export const locationSalesCoverageKey = (timezone: string): string => `covered:${timezone}`;
+/**
+ * The coverage marker's `location_key` for one timezone. VERSIONED: `v2` since bookings and
+ * refunds joined the rows (O-16 / O-17, 2026-11-29). A day covered by the first version has no
+ * booking or refund figures, so its old marker (`covered:<tz>`) is no longer read — the reader
+ * computes such a day live, and the next nightly pass refills the whole year under `v2`.
+ * Bump it again whenever the row gains a figure.
+ */
+export const LOCATION_SALES_ROLLUP_VERSION = 'v2';
+export const locationSalesCoverageKey = (timezone: string): string => `covered:${LOCATION_SALES_ROLLUP_VERSION}:${timezone}`;
 
 const schema = new Schema<IVendorLocationSalesDaily>(
     {
@@ -63,6 +85,10 @@ const schema = new Schema<IVendorLocationSalesDaily>(
         customers: { type: [Schema.Types.ObjectId], default: [] },
         units: { type: Number, default: 0 },
         gross_items_amount: { type: Number, default: 0 },
+        bookings: { type: [Schema.Types.ObjectId], default: [] },
+        booking_amount: { type: Number, default: 0 },
+        refunded_amount: { type: Number, default: 0 },
+        booking_refunded_amount: { type: Number, default: 0 },
         computed_at: { type: Date, required: true },
     },
     { versionKey: false },

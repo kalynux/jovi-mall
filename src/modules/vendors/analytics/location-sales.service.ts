@@ -7,12 +7,17 @@ import { VendorModel } from '../vendor.model';
 import { depotResolverFromIds, DepotIdsByAgency } from '../../team/domain/team-scope';
 import { UNLOCATED_LOCATION_KEY } from '../../team/domain/team-location';
 import { AnalyticsPeriod, addDays, daysOf, localDay, toAnalyticsPeriod } from './net-revenue';
+import { RefundTransactionModel } from '../../payments/models/refund-transaction.model';
+import { RefundRequestModel } from '../../payments/models/refund-request.model';
 import {
+    BookingSale,
     InsightOrderSource,
     LocationSalesRow,
     MoneyMoments,
+    RefundOut,
     buildLocationSalesRows,
     itemLocationKeys,
+    refundGoodsShare,
 } from './team-insights';
 import { VendorLocationSalesDailyModel, locationSalesCoverageKey } from '../models/vendor-location-sales-daily.model';
 
@@ -24,6 +29,12 @@ import { VendorLocationSalesDailyModel, locationSalesCoverageKey } from '../mode
  * It never reads or writes `vendor_money_daily` and never computes money: the rollup is items ×
  * prices, dated by when their money arrived (the allocations' `created_at`, O-2), so a location's
  * sales agree day for day with the gross the owner sees.
+ *
+ * Since 2026-11-29 (owner decisions O-16 / O-17) it also carries service BOOKINGS (on the
+ * "online & services" row, dated by their vendor allocation, the owner's booking rule) and the
+ * GOODS part of completed refunds (`refund_transactions`, dated `completedAt`, the owner's refund
+ * rule), spread over the refunded order's locations by item amount — a refund request records
+ * `attribution.goods` but names no item.
  */
 
 type Id = Types.ObjectId;
@@ -93,17 +104,27 @@ export class LocationSalesService {
         const vendor = new Types.ObjectId(vendorId);
         const window = { $gte: period.start, $lt: period.end };
 
-        // 1. Which orders had money arrive in the period (prepaid allocation, or a COD collection).
-        const inWindow = await EarningsAllocationModel.find({
-            beneficiary_type: 'vendor',
-            beneficiary_id: vendor,
-            source_type: { $in: ['order', 'cod_collection'] },
-            created_at: window,
-        })
-            .select('source_type source_id')
-            .lean<Array<{ source_type: string; source_id: Id }>>()
-            .exec();
-        if (inWindow.length === 0) return [];
+        // 1. Which orders had money arrive in the period (prepaid allocation, or a COD collection),
+        //    which BOOKINGS did (O-16), and which refunds were completed in it (O-17).
+        const [inWindow, refundsInWindow] = await Promise.all([
+            EarningsAllocationModel.find({
+                beneficiary_type: 'vendor',
+                beneficiary_id: vendor,
+                source_type: { $in: ['order', 'cod_collection', 'booking'] },
+                created_at: window,
+            })
+                .select('source_type source_id gross_snapshot created_at')
+                .lean<Array<{ source_type: string; source_id: Id; gross_snapshot: number; created_at: Date }>>()
+                .exec(),
+            RefundTransactionModel.find({ vendorId: vendor, status: 'completed', completedAt: window })
+                .select('orderId bookingId refundAmount refundRequestId completedAt')
+                .lean<Array<{ orderId?: Id | null; bookingId?: Id | null; refundAmount: number; refundRequestId?: Id | null; completedAt: Date }>>()
+                .exec(),
+        ]);
+        if (inWindow.length === 0 && refundsInWindow.length === 0) return [];
+        const bookings: BookingSale[] = inWindow
+            .filter((a) => a.source_type === 'booking')
+            .map((a) => ({ bookingId: String(a.source_id), at: a.created_at, gross: a.gross_snapshot ?? 0 }));
         const collectionsInWindow = inWindow.filter((a) => a.source_type === 'cod_collection').map((a) => a.source_id);
         const windowCollections = collectionsInWindow.length
             ? await CashCollectionModel.find({ _id: { $in: collectionsInWindow } }).select('order_id').lean<Array<{ order_id: Id }>>().exec()
@@ -149,10 +170,36 @@ export class LocationSalesService {
             }
         }
 
-        // 3. Group the items by (location, day).
-        const orders = await loadInsightOrders(vendorId, orderIds);
+        // 3. The refunded orders too (a refund lands on its order's locations even when that
+        //    order's money arrived on an earlier day), and each refund's goods share.
+        const refundOrderIds = refundsInWindow.filter((r) => r.orderId).map((r) => String(r.orderId));
+        const orders = await loadInsightOrders(vendorId, [...new Set([...orderIds, ...refundOrderIds])]);
         const resolveDepot = depotResolverFromIds(await depotIdsOfOrders(orders));
-        return buildLocationSalesRows(orders, moments, resolveDepot, period.timezone, new Set(daysOf(period)));
+        const requestIds = refundsInWindow.filter((r) => r.refundRequestId).map((r) => r.refundRequestId as Id);
+        const requests = requestIds.length
+            ? await RefundRequestModel.find({ _id: { $in: requestIds } })
+                  .select('gross_amount attribution')
+                  .lean<Array<{ _id: Id; gross_amount: number; attribution?: { goods?: number } | null }>>()
+                  .exec()
+            : [];
+        const requestById = new Map(requests.map((r) => [String(r._id), r]));
+        const itemsTotalOf = new Map(orders.map((o) => [String(o._id), o.items.reduce((s, i) => s + (i.price ?? 0) * (i.quantity ?? 0), 0)]));
+        const refunds: RefundOut[] = refundsInWindow.map((r) => {
+            const orderId = r.orderId ? String(r.orderId) : null;
+            return {
+                at: r.completedAt,
+                orderId,
+                bookingId: r.bookingId ? String(r.bookingId) : null,
+                goodsAmount: refundGoodsShare(
+                    r.refundAmount,
+                    r.refundRequestId ? requestById.get(String(r.refundRequestId)) ?? null : null,
+                    orderId ? itemsTotalOf.get(orderId) ?? null : null,
+                ),
+            };
+        });
+
+        // 4. Group the items, bookings and refunds by (location, day).
+        return buildLocationSalesRows(orders, moments, resolveDepot, period.timezone, new Set(daysOf(period)), { bookings, refunds });
     }
 
     /**
@@ -173,7 +220,7 @@ export class LocationSalesService {
                       location_key: { $in: keys },
                       day: { $gte: finished[0], $lt: today },
                   })
-                      .lean<Array<LocationSalesRow & { orders: Id[]; customers: Id[] }>>()
+                      .lean<Array<LocationSalesRow & { orders: Id[]; customers: Id[]; bookings?: Id[] }>>()
                       .exec(),
                   VendorLocationSalesDailyModel.find({
                       vendor_id: null,
@@ -196,6 +243,10 @@ export class LocationSalesService {
                 customers: (r.customers ?? []).map(String),
                 units: r.units ?? 0,
                 gross_items_amount: r.gross_items_amount ?? 0,
+                bookings: (r.bookings ?? []).map(String),
+                booking_amount: r.booking_amount ?? 0,
+                refunded_amount: r.refunded_amount ?? 0,
+                booking_refunded_amount: r.booking_refunded_amount ?? 0,
             }));
 
         const missing = days.filter((d) => !covered.has(d));
@@ -230,12 +281,17 @@ export class LocationSalesService {
         const period = toAnalyticsPeriod(from, yesterday, timezone);
         const days = daysOf(period);
 
-        const active = await EarningsAllocationModel.distinct('beneficiary_id', {
-            beneficiary_type: 'vendor',
-            source_type: { $in: ['order', 'cod_collection'] },
-            created_at: { $gte: period.start, $lt: period.end },
-        });
-        const activeIds = (active as unknown[]).filter(Boolean).map(String);
+        // Vendors with a sale, a booking or a completed refund in the span (O-16 / O-17).
+        const span = { $gte: period.start, $lt: period.end };
+        const [sold, refunded] = await Promise.all([
+            EarningsAllocationModel.distinct('beneficiary_id', {
+                beneficiary_type: 'vendor',
+                source_type: { $in: ['order', 'cod_collection', 'booking'] },
+                created_at: span,
+            }),
+            RefundTransactionModel.distinct('vendorId', { status: 'completed', completedAt: span }),
+        ]);
+        const activeIds = [...new Set([...(sold as unknown[]), ...(refunded as unknown[])].filter(Boolean).map(String))];
         const inZone = activeIds.length
             ? await VendorModel.find({ _id: { $in: activeIds } }).select('timezone').lean<Array<{ _id: Id; timezone?: string }>>().exec()
             : [];
@@ -260,6 +316,10 @@ export class LocationSalesService {
                                 customers: r.customers.map((id) => new Types.ObjectId(id)),
                                 units: r.units,
                                 gross_items_amount: r.gross_items_amount,
+                                bookings: r.bookings.map((id) => new Types.ObjectId(id)),
+                                booking_amount: r.booking_amount,
+                                refunded_amount: r.refunded_amount,
+                                booking_refunded_amount: r.booking_refunded_amount,
                                 computed_at: now,
                             },
                         },
