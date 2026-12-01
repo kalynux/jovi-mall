@@ -641,7 +641,7 @@ Ceilings are backstops, not budgets (agent/admin 1200, vendor/agency 900, custom
 `app.set('trust proxy')` and `express.json({ limit })` are load-bearing companions — the first because `req.ip` is the limiter's key, the second because `REQUEST_BODY_TOO_LARGE` is unreachable without a named ceiling.
 
 ### Auth & request context
-`requireAuth` middleware (`src/api/middlewares/auth.middleware.ts`) populates `req.auth = { user, role, role_entity }`.
+`requireAuth` middleware (`src/api/middlewares/auth.middleware.ts`) populates `req.auth = { user, role, role_entity }`, plus — since team accounts — `req.auth.team` on every session, and a staff session (token claim `tm`) has the **business** as `role_entity` while `user` is the staff member. See [§ Team accounts](#team-accounts-srcmodulesteam--2026-12-01).
 
 **There is a second door onto `req.auth`, and it builds one from nothing.** `requireAdminCaller` (`src/api/middlewares/admin-caller.middleware.ts`) guards `/api/internal/admin/*`, the surface the **wi-admin** backend calls. Administrators live in a separate database and hold no `users` row and no `admins` row here, so that middleware *synthesises* the whole `req.auth` shape from request headers with **no database query** — `X-Actor-Id` becomes both `user.id` and `role_entity._id`, and the role is the constant `'admin'`.
 
@@ -2007,8 +2007,9 @@ nothing an administrator can do to a product buys the vendor a bigger plan, so t
 assign one (`POST /api/internal/admin/billing/vendors/:vendorId/plan`), which releases through the
 same consumer.
 
-Covered by `npm run test:plan-quota` (36, no DB — the whole cut-off decision table plus the
-source scans) and `npm run verify:plan-quota` (24, NEEDS Mongo — that the count really converges,
+Covered by `npm run test:plan-quota` (64 on 2026-12-01 incl. the team-seat cases — re-measure; no
+DB — the whole cut-off decision table plus the source scans) and `npm run verify:plan-quota` (39 on
+2026-12-01 — re-measure; NEEDS Mongo — that the count really converges,
 that a **draft** is really suspendable, that `previousStatus: '$status'` really captures the status
 rather than the literal, that an upgrade really returns the same files, and §§ 5-6 above). Indexes:
 `npm run migrate:plan-quota-indexes`.
@@ -2017,6 +2018,114 @@ rather than the literal, that an upgrade really returns the same files, and §§
 
 **One marketplace-wide list (`product_categories`), and a product holds 1–5 entries by id
 (`Product.categoryIds`, vendor's order, `[0]` = primary).** The free-text `category` is retired:
+**Since team accounts the recount has a third axis, staff seats** (`plan-quota/domain/team-seat-quota.ts`,
+pure): live invitations over the plan's `max_team_members` are revoked newest-first, seated members
+keep their seats oldest-first by `joined_at`, the rest are suspended with reason `plan_quota`, and an
+upgrade restores those oldest-first. Owner and administrator suspensions are pinned, never touched.
+The assertion counts above predate it — re-measure rather than trusting them.
+
+### Team accounts (`src/modules/team/`) — 2026-12-01
+
+A vendor or agency **owner** invites **staff** into the business. Plan, decisions (O-1…O-23) and
+the work-package history: `../PRODUCTION-READINESS/TEAM-ACCOUNTS-PLAN.md`. Client contract:
+[api-doc/FRONTEND-CHANGELOG-team-accounts.md](./api-doc/FRONTEND-CHANGELOG-team-accounts.md), which
+links every per-area page.
+
+**Layout.** `domain/` is pure: the closed permission catalog (`team-permission.catalog.ts`), the
+presets (code, not data), notification topics, location and scope helpers (`team-location.ts`,
+`team-scope.ts`), the session/workspace types. `models/` holds the four collections
+(`team_members`, `team_roles`, `team_member_events` — no TTL, written in the change's own
+transaction — and `team_activity`, 365-day TTL). `services/` (management, invitations, scope context,
+activity recorder, admin), `routes/` (owner screen at `/vendor/team` and `/agency/team`, the invitee's
+`/team-invitations/:token`, the staff member's `/me/team-*`, the internal-admin `/team-members`),
+`events/viewer-revoked.emitter.ts`. Outside the module: `api/middlewares/team-permission.middleware.ts`,
+the `tm` branch of `requireAuth`, `auth/services/workspace.service.ts` + `auth/domain/workspace-decision.ts`
+(sign in, then choose a workspace; tickets and handoff codes in `auth_one_time_codes`, redeemed by an
+atomic find-and-delete, never Redis `GETDEL`). ⚠ `team/index.ts` is a **light** barrel — no service
+reaching `AuthService`, mail, notifications or `orders/`; the agents barrel already caused an "is not
+a constructor" boot crash that way.
+
+**Approach A, and `users.roles` is unchanged.** The owner keeps today's session path and a token with
+**no `tm` claim is the owner**, holding every permission of the business type. Staff are
+`team_members` rows; a staff token carries `tm` (the row id), copied on every re-issue exactly like
+`auth_time` (never on `addRole`, whose new role is the person's own). `requireAuth` loads the row on
+**every** request — that is what makes suspend / remove effective on the next request with no token
+blacklist — and sets `req.auth.team` (`TeamContext`: `isOwner`, `memberId`, `permissions`, `scope`,
+`topics`; always set, owner included). `role_entity` is the **business**. Staff do **not** gain the
+`vendor` / `agency` role, and an account created through an invitation has `roles: []` — the schema
+default is `['customer']`, so `[]` must be passed explicitly. The name is "team member" because
+"membership" is the agent↔agency contract (see § Agent domain); riders are not staff.
+
+**Every vendor / agency route declares exactly one permission.** `requirePermission('key')`,
+`requirePermission.ownerOnly()` or `requirePermission.personal()` (the person's own things — `/me/*`,
+their inbox, sign-in plumbing). Owners pass everything; staff need the key, and a key of the other
+business type fails closed (`403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required`).
+`requirePermission(key, { ownerOnlyFields })` splits a mixed body (vendor / agency `PATCH /profile`).
+Three rules that a reader would not guess:
+
+- **Per route, never `router.use`, in the routers mounted at bare `/vendor` or `/agency`** — a
+  router-level guard there guards every later mount too (the same warning as `vendor-kind.middleware.ts`).
+- ⚠ **ONE line per route.** `test:service-listings` reads each vendor route as a single line to find
+  its vendor-kind token; splitting a declaration over several lines turned it red once (86b0ec2).
+  Put options in a named constant (`PROFILE_OWNER_ONLY`).
+- **`test:team-routes` is the scan**: it walks every `*routes.ts` under `src/` and refuses a reachable
+  route with zero or two declarations, or a key absent from the catalog of the business type that
+  reaches it. A new vendor / agency route without a declaration fails CI. It also pins that
+  `GET /api/tracking/visible-agents` answers staff without `tracking.view` **`200 { all: false,
+  agents: [] }`**, never a 403 — geo-tracker drops a watcher on any non-2xx with a misleading reason.
+
+**Location scope** (`team/domain/team-scope.ts`, `services/team-scope-context.service.ts`). A location
+is a vendor business address, an agency depot, or (vendor only) "online & services" — digital
+products, bookings, listings, leads. Owners and "all locations" members skip every check **before**
+any query. A miss answers **the resource's existing 404, never a 403**, so existence is not confirmed.
+⚠ **`agency_address_id: null` means the agency's PRIMARY depot** (`resolveHqAddress`): every depot
+filter must also match `{ agency_address_id: null, agency_id }` for the primary, and shipments /
+order parts store the resolved real id. Agency deliveries are **never** location-limited (Q-3);
+depot limits apply to stock. Deleting an address or depot that is in someone's scope is
+`409 TEAM_LOCATION_IN_USE`.
+
+**Order parts.** Orders are never split. `Order.location_parts` is written at checkout, one part per
+pickup location; each location confirms its own part (`POST /vendor/orders/:id/parts/:partId/confirm`
+| `/cannot-fulfil`), and the last confirm runs **the existing confirm transition**. Whole-order
+confirm, cancel and refund need every location (`403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS`); dispatch
+and change of agency need one part. ⚠ **Every write to `processing` marks pending parts confirmed** —
+the vendor update, both payment-success paths and the fulfilment aggregation; a new path to
+`processing` must do the same. Orders older than the change have no parts and are matched by item
+pickups. `locationParts` is on vendor DTOs only, never customer or bot surfaces.
+
+**Notifications are per-recipient copies.** Every vendor / agency `dispatch` carries a topic (`null` =
+owner-only) and the event's locations. The owner's delivery is unchanged; then each active member
+holding the topic (covered by their roles, or given as extra) and in scope gets an in-app **copy**
+with `recipientMemberId` (owner rows are `null`/absent — owner queries filter `recipientMemberId:
+null`), a push (`sendToUser` filtered by the device token's `app`, O-2), and, if they opted in, the
+business's secondary channel at their own address. **The owner's preference switches mute only the
+owner** (O-18). Team, KYC and account/security situations are never fanned out.
+
+**The activity log** (`team_activity`, 12 months). `markDeclared` — the one function all three
+declaration forms pass through — attaches a single `res.on('finish')` hook that records non-GET
+requests of any vendor / agency session, owner included (`personal()` skipped): route **template**,
+params, outcome, `request_id`. **Never the request body** (source-scanned). Best-effort: a failed
+write logs and bumps a counter, the request never waits. Read at `GET /{vendor,agency}/team/activity`,
+merged with `team_member_events`.
+
+**Cross-service.** A staff token's `tm` is part of geo-tracker's permission-cache key, and losing the
+live map writes a `viewer.revoked` outbox row in the transaction (agency rows only;
+`TrackingOutboxEmitter.emitViewerRevoked`). Both are in the workspace `../CLAUDE.md` contract table,
+with their consumer-first deploy order. Closure: role closure lists staff as the `team_members`
+blocker (`422 ROLE_CLOSURE_BLOCKED`, re-counted inside the confirm transaction); account closure
+refuses an owner with staff (`409 TEAM_MEMBERS_REMAIN`) and ends a staff member's own seats
+(`account_closed`).
+
+**Suites** — offline: `test:team` (catalog invariants, presets, resolvePermissions, workspace
+decision matrix, the SHA-256 pin of `requireAuth`'s silent-refresh block), `test:team-routes`,
+`test:team-api`, `test:team-scope`, `test:team-insights`, `test:team-notify`, `test:team-activity`,
+`test:team-admin`; plus `test:shipment-regions` (WP-7). Live (throwaway replica set, refuse a
+non-local `MONGO_URI`): `verify:team`, `verify:team-scope`, `verify:team-notify`,
+`verify:team-activity`, `verify:team-admin`. Assertion counts move with every change — re-measure.
+Indexes: `migrate:team-indexes`, `migrate:team-scope-indexes`, `migrate:team-insights-indexes`,
+`migrate:team-notify-indexes` (and `migrate:shipment-region-indexes`). Local fixtures:
+`npm run seed:team`.
+
 `migrate:product-categories` converts it through the same matcher and unsets it. Plan and owner
 decisions C-1…C-6: `../PRODUCTION-READINESS/PRODUCT-CATEGORIES-PLAN.md`. Contract:
 `api-doc/FRONTEND-CHANGELOG-product-categories.md`.

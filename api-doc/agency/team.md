@@ -25,8 +25,11 @@ reaches them; a staff session gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN` (`detail
 
 A member who loses access to the live map — **suspended**, **removed**, **leaving**, or no longer holding
 `tracking.view` after a role change (their roles, or a custom role they hold being edited) — is cut off the live
-map immediately (owner decision D-10). Today the platform stops serving them on their next request; the push to the
-tracking service (`viewer.revoked`) is wired and switches on with WP-11b.
+map immediately (owner decision D-10): the platform refuses their next request, and the same transaction writes a
+`viewer.revoked` event that tells geo-tracker to drop that staff session's watchers (WP-11b, live since 2026-11-30 —
+[`../tracking/live-tracking.md`](../tracking/live-tracking.md#viewerrevoked--a-staff-member-cut-off-the-live-map-team-accounts)).
+A member without `tracking.view` gets `200 { all: false, agents: [] }` from `GET /api/tracking/visible-agents` — an
+empty map, never an error.
 
 ## Activity log
 

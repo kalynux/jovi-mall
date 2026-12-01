@@ -1318,8 +1318,9 @@ Permission `orders.manage`; the part must be at one of your locations. No body.
 
 Permission `orders.manage`. Body `{ "reason": "Out of stock at Shop A" }` (required, 1–500
 characters). Marks the part `cannot_fulfil`; the order does **not** move. The owner and the
-managers covering every location of the order are to be alerted (the staff-notifications work
-delivers that; until it lands nothing is sent). Same `409` / `404` as above;
+members holding `orders.manage` who cover every location of the order are alerted (notification
+`order.part_cannot_fulfil`, topic `orderPartCannotFulfil` — see
+[notifications.md](./notifications.md); the member who marked the part is not). Same `409` / `404` as above;
 `422 ORDER_TERMINAL_STATE` on a cancelled or finished order.
 
 A part marked "cannot fulfil" stops the order advancing through parts. The owner (or a manager

@@ -473,6 +473,7 @@ Authenticates and sets role-scoped JWT cookies.
 | `password` | string | ✅ | Account password |
 | `role` | string | ❌ | Legacy. A role the account holds signs straight into that own profile, exactly as before. |
 | `workspaceId` | string | ❌ | Sign straight into one workspace (`own:<role>` / `team:<memberId>`) — see [workspaces.md](./workspaces.md). |
+| `app` | string | ❌ | `vendor` · `agency` · `website` — which app is calling (owner decision O-4). That app lists only its own workspaces (the website lists all) and a workspace of another app answers `{ step: "handoff", handoff }` — see [workspaces.md § Per-app lists](./workspaces.md#per-app-lists--what-each-dashboard-sends). Omitted: the behaviour above. |
 
 > **Team accounts (2026-11, WP-5): sign in, then choose a workspace.** With neither `role` nor
 > `workspaceId`, a person with **one** workspace is signed in as before; a person with
