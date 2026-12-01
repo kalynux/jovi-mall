@@ -320,6 +320,40 @@ async function main(): Promise<void> {
         return !!owner && owner.message.includes('VT-0002') && owner.message.includes('Shop B') && owner.message.includes('Out of stock');
     });
 
+    // ─── 4b. a provider's listing news (owner decision O-19) ─────────────────
+    console.log('\n4b. A provider\'s listing was approved (O-19)');
+    const P_OWNER = id();
+    const PROVIDER = id();
+    const LISTING = id();
+    const LISTER = { user: id(), member: id() };     // manager, "online & services"
+    const SHOPKEEPER = { user: id(), member: id() }; // manager, no "online & services"
+    await db.collection(COLLECTIONS.USER).insertMany([P_OWNER, LISTER.user, SHOPKEEPER.user].map((u) => ({
+        _id: u, login_email: `${u}@example.test`, roles: u === P_OWNER ? ['vendor'] : [], status: 'active',
+    })));
+    await db.collection(COLLECTIONS.VENDOR).insertOne({
+        _id: PROVIDER, user_id: P_OWNER, kind: 'provider', status: 'active', email: null, email_verified: false,
+        preferred_language: 'en', timezone: 'Africa/Douala', business_addresses: [{ _id: ADDRESS_A, label: 'Studio' }],
+    });
+    await db.collection(COLLECTIONS.TEAM_MEMBER).insertMany([
+        { ...memberDoc(LISTER, 'manager', { all: false, locations: [], include_unlocated: true }), business_id: PROVIDER },
+        { ...memberDoc(SHOPKEEPER, 'manager', scope([ADDRESS_A])), business_id: PROVIDER },
+    ]);
+    await db.collection(COLLECTIONS.LISTING).insertOne({ _id: LISTING, vendor_id: PROVIDER, published: { title: 'Yoga class' } });
+    // The owner muted their own listing news — staff copies must still be written (D-3).
+    await VendorNotificationPreferenceModel.create({ vendorId: PROVIDER, preferences: { listingUpdates: false } });
+
+    await handler.handleListingEvent({
+        eventType: 'listing.approved', aggregateId: String(LISTING), occurredAt: new Date(),
+        payload: { listingId: String(LISTING), vendorId: String(PROVIDER) },
+    } as never);
+    const listed = await VendorNotificationModel.find({ type: 'listing.approved', aggregateId: LISTING }).lean();
+    const listedWho = recipientsOf(listed);
+    await assert('a member holding listings.manage with "online & services" gets the listing news', () =>
+        listedWho.has(String(LISTER.member)));
+    await assert('…a member without "online & services" does not', () => !listedWho.has(String(SHOPKEEPER.member)));
+    await assert('the owner muted listingUpdates → no owner copy, the staff copy still written', () =>
+        !listedWho.has('owner') && listed.length === 1 && listed[0].message.includes('Yoga class'));
+
     // ─── 5. staff tickets ───────────────────────────────────────────────────
     console.log('\n5. A location-limited member\'s ticket list');
     const T_A = id();

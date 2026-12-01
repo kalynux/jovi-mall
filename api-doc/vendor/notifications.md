@@ -59,15 +59,16 @@ the member's roles, plus any the owner gave them by name — `GET /api/me/team-c
 | `shipmentRejected` | `orders.manage` | at least one of the order's locations |
 | **`orderPartCannotFulfil`** (new) | `orders.manage` | a member covering **all** of the order's locations (never the member who marked the part) |
 | `bookingCreated` (also the customer's booking reminder), `bookingCancelled`, `bookingRescheduled` (the four appointment moves and the price-proposal answers) | `bookings.read` | members holding "online & services" |
+| **`listingUpdates`** (new, owner decision O-19) — a **provider**'s six `listing.*` situations: approved, rejected, paused, live again, video gone, new listing review | `listings.manage` (provider only) | members holding "online & services" |
 | `connectionUpdated`, `codLimitUpdates` | `delivery.manage` | every member with the topic |
 | `deliveryFeeProposals` | `delivery.manage` | at least one of the order's locations |
 | `agencyStorageUpdates` | `inventory.manage` | members covering the depot the product is stored at |
 | `storageAlert` (media quota) | `catalog.manage` | every member with the topic |
 | `payoutUpdates`, `planUpdates` | `payouts.request` / `billing.manage` (**never in a preset** — only when the owner grants the key or the topic by name) | every member with the topic |
 
-**Owner-only, never copied:** the role-closure request (`account.closure_requested`), service-listing
-moderation and listing reviews (`listing.*`), team events, identity-verification results, and any
-account/security message.
+**Owner-only, never copied:** the role-closure request (`account.closure_requested`), team events,
+identity-verification results, and any account/security message. (Service-listing news was
+owner-only until O-19 on 2026-11-29; it is now the `listingUpdates` topic above.)
 
 **The owner's toggles are the owner's.** Turning a `preferences.*` switch off stops the **owner's**
 copy only. Staff whose roles cover that topic still receive theirs (owner decision D-3: staff
@@ -123,7 +124,8 @@ WhatsApp connection, or their own login email, and only if they have that channe
       "shipmentRejected": true,
       "planUpdates": true,
       "agencyStorageUpdates": true,
-      "orderPartCannotFulfil": true
+      "orderPartCannotFulfil": true,
+      "listingUpdates": true
     }
   }
 }
@@ -133,6 +135,12 @@ WhatsApp connection, or their own login email, and only if they have that channe
 > cannot fulfil its part" (`order.part_cannot_fulfil`). Default **on**; writable through the PATCH
 > below. Rows written before this key existed omit it — treat a missing key as **on**. Like every
 > toggle, it mutes the **owner's** copy only.
+>
+> **`preferences.listingUpdates`** (2026-11-29, owner decision O-19): a **provider**'s service-listing
+> news — the six `listing.*` situations (approved, rejected, paused, live again, video unavailable,
+> new listing review). These were **always on** before; they now have a switch, default **on**, a
+> missing key reads as **on**. It mutes the owner's copy only — staff holding `listings.manage`
+> still receive theirs. Show the toggle to providers only.
 
 **Field reference**:
 
@@ -551,6 +559,7 @@ The subscribable events (`preferences.*` key → notification `type`):
 | `shipmentRejected` | `shipment.rejected` | `order` | A delivery agency declined a shipment; its items move to `pending_agency_reassignment` and you must route them to another agency. `aggregateId` is the order id; `action.path` deep-links to `orders/{orderId}`. The specific reason + note are shown on the order's per-item delivery detail (see [Orders](./orders.md)), not in the notification text. |
 | `planUpdates` | `plan.expiring`, `plan.expired` | `plan` | **Billing.** Your subscription plan is nearing expiry, or has expired (handed over to a queued plan, or downgraded to the free `starter` tier). `aggregateId` is the vendor id; `action.path` deep-links to `plans`. See [Billing](./billing.md). |
 | `agencyStorageUpdates` | `storage.stock_request.received`, `storage.stock_request.approved`, `storage.stock_request.rejected` | `stock_request` | A **stock adjustment** on a SKU an agency warehouses for you: the agency proposed a quantity (yours to answer), or answered one you proposed. `aggregateId` is the `StockAdjustmentRequest` id; `action.path` deep-links to `stock-requests/{requestId}`. See [Stock requests](./stock-requests.md). Nothing fires for `withdrawn`. |
+| `listingUpdates` 🆕 | `listing.approved`, `listing.rejected`, `listing.suspended`, `listing.resumed`, `listing.video_unavailable`, `listing.review_published` | `listing` | **Providers.** A service listing was approved, rejected, paused (out of credits, taken offline, over the plan), back live, lost its YouTube video, or got a published review. `aggregateId` is the listing id. Ungated until 2026-11-29; now muteable by the owner (O-19), and copied to staff holding `listings.manage` with "online & services". |
 | `agencyStorageUpdates` | `storage.depot_changed`, `storage.product_suspended`, `storage.product_unsuspended` | `product` | Things your **storage agency did alone** to a product it warehouses: moved it to a different depot, or suspended / unsuspended it. There is nothing for you to approve — its warehouse layout and its rent are its own business — but a suspension takes the product **off the storefront**, and the agency's note is the only explanation you get. `aggregateId` is the product id; `action.path` deep-links to `products/{productId}`. See [Agency → Inventory](../agency/inventory.md). |
 
 > [!IMPORTANT]

@@ -65,6 +65,11 @@ export const VENDOR_NOTIFICATION_TOPICS: readonly TeamNotificationTopic[] = Obje
   { key: 'bookingCreated', businessType: V, permission: 'bookings.read', locationMatch: 'unlocated' },
   { key: 'bookingCancelled', businessType: V, permission: 'bookings.read', locationMatch: 'unlocated' },
   { key: 'bookingRescheduled', businessType: V, permission: 'bookings.read', locationMatch: 'unlocated' },
+  // Owner decision O-19 (2026-11-29): a PROVIDER's service-listing news — approved, rejected,
+  // paused, live again, video gone, a new listing review — reaches staff who manage listings.
+  // Listings have no pickup address, so they follow the "online & services" bucket (Q-2).
+  // Its preference key (default ON) arrived with it, so it is a preference group like the rest.
+  { key: 'listingUpdates', businessType: V, permission: 'listings.manage', locationMatch: 'unlocated' },
   { key: 'connectionUpdated', businessType: V, permission: 'delivery.manage', locationMatch: 'none' },
   // Fee proposals are about ONE order's delivery, so they follow that order's locations.
   { key: 'deliveryFeeProposals', businessType: V, permission: 'delivery.manage', locationMatch: 'order_parts' },

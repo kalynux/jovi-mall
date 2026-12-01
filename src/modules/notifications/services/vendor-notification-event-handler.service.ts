@@ -167,7 +167,7 @@ interface DispatchParams {
 type VendorTeamTopic =
     | 'orderCreated' | 'orderCancelled' | 'paymentReceivedPartial' | 'paymentReceivedFull'
     | 'shipmentRejected' | 'orderPartCannotFulfil'
-    | 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled'
+    | 'bookingCreated' | 'bookingCancelled' | 'bookingRescheduled' | 'listingUpdates'
     | 'connectionUpdated' | 'deliveryFeeProposals' | 'codLimitUpdates'
     | 'agencyStorageUpdates' | 'storageAlert' | 'payoutUpdates' | 'planUpdates';
 
@@ -1533,8 +1533,9 @@ export class VendorNotificationEventHandler {
 
     /**
      * `listing.approved` / `rejected` / `suspended` / `resumed` / `video_unavailable` → the
-     * provider. Ungated (no preference key): each is about whether customers can reach the
-     * business at all. The payload is `{ listingId, vendorId, ...extra }` (`listing-events.ts`);
+     * provider. Gated since 2026-11-29 by `listingUpdates` (owner decision O-19, default ON,
+     * `undefined` = ON) — for the OWNER's copy only; staff holding `listings.manage` always
+     * receive theirs (topic `listingUpdates`, the "online & services" bucket). The payload is `{ listingId, vendorId, ...extra }` (`listing-events.ts`);
      * the title is read here, so the five publish sites stay one line each.
      *
      * The idempotency key carries the event's own instant: a listing is approved, paused and
@@ -1577,9 +1578,11 @@ export class VendorNotificationEventHandler {
                 situation,
                 prefs,
                 vendorId: p.vendorId,
-                // OWNER-ONLY: listing moderation and listing reviews belong to no topic of § 3.4
-                // (open product question in the WP-9 report — `listings.manage` has no topic).
-                topic: null,
+                // Owner decision O-19: staff holding `listings.manage` receive all six; listings
+                // have no pickup address, so it is the "online & services" bucket. The owner may
+                // mute their OWN copy (`listingUpdates`, `undefined` = ON).
+                ownerMuted: prefs.preferences.listingUpdates === false,
+                topic: 'listingUpdates',
                 aggregateType: 'listing',
                 aggregateId: p.listingId,
                 // One review is one notice, however often the event is replayed; the other five

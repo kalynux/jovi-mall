@@ -107,7 +107,8 @@ export type NotificationType =
     /**
      * A PROVIDER's service listing (SERVICE-LISTINGS-PLAN § C-5): approved, rejected, paused
      * (out of credits, taken offline, over the plan), live again, or its YouTube video is gone.
-     * Ungated — whether customers can reach the business is not something to mute.
+     * Preference `listingUpdates` (owner decision O-19, 2026-11-29; default ON) mutes the
+     * owner's copy only; staff holding `listings.manage` receive them as topic `listingUpdates`.
      */
     | 'listing.approved'
     | 'listing.rejected'

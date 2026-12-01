@@ -58,7 +58,9 @@ export const UpdateNotificationPreferencesSchema = z.object({
         deliveryFeeProposals: z.boolean().optional(),
         bookingRescheduled: z.boolean().optional(),
         // TEAM-ACCOUNTS-PLAN WP-9: a location cannot fulfil its part of an order.
-        orderPartCannotFulfil: z.boolean().optional()
+        orderPartCannotFulfil: z.boolean().optional(),
+        // Owner decision O-19: a provider's service-listing news (the six listing.* situations).
+        listingUpdates: z.boolean().optional()
     }).optional()
 });
 

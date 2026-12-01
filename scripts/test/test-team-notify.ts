@@ -263,6 +263,27 @@ assert('agency: a Dispatcher gets new deliveries (none), a Warehouse clerk only 
         && !memberReceives(clerk, [], q('codDepositUpdates', null));
 });
 
+assert('O-19: listingUpdates is covered by listings.manage and follows "online & services"', () => {
+    const topic = findTopic('vendor', 'listingUpdates');
+    return !!topic && topic.permission === 'listings.manage' && topic.locationMatch === 'unlocated' && !topic.financial;
+});
+
+assert('O-19: a PROVIDER\'s member holding listings.manage receives listing news — with the bucket, not without', () => {
+    const roleId = oid();
+    const custom = [{ _id: roleId, permissions: ['listings.manage'] }];
+    const withBucket = row({ roles: [{ kind: 'custom', role_id: roleId }], scope: { all: false, locations: [], include_unlocated: true } });
+    const withoutBucket = row({ roles: [{ kind: 'custom', role_id: roleId }], scope: { all: false, locations: [atA], include_unlocated: false } });
+    const q = vendorQuery('listingUpdates', null, { vendorKind: 'provider' });
+    return memberReceives(withBucket, custom, q) && !memberReceives(withoutBucket, custom, q)
+        && memberReceives(row({ preset: 'manager', scope: ALL }), [], q);
+});
+
+assert('O-19: a member WITHOUT listings.manage gets no listing news (Support preset)', () =>
+    !memberReceives(row({ preset: 'support', scope: ALL }), [], vendorQuery('listingUpdates', null, { vendorKind: 'provider' })));
+
+assert('O-19: listings.manage is a provider key — inert for a seller\'s member', () =>
+    !memberReceives(row({ preset: 'manager', scope: ALL }), [], vendorQuery('listingUpdates', null, { vendorKind: 'seller' })));
+
 assert('locationMatchFor: an "all locations" scope matches every kind', () =>
     (['orderCreated', 'bookingCreated', 'agencyStorageUpdates', 'storageAlert', 'orderPartCannotFulfil'] as const)
         .every((key) => locationMatchFor(findTopic('vendor', key)!, ALL, null)));
@@ -410,6 +431,12 @@ assert('the owner can mute it: preference key `orderPartCannotFulfil`, default O
     && /orderPartCannotFulfil: \{\s*type: Boolean,\s*default: true/.test(prefModel)
     && /orderPartCannotFulfil \?\? current\.preferences\.orderPartCannotFulfil \?\? true/.test(prefRepo)
     && /orderPartCannotFulfil: z\.boolean\(\)\.optional\(\)/.test(code('modules/vendor/validators/vendor-notification.validator.ts')));
+assert('O-19: the owner can mute their own listing news: `listingUpdates`, default ON, `undefined` = ON', () =>
+    /listingUpdates: boolean;/.test(prefModel)
+    && /listingUpdates: \{\s*type: Boolean,\s*default: true/.test(prefModel)
+    && /listingUpdates \?\? current\.preferences\.listingUpdates \?\? true/.test(prefRepo)
+    && /listingUpdates: true/.test(prefRepo)
+    && /listingUpdates: z\.boolean\(\)\.optional\(\)/.test(code('modules/vendor/validators/vendor-notification.validator.ts')));
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n§ 8 source scans');
@@ -453,12 +480,20 @@ for (const [label, source] of [['vendor', vendorHandler], ['agency', agencyHandl
     assert(`${label}: the push names the ${label} app`, () => source.includes(`{ app: '${label}' })`));
 }
 
-assert('the role-closure request and the listing situations are owner-only (topic: null)', () => {
+assert('the role-closure request stays owner-only (topic: null) on both stacks', () => {
     const closure = dispatchBlocks(vendorHandler).filter((b) => /account\.closure_requested/.test(b));
-    const listing = dispatchBlocks(vendorHandler).filter((b) => /aggregateType: 'listing'/.test(b));
     const agencyClosure = dispatchBlocks(agencyHandler).filter((b) => /account\.closure_requested/.test(b));
-    return closure.length === 1 && listing.length === 1 && agencyClosure.length === 1
-        && [...closure, ...listing, ...agencyClosure].every((b) => /topic: null/.test(b));
+    return closure.length === 1 && agencyClosure.length === 1
+        && [...closure, ...agencyClosure].every((b) => /topic: null/.test(b));
+});
+
+assert('O-19: the six listing situations go to topic listingUpdates, the owner\'s copy muted by listingUpdates', () => {
+    const listing = dispatchBlocks(vendorHandler).filter((b) => /aggregateType: 'listing'/.test(b));
+    const handler = bodyOf(vendorHandler, 'async handleListingEvent(');
+    return listing.length === 1
+        && /topic: 'listingUpdates'/.test(listing[0])
+        && /ownerMuted: prefs\.preferences\.listingUpdates === false/.test(listing[0])
+        && /LISTING_SITUATIONS\.has\(situation\)/.test(handler);
 });
 
 assert('cannot-fulfil: the event is subscribed, keyed per part, the decider excluded', () => {

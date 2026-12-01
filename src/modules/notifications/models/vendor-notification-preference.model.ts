@@ -75,6 +75,12 @@ export interface IVendorNotificationPreference extends Document {
          * OWNER's copy only: members whose roles cover the topic still receive it (D-3).
          */
         orderPartCannotFulfil: boolean;
+        /**
+         * A provider's service-listing news — the six `listing.*` situations (owner decision
+         * O-19, 2026-11-29). Defaults ON; `undefined` = ON. Mutes the OWNER's copy only: staff
+         * holding `listings.manage` still receive theirs (D-3).
+         */
+        listingUpdates: boolean;
     };
 
     updatedAt: Date;
@@ -180,6 +186,10 @@ const VendorNotificationPreferenceSchema = new Schema<IVendorNotificationPrefere
                 default: true
             },
             orderPartCannotFulfil: {
+                type: Boolean,
+                default: true
+            },
+            listingUpdates: {
                 type: Boolean,
                 default: true
             }
