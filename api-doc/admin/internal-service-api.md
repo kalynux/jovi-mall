@@ -124,6 +124,7 @@ grep -cE '^(GET|POST|PUT|PATCH|DELETE) /api/internal/admin/' DOC-PROGRAM/evidenc
 | `/categories/*` | 3 | **never** — added 2026-10-04 with the shared category list | — see below |
 | `/users/*` | 6 | **never** | — see below. ⚠ 5 when the total above was measured; `POST /:userId/bot-memory/reset` landed 2026-09-22 |
 | `/shipments/*` | 2 | **never** | — see below |
+| `/team-members/*` | 3 | **never** — added 2026-11-30 (TEAM-ACCOUNTS-PLAN WP-12), after the count above was measured | — see below |
 | `/system/*` | 12 | **never, deliberately** | [system.md](./system.md) |
 | `/dev-tools/*` | 7 | **never, deliberately** | [dev-tools.md](./dev-tools.md) |
 | `/files/*` | 5 | ~~2 of 4 on `/api/files/*`~~ — ported at **Phase 5 Part B**. `/:id/content` is net-new (BR-011), `/upload` net-new (BR-015) | see below |
@@ -383,6 +384,55 @@ POST   /orders/:orderId/dispatch               ← internal only
 GET    /orders/:orderId/refund-eligibility     ← internal only
 POST   /orders/:orderId/refund                 ← internal only
 ```
+
+### Team members — `/team-members/:id/*` (TEAM-ACCOUNTS-PLAN WP-12)
+
+Added 2026-11-30 (not counted in the totals above). An administrator suspends, reinstates or
+removes **one** vendor or agency staff member (`team_members._id`). Writes only: wi-admin reads
+`team_members` and `team_roles` directly for the team panels on its vendor, agency and user
+screens, and delegates these three, audited fail-closed there under `users.team.manage`.
+
+```
+POST   /team-members/:id/suspend               ← internal only
+POST   /team-members/:id/reinstate             ← internal only
+POST   /team-members/:id/remove                ← internal only
+```
+
+**Body, all three:** `{ reason }` — required, trimmed, 3–500 characters, `.strict()`. It is
+written to the member's history (`team_member_events.after.note`, all three) and, for remove,
+also to `team_members.ended_note` — where the business owner reads it.
+
+**They are the owner's verbs with an administrator actor** (`team/services/team-admin.service.ts`
+→ `TeamManagementService.suspend | reinstate | remove`), so the transaction, the history row, the
+compare-and-set and the side effects are the owner path's:
+
+| Verb | From | Writes | Side effects |
+|---|---|---|---|
+| suspend | `active` | `status: suspended`, `suspended_reason: 'admin'`, `suspended_by_{user_id,source: 'admin',name}` | event `suspended` · agency staff: `viewer.revoked` (reason `admin`) in the same transaction |
+| reinstate | `suspended` **with `suspended_reason: 'admin'` only** | `status: active`, suspension fields cleared | event `reinstated` (`after.note` = the reason) |
+| remove | `active` · `suspended` | `status: removed`, `ended_reason: 'admin_removed'`, `ended_note` = reason, `ended_by_{…,source: 'admin',name}` | event `removed` · agency staff: `viewer.revoked` · `quota.capacity_freed` after commit (a plan-quota member may come back) |
+
+Every event carries `actor_source: 'admin'`, `actor_user_id` = `X-Actor-Id` (a wi-admin id that
+resolves to nothing here) and `actor_name` = `X-Actor-Name`.
+
+⚠ **An administrator lifts only an administrator's suspension.** An owner's suspension is the
+owner's to lift from their team screen, and a plan-quota one returns when the plan allows it —
+the mirror of the owner, who cannot lift an administrator's. Reinstating also has to fit the
+plan, exactly as for the owner.
+
+**200** `{ success, data: <member>, message }` — the member as the owner's team screen shows it
+(`GET /api/vendor/team/members` row shape: `id, status, displayName, roles[], roleLabels[],
+scopeSummary, invite{…}, joinedAt, suspension{at,reason,bySource,byName}|null,
+ended{at,reason,note}|null, …`).
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | malformed id, or `reason` missing / too short / too long / extra field |
+| 404 | `TEAM_MEMBER_NOT_FOUND` | no such member |
+| 409 | `TEAM_MEMBER_STATUS_CONFLICT` | not in a status the verb starts from — `details.status`, and `details.suspendedReason` when suspended (e.g. reinstating an **owner** or **plan-quota** suspension) |
+| 409 | `TEAM_SEAT_LIMIT_REACHED` | reinstate while the business is over its plan's staff limit — `details: { limit, used }` |
+
+All 409s are `conflict`, so their details pass wi-admin's boundary unchanged.
 
 ### Added in the dashboard-request round
 

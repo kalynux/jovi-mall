@@ -43,6 +43,14 @@ import {
   ownerReinstateVerdict,
 } from '../domain/team-invitation';
 import { MemberView, assignmentsFromRow, eventSnapshot, memberView } from '../domain/team-member-view';
+import {
+  AdminTeamActor,
+  adminActorRef,
+  adminReinstateVerdict,
+  removalReasonOf,
+  revocationReasonOf,
+  suspensionReasonOf,
+} from '../domain/team-admin';
 import { teamWhatsAppInvitesEnabled } from '../config/team.config';
 import { teamLocationsService } from './team-locations.service';
 import { businessIdentity, peopleFacts, personLanguage, personName } from './team-people';
@@ -466,20 +474,26 @@ export class TeamManagementService {
     return view;
   }
 
-  async suspend(ctx: TeamOwnerContext, memberId: string, reason: string | null): Promise<MemberView> {
+  /**
+   * `admin` (WP-12) — the same transition performed by a wi-admin administrator: the suspension
+   * reason becomes `admin`, the stamp and the event carry `source: 'admin'`. Omitted = the owner.
+   */
+  async suspend(ctx: TeamOwnerContext, memberId: string, reason: string | null, admin?: AdminTeamActor): Promise<MemberView> {
     await this.requireMember(ctx, memberId);
-    const actor = await this.actor(ctx);
+    const by = admin ? 'admin' : 'owner';
+    const suspendedReason = suspensionReasonOf(by);
+    const actor = admin ? adminActorRef(admin) : await this.actor(ctx);
     const now = new Date();
     const updated = await transactionManager.runInTransactionWithRetry(async (session) => {
       const next = await TeamMemberModel.findOneAndUpdate(
         { _id: memberId, ...businessFilter(ctx), status: 'active' },
-        { $set: { status: 'suspended', is_member: true, suspended_at: now, suspended_reason: 'owner', ...actorStamp('suspended_by', actor) } },
+        { $set: { status: 'suspended', is_member: true, suspended_at: now, suspended_reason: suspendedReason, ...actorStamp('suspended_by', actor) } },
         { new: true, session },
       );
       if (!next) throw await casMissError(ctx.businessType, ctx.businessId, memberId);
-      await this.record(ctx, next._id, 'suspended', actor, { status: 'active' }, { status: 'suspended', reason: 'owner', note: reason }, session);
+      await this.record(ctx, next._id, 'suspended', actor, { status: 'active' }, { status: 'suspended', reason: suspendedReason, note: reason }, session);
       if (ctx.businessType === 'agency' && next.user_id) {
-        await emitViewerRevoked({ agencyId: ctx.businessId, viewerUserId: String(next.user_id), viewerTeamMemberId: String(next._id), reason: 'owner' }, session);
+        await emitViewerRevoked({ agencyId: ctx.businessId, viewerUserId: String(next.user_id), viewerTeamMemberId: String(next._id), reason: revocationReasonOf(by, 'suspend') }, session);
       }
       return next;
     });
@@ -491,20 +505,27 @@ export class TeamManagementService {
    * Lift the OWNER's own suspension. A plan-quota or administrator suspension is not the owner's to
    * lift (`409 TEAM_MEMBER_STATUS_CONFLICT`, `details: { status, suspendedReason }`), and coming back
    * must fit the plan (`409 TEAM_SEAT_LIMIT_REACHED`).
+   *
+   * `admin` (WP-12) mirrors it for a wi-admin administrator: ONLY an administrator's suspension
+   * (`adminReinstateVerdict`), the same seat rule, and `note` (the administrator's reason) on the
+   * event. Omitted = the owner, unchanged.
    */
-  async reinstate(ctx: TeamOwnerContext, memberId: string): Promise<MemberView> {
+  async reinstate(ctx: TeamOwnerContext, memberId: string, admin?: AdminTeamActor, note: string | null = null): Promise<MemberView> {
     const row = await this.requireMember(ctx, memberId);
-    const verdict = ownerReinstateVerdict(row);
+    const liftedReason = suspensionReasonOf(admin ? 'admin' : 'owner');
+    const verdict = admin ? adminReinstateVerdict(row) : ownerReinstateVerdict(row);
     if (!verdict.ok) {
       throw createAppError(ERROR_CODES.TEAM_MEMBER_STATUS_CONFLICT, 409, verdict.status === 'suspended'
-        ? 'This suspension was not made by you, so it cannot be lifted here'
+        ? (admin
+          ? 'This suspension was not made by an administrator, so it cannot be lifted here'
+          : 'This suspension was not made by you, so it cannot be lifted here')
         : undefined, {
         status: verdict.status,
         ...(verdict.status === 'suspended' ? { suspendedReason: verdict.suspendedReason } : {}),
       });
     }
     const limit = await this.seatLimit(ctx);
-    const actor = await this.actor(ctx);
+    const actor = admin ? adminActorRef(admin) : await this.actor(ctx);
     const now = new Date();
     const updated = await transactionManager.runInTransactionWithRetry(async (session) => {
       const usage = await teamMemberRepository.countSeats(ctx.businessType, ctx.businessId, now, session);
@@ -512,35 +533,38 @@ export class TeamManagementService {
         throw createAppError(ERROR_CODES.TEAM_SEAT_LIMIT_REACHED, 409, undefined, { limit, used: usage.used });
       }
       const next = await TeamMemberModel.findOneAndUpdate(
-        { _id: memberId, ...businessFilter(ctx), status: 'suspended', suspended_reason: 'owner' },
+        { _id: memberId, ...businessFilter(ctx), status: 'suspended', suspended_reason: liftedReason },
         { $set: { status: 'active', is_member: true, suspended_at: null, suspended_reason: null, ...actorStampOrCleared('suspended_by', null) } },
         { new: true, session },
       );
       if (!next) throw await casMissError(ctx.businessType, ctx.businessId, memberId);
-      await this.record(ctx, next._id, 'reinstated', actor, { status: 'suspended', reason: 'owner' }, { status: 'active' }, session);
+      await this.record(ctx, next._id, 'reinstated', actor, { status: 'suspended', reason: liftedReason }, admin ? { status: 'active', note } : { status: 'active' }, session);
       return next;
     });
     const [view] = await this.views(ctx, [updated.toObject() as ITeamMember]);
     return view;
   }
 
-  async remove(ctx: TeamOwnerContext, memberId: string, reason: string | null): Promise<MemberView> {
+  /** `admin` (WP-12): the same removal by a wi-admin administrator — `ended_reason: 'admin_removed'`. */
+  async remove(ctx: TeamOwnerContext, memberId: string, reason: string | null, admin?: AdminTeamActor): Promise<MemberView> {
     await this.requireMember(ctx, memberId);
-    const actor = await this.actor(ctx);
+    const by = admin ? 'admin' : 'owner';
+    const endedReason = removalReasonOf(by);
+    const actor = admin ? adminActorRef(admin) : await this.actor(ctx);
     const now = new Date();
     const updated = await transactionManager.runInTransactionWithRetry(async (session) => {
       const next = await TeamMemberModel.findOneAndUpdate(
         { _id: memberId, ...businessFilter(ctx), status: { $in: ['active', 'suspended'] } },
         {
-          $set: { status: 'removed', ended_at: now, ended_reason: 'removed_by_owner', ended_note: reason, ...actorStamp('ended_by', actor) },
+          $set: { status: 'removed', ended_at: now, ended_reason: endedReason, ended_note: reason, ...actorStamp('ended_by', actor) },
           $unset: { is_member: 1 },
         },
         { new: false, session },
       );
       if (!next) throw await casMissError(ctx.businessType, ctx.businessId, memberId);
-      await this.record(ctx, next._id, 'removed', actor, { status: next.status }, { status: 'removed', reason: 'removed_by_owner', note: reason }, session);
+      await this.record(ctx, next._id, 'removed', actor, { status: next.status }, { status: 'removed', reason: endedReason, note: reason }, session);
       if (ctx.businessType === 'agency' && next.user_id) {
-        await emitViewerRevoked({ agencyId: ctx.businessId, viewerUserId: String(next.user_id), viewerTeamMemberId: String(next._id), reason: 'removed' }, session);
+        await emitViewerRevoked({ agencyId: ctx.businessId, viewerUserId: String(next.user_id), viewerTeamMemberId: String(next._id), reason: revocationReasonOf(by, 'remove') }, session);
       }
       return await TeamMemberModel.findById(next._id).session(session);
     });
@@ -629,7 +653,7 @@ export class TeamManagementService {
     ctx: TeamOwnerContext,
     memberId: Types.ObjectId | null,
     type: TeamMemberEventType,
-    actor: { userId: string; source: 'platform'; name: string | null },
+    actor: { userId: string; source: 'platform' | 'admin'; name: string | null },
     before: Record<string, unknown> | null,
     after: Record<string, unknown> | null,
     session: ClientSession,

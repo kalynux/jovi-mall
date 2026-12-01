@@ -239,6 +239,8 @@
         "test:team-notify": "ts-node scripts/test/test-team-notify.ts",
         "verify:team-notify": "ts-node scripts/test/verify-team-notify.ts",
         "test:team-insights": "ts-node scripts/test/test-team-insights.ts",
+        "test:team-admin": "ts-node scripts/test/test-team-admin.ts",
+        "verify:team-admin": "ts-node scripts/test/verify-team-admin.ts",
         "test:team-activity": "ts-node scripts/test/test-team-activity.ts",
         "verify:team-activity": "ts-node scripts/test/verify-team-activity.ts",
         "verify:team-scope": "ts-node scripts/test/verify-team-scope.ts",

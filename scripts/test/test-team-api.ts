@@ -62,6 +62,7 @@ import {
   invitationWhatsAppParams,
 } from '../../src/modules/team/domain/team-invitation-copy';
 import { memberView } from '../../src/modules/team/domain/team-member-view';
+import { suspensionReasonOf } from '../../src/modules/team/domain/team-admin';
 import { liveInvitationFilter } from '../../src/modules/team/repositories/team-member.repository';
 import {
   findPermission,
@@ -365,9 +366,14 @@ assert('⛔ a plan-quota or admin suspension may not — the verdict carries sta
 });
 assert('an active or removed member is not "reinstated"', () =>
   !ownerReinstateVerdict({ status: 'active' }).ok && !ownerReinstateVerdict({ status: 'removed' }).ok);
-assert('the reinstate CAS repeats the rule in its filter (status suspended AND reason owner)', () =>
+// WP-12 (admin verbs) made the lifted reason a variable: the owner path lifts ONLY `owner`
+// suspensions and the administrator path ONLY `admin` ones — still enforced in the CAS FILTER.
+assert('the reinstate CAS repeats the rule in its filter (status suspended AND the lifted reason)', () =>
   callsOf(methodBody(management, 'async reinstate('), 'TeamMemberModel.findOneAndUpdate').map(firstArg)
-    .some((f) => /status:\s*'suspended'/.test(f) && /suspended_reason:\s*'owner'/.test(f)));
+    .some((f) => /status:\s*'suspended'/.test(f) && /suspended_reason:\s*liftedReason\b/.test(f)));
+assert('…and the lifted reason is the actor\'s own: owner → "owner", admin → "admin" (never plan_quota)', () =>
+  /const liftedReason = suspensionReasonOf\(admin \? 'admin' : 'owner'\);/.test(methodBody(management, 'async reinstate('))
+  && suspensionReasonOf('owner') === 'owner' && suspensionReasonOf('admin') === 'admin');
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n§ 7 locations and scope validation');
