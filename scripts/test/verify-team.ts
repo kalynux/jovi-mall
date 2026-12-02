@@ -17,8 +17,18 @@
  * ⛔ It REFUSES any MongoDB other than localhost / 127.0.0.1 and never reads `.env`'s MONGO_URI:
  * pass one on the command line (default `mongodb://127.0.0.1:27117/?replicaSet=rs0`). It works
  * in its own database, `verify_team`, which it drops before and after. Redis is forced to
- * `redis://127.0.0.1:6379` (the rate limiter fails open without it, but a hanging connect slows
- * every request).
+ * `REDIS_URL_VERIFY` from the command line or `redis://127.0.0.1:6379` (the rate limiter fails
+ * open without it, but a hanging connect slows every request).
+ *
+ * § 10 (WP-13) is the END-TO-END smoke case, every step through the public API: an owner
+ * invites, the invitee registers (Terms accepted), redeems the workspace ticket, makes one
+ * permitted write (it appears in the owner's activity view) and is refused one forbidden write
+ * (also there, as `refused`); a real plan-quota pass on a downgrade suspends the seat (the session
+ * is refused next request, sign-in is refused, the owner may not lift it) and an upgrade restores
+ * it (the SAME session works again); the owner removes the member and the next request is refused.
+ * § 11 (WP-13) proves the remaining `viewer.revoked` triggers live: owner suspension, a role PATCH
+ * dropping `tracking.view` (and one keeping it — no row), a custom-role edit dropping it, leaving,
+ * and a plan-quota pass (one row per member it suspends).
  *
  * Seeds its own users / vendors / agency / team rows directly for the WP-5 sections, and since
  * WP-4 drives the team API itself (§ 8): invite → accept, invite → register (ticket → sign-in),
@@ -46,7 +56,8 @@ dotenv.config();
 
 process.env.JWT_SECRET ||= 'verify-team-access-secret-0123456789abcdef';
 process.env.JWT_REFRESH_SECRET ||= 'verify-team-refresh-secret-0123456789abcdef';
-process.env.REDIS_URL = 'redis://127.0.0.1:6379';
+// WP-13: `REDIS_URL_VERIFY` overrides, like the three sibling suites (default unchanged).
+process.env.REDIS_URL = process.env.REDIS_URL_VERIFY ?? 'redis://127.0.0.1:6379';
 // This suite signs in ~20 times a minute from one IP, which is exactly what the 20/min credential
 // bucket exists to refuse. Raised for THIS process only; the production number is untouched.
 process.env.RATE_LIMIT_AUTH_PER_MIN = '1000';
@@ -93,6 +104,11 @@ import { TrackingOutboxModel } from '../../src/modules/tracking-integration/mode
 import { buildTrackingDispatchPayload, trackingDispatchWorker } from '../../src/modules/tracking-integration/workers/tracking-dispatch.worker';
 import { emitViewerRevoked } from '../../src/modules/team/events/viewer-revoked.emitter';
 import { roleClosureBlockersService } from '../../src/modules/role-closure/services/role-closure-blockers.service';
+// WP-13 § 10 — the smoke case.
+import { ProductModel } from '../../src/modules/catalog/models/product.model';
+import { TeamActivityModel } from '../../src/modules/team/models/team-activity.model';
+import { PlanQuotaStateModel } from '../../src/modules/plan-quota/models/plan-quota-state.model';
+import { planQuotaEnforcementService } from '../../src/modules/plan-quota/domain/services/plan-quota-enforcement.service';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27117/?replicaSet=rs0';
 const DB_NAME = 'verify_team';
@@ -453,6 +469,8 @@ async function run(): Promise<void> {
 
   await runTeamApi();
   await runClosureAndRevocation();
+  await runSmoke();
+  await runRevocationTriggers();
 }
 
 // ── § 8 · The team API and invitations (WP-4) ────────────────────────────────
@@ -1026,6 +1044,198 @@ async function runClosureAndRevocation(): Promise<void> {
     && (await UserModel.findById(R.u).lean())?.status === 'active');
 }
 
+// ── § 10 · End-to-end smoke (WP-13) ──────────────────────────────────────────
+
+const S = {
+  owner: new Types.ObjectId(), vendor: new Types.ObjectId(), address: new Types.ObjectId(), product: new Types.ObjectId(),
+  phone: '+237690000130', invitee: 'smoke@verify.test', name: 'Smoke Sam',
+};
+
+/** The activity write is best-effort and never awaited by the response — wait for it. */
+async function waitForActivity(filter: Record<string, unknown>, ms = 3000): Promise<number> {
+  const until = Date.now() + ms;
+  let n = 0;
+  while (Date.now() < until) {
+    n = await TeamActivityModel.countDocuments(filter);
+    if (n > 0) return n;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return n;
+}
+
+async function runSmoke(): Promise<void> {
+  console.log('\n▶ 10. End to end: invite → register → ticket → act → refused → quota → removed (WP-13)');
+  const hash = await bcrypt.hash(PASSWORD, 10);
+  await UserModel.create([{ _id: S.owner, login_phone: S.phone, password_hash: hash, roles: ['vendor'], status: 'active' }]);
+  await VendorModel.create([{ _id: S.vendor, user_id: S.owner, display_name: 'Owner S', phone: S.phone, kind: 'seller' }]);
+  await VendorModel.collection.updateOne({ _id: S.vendor }, {
+    $set: { business_addresses: [{ _id: S.address, label: 'Smoke shop', address_line1: 'Rue 1', address_line2: null, city: 'Douala', state: 'Littoral', geo: null }] },
+  });
+  await StoreModel.create([{ vendor_id: S.vendor, name: 'Verify Shop S', slug: 'verify-team-shop-s' }]);
+  await ProductModel.collection.insertOne({
+    _id: S.product, vendorId: S.vendor, type: 'physical', status: 'draft', mode: 'advanced', title: 'Smoke product',
+    description: 'Smoke product description', slug: `verify-team-smoke-${String(S.product).slice(-8)}`, deletedAt: null,
+    categoryIds: [], fileIds: [], tags: [],
+    delivery: { agency_id: null, pickup_location: { source: 'vendor_address', vendor_address_id: S.address, agency_address_id: null } },
+    createdAt: new Date(), updatedAt: new Date(),
+  } as never);
+  const business = { business_type: 'vendor', business_id: S.vendor };
+
+  // 1 · the owner invites
+  const owner = await call('POST', '/api/auth/login', { body: { identifier: S.phone, password: PASSWORD } });
+  const oc = cookieHeader(owner.cookies);
+  const invite = await call('POST', '/api/vendor/team/invitations', {
+    cookie: oc, body: { channel: 'email', address: S.invitee, roles: [{ kind: 'preset', key: 'catalog_editor' }], scope: { all: true } },
+  });
+  const memberId = String(invite.body.data?.member?.id ?? '');
+  await assert('the owner signs in and invites a Catalog editor (201, invited)', () =>
+    owner.status === 200 && invite.status === 201 && invite.body.data?.member?.status === 'invited');
+
+  // 2 · the invitee registers through the link, Terms accepted
+  const token = await plantToken(memberId);
+  const reg = await call('POST', `/api/team-invitations/${token}/register`, { body: { password: PASSWORD, displayName: S.name, terms_accepted: true } });
+  await assert('the invitee registers through the link → 201 { ticket, workspaceId: team:<id> }', () =>
+    reg.status === 201 && typeof reg.body.data?.ticket === 'string' && reg.body.data?.workspaceId === `team:${memberId}`);
+
+  // 3 · the ticket signs them into the seat
+  const redeem = await call('POST', '/api/auth/workspace', { body: { ticket: reg.body.data?.ticket, workspaceId: reg.body.data?.workspaceId } });
+  const sc = cookieHeader(redeem.cookies);
+  await assert('the workspace ticket redeems into the staff seat (cookies, tm = the row)', () =>
+    redeem.status === 200 && claims(redeem.cookies.access_token).tm === memberId && redeem.body.data?.role === 'vendor');
+
+  // 4 · one permitted write, seen in the owner's activity
+  const write = await call('PATCH', `/api/vendor/products/${S.product}`, { cookie: sc, body: { title: 'Renamed by Sam' } });
+  const wrote = await waitForActivity({ ...business, actor_member_id: new Types.ObjectId(memberId), permission: 'catalog.manage', outcome: 'success' });
+  await assert(`a permitted write (catalog.manage, PATCH product) → 200, and its activity row lands (${write.status}, ${wrote})`, () =>
+    write.status === 200 && wrote === 1);
+
+  // 5 · one forbidden write
+  const forbidden = await call('PATCH', `/api/vendor/orders/${new Types.ObjectId()}/status`, { cookie: sc, body: { status: 'processing' } });
+  const refusedRows = await waitForActivity({ ...business, actor_member_id: new Types.ObjectId(memberId), permission: 'orders.manage', outcome: 'refused' });
+  await assert(`a forbidden write (orders.manage) → 403 AUTH_TEAM_PERMISSION_FORBIDDEN, recorded as refused (${forbidden.status}, ${refusedRows})`, () =>
+    forbidden.status === 403 && codeOf(forbidden) === 'AUTH_TEAM_PERMISSION_FORBIDDEN' && refusedRows === 1);
+
+  const view = await call('GET', `/api/vendor/team/activity?memberId=${memberId}&limit=100`, { cookie: oc });
+  const rows = (view.body.data ?? []) as unknown as Array<Record<string, any>>;
+  await assert('the OWNER\'s activity view shows both — the write by "Smoke Sam" (success) and the refusal', () =>
+    view.status === 200
+    && rows.some((r) => r.kind === 'activity' && r.actor?.name === S.name && r.permission?.key === 'catalog.manage' && r.activity?.outcome === 'success')
+    && rows.some((r) => r.kind === 'activity' && r.permission?.key === 'orders.manage' && r.activity?.outcome === 'refused'));
+
+  // 6 · a downgrade: the REAL plan-quota pass suspends the seat
+  await PricingPlanModel.updateOne({ code: 'starter' }, { $set: { max_team_members: 0 } });
+  const down = await planQuotaEnforcementService.reconcileOwner('vendor', String(S.vendor));
+  const afterDown = await TeamMemberModel.findById(memberId).lean();
+  await assert('a downgrade to 0 seats: the plan-quota pass suspends the member (plan_quota, seat kept)', () =>
+    down.teamMembersSuspended === 1 && afterDown?.status === 'suspended'
+    && afterDown?.suspended_reason === 'plan_quota' && afterDown?.is_member === true);
+  const susNext = await call('GET', '/api/vendor/products', { cookie: sc });
+  await assert('…the member\'s NEXT request is 403 AUTH_TEAM_MEMBER_SUSPENDED', () =>
+    susNext.status === 403 && codeOf(susNext) === 'AUTH_TEAM_MEMBER_SUSPENDED');
+  const susLogin = await call('POST', '/api/auth/login', { body: { identifier: S.invitee, password: PASSWORD } });
+  await assert(`…signing in again is refused: their only seat is suspended (${susLogin.status} ${codeOf(susLogin)} ${JSON.stringify(susLogin.body.error?.details ?? {})})`, () =>
+    susLogin.status === 403 && codeOf(susLogin) === 'AUTH_WORKSPACE_UNAVAILABLE' && susLogin.body.error?.details?.hint === 'suspended'
+    && Object.keys(susLogin.cookies).length === 0);
+  const ownerLift = await call('POST', `/api/vendor/team/members/${memberId}/reinstate`, { cookie: oc, body: {} });
+  await assert('…and the owner may not lift a plan-quota suspension (409 TEAM_MEMBER_STATUS_CONFLICT)', () =>
+    ownerLift.status === 409 && codeOf(ownerLift) === 'TEAM_MEMBER_STATUS_CONFLICT');
+
+  // 7 · an upgrade restores it, and the SAME session works again
+  await PricingPlanModel.updateOne({ code: 'starter' }, { $set: { max_team_members: 2 } });
+  const up = await planQuotaEnforcementService.reconcileOwner('vendor', String(S.vendor));
+  const backIn = await call('GET', '/api/vendor/products', { cookie: sc });
+  await assert('an upgrade to 2 seats restores the member, and the SAME session is served again (no new sign-in)', async () =>
+    up.teamMembersRestored === 1 && (await TeamMemberModel.findById(memberId).lean())?.status === 'active' && backIn.status === 200);
+
+  // 8 · removal, effective on the next request
+  const rm = await call('DELETE', `/api/vendor/team/members/${memberId}`, { cookie: oc, body: { reason: 'smoke' } });
+  const rmNext = await call('GET', '/api/vendor/products', { cookie: sc });
+  await assert('the owner removes the member → 200, and the member\'s NEXT request is 403 AUTH_TEAM_MEMBER_REMOVED', () =>
+    rm.status === 200 && rmNext.status === 403 && codeOf(rmNext) === 'AUTH_TEAM_MEMBER_REMOVED');
+  const history = await TeamMemberEventModel.find({ member_id: new Types.ObjectId(memberId) }).sort({ created_at: 1 }).lean();
+  await assert(`…and the member's history reads invited → accepted → quota_suspended → quota_restored → removed (${history.map((e) => e.type).join(' → ')})`, () =>
+    history.map((e) => e.type).join(',') === 'invited,accepted,quota_suspended,quota_restored,removed');
+}
+
+// ── § 11 · viewer.revoked on the other D-10 triggers (WP-13) ─────────────────
+// § 9 proves the owner's removal and a staff account closure; WP-12's suite proves the admin
+// verbs. These are the remaining live paths into the outbox: an owner suspension, a member PATCH
+// that drops tracking.view, a custom-role edit that drops it, leaving, and a plan-quota pass.
+
+const T = {
+  owner: new Types.ObjectId(), agency: new Types.ObjectId(), phone: '+237690000140',
+  users: [1, 2, 3, 4, 5].map(() => new Types.ObjectId()),
+  rows: [1, 2, 3, 4, 5].map(() => new Types.ObjectId()),
+  phones: ['+237690000141', '+237690000142', '+237690000143', '+237690000144', '+237690000145'],
+};
+
+async function runRevocationTriggers(): Promise<void> {
+  console.log('\n▶ 11. viewer.revoked on suspend, role change, role edit, leave and plan quota (WP-13)');
+  const hash = await bcrypt.hash(PASSWORD, 10);
+  await UserModel.create([
+    { _id: T.owner, login_phone: T.phone, password_hash: hash, roles: ['agency'], status: 'active' },
+    ...T.users.map((_id, i) => ({ _id, login_phone: T.phones[i], password_hash: hash, roles: [], status: 'active' })),
+  ]);
+  await DeliveryAgencyModel.create([{ _id: T.agency, user_id: T.owner, display_name: 'Owner T', phone: T.phone }]);
+  await AgencyMagazinModel.collection.insertOne({ agency_id: T.agency, name: 'Verify Agency T', headquarters_addresses: [] });
+  await TeamMemberModel.create(T.rows.map((row, i) => ({ ...teamRow(row, 'agency', T.agency, T.users[i], 'dispatcher'), display_name: `Staff T${i + 1}` })));
+  await TrackingOutboxModel.deleteMany({});
+  const rowsFor = async (i: number) => (await revokedRows()).filter((r) => r.viewer_team_member_id === String(T.rows[i]));
+
+  const owner = await call('POST', '/api/auth/login', { body: { identifier: T.phone, password: PASSWORD } });
+  const oc = cookieHeader(owner.cookies);
+
+  const suspend = await call('POST', `/api/agency/team/members/${T.rows[0]}/suspend`, { cookie: oc, body: { reason: 'verify' } });
+  await assert('an owner SUSPENDING an agency member → exactly one viewer.revoked row for that seat and person', async () => {
+    const rows = await rowsFor(0);
+    return suspend.status === 200 && rows.length === 1 && rows[0].viewer_user_id === String(T.users[0]) && rows[0].agency_id === String(T.agency);
+  });
+
+  const keeps = await call('PATCH', `/api/agency/team/members/${T.rows[1]}`, { cookie: oc, body: { roles: [{ kind: 'preset', key: 'dispatcher' }, { kind: 'preset', key: 'support' }] } });
+  await assert('a role PATCH that KEEPS tracking.view (dispatcher + support) → no row', async () =>
+    keeps.status === 200 && (await rowsFor(1)).length === 0);
+  const drops = await call('PATCH', `/api/agency/team/members/${T.rows[1]}`, { cookie: oc, body: { roles: [{ kind: 'preset', key: 'warehouse' }] } });
+  await assert('a role PATCH that DROPS tracking.view (→ warehouse) → exactly one row', async () =>
+    drops.status === 200 && (await rowsFor(1)).length === 1);
+
+  const role = await call('POST', '/api/agency/team/roles', { cookie: oc, body: { name: 'Live map', permissions: ['tracking.view', 'shipments.read'] } });
+  const roleId = String(role.body.data?.id ?? '');
+  const onCustom = await call('PATCH', `/api/agency/team/members/${T.rows[2]}`, { cookie: oc, body: { roles: [{ kind: 'custom', roleId }] } });
+  await assert('moving a member onto a custom role that still grants tracking.view → no row', async () =>
+    role.status === 201 && onCustom.status === 200 && (await rowsFor(2)).length === 0);
+  const edit = await call('PATCH', `/api/agency/team/roles/${roleId}`, { cookie: oc, body: { permissions: ['shipments.read'] } });
+  await assert('editing that custom role to drop tracking.view → one row for its holder', async () =>
+    edit.status === 200 && (await rowsFor(2)).length === 1);
+
+  const staff = await call('POST', '/api/auth/login', { body: { identifier: T.phones[3], password: PASSWORD } });
+  const leave = await call('POST', `/api/me/team-memberships/${T.rows[3]}/leave`, { cookie: cookieHeader(staff.cookies) });
+  await assert('a member LEAVING (from their own staff session) → one row', async () =>
+    staff.status === 200 && claims(staff.cookies.access_token).tm === String(T.rows[3]) && leave.status === 200
+    && (await rowsFor(3)).length === 1);
+
+  // The owner's first read materialises the free plan (lazily, as in life); the quota pass only
+  // acts on an owner that HAS an active plan row.
+  const seats = await call('GET', '/api/agency/team/seats', { cookie: oc });
+  await PricingPlanModel.updateOne({ code: 'agency_free' }, { $set: { max_team_members: 1 } });
+  try {
+    const before = (await revokedRows()).length;
+    const down = await planQuotaEnforcementService.reconcileOwner('agency', String(T.agency));
+    const quotaEvents = await TeamMemberEventModel.find({ business_id: T.agency, type: 'quota_suspended' }).lean();
+    const fresh = (await revokedRows()).slice(before);
+    await assert(`a plan-quota pass on a downgrade → one row per member it suspended (${down.teamMembersSuspended} suspended, ${fresh.length} rows)`, () =>
+      seats.status === 200 && down.teamMembersSuspended > 0 && fresh.length === down.teamMembersSuspended
+      && JSON.stringify(fresh.map((r) => r.viewer_team_member_id).sort())
+        === JSON.stringify(quotaEvents.map((e) => String(e.member_id)).sort()));
+  } finally {
+    await PricingPlanModel.updateOne({ code: 'agency_free' }, { $set: { max_team_members: 3 } });
+  }
+  await assert('every row in this section is pending, carries no shipment/agent, and has a unique event id', async () => {
+    const rows = await revokedRows();
+    return rows.every((r) => r.status === 'pending' && r.shipment_id === null && r.agent_id === null)
+      && new Set(rows.map((r) => r.event_id)).size === rows.length;
+  });
+}
+
 async function main(): Promise<void> {
   const uri = CLI_MONGO_URI ?? DEFAULT_URI;
   if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$|\?)/.test(uri)) {
@@ -1044,6 +1254,8 @@ async function main(): Promise<void> {
       TeamRoleModel, TeamMemberEventModel, PricingPlanModel, SubscriberPlanModel, RoleClosureRequestModel,
       // WP-11b: `event_id` is unique (geo-tracker dedups on it).
       TrackingOutboxModel,
+      // WP-13 § 10: a transaction cannot create a collection mid-flight on a fresh database.
+      ProductModel, TeamActivityModel, PlanQuotaStateModel,
     ]) {
       await (model as typeof UserModel).createCollection();
       await (model as typeof UserModel).syncIndexes();

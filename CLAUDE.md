@@ -156,6 +156,10 @@ npm run seed:blog                        # the house byline ONLY — no articles
 npm run seed:cod-shipments [-- --clean]  # 7 COD shipments across the lifecycle, on the
                                          # EXISTING agency b0…05 + agent b0…06, with real
                                          # geocoded Douala pickup/drop-off addresses
+npm run seed:team [-- --clean]           # team accounts: a seller (2 addresses + a depot), a
+                                         # provider and an agency, 6 staff + 3 pending invitations,
+                                         # all through the team services. Needs seed:plans; local
+                                         # Mongo only. Sign-in table: api-doc/team-accounts-seed.md
 npm run simulate:notifications
 ```
 
@@ -2014,10 +2018,6 @@ that a **draft** is really suspendable, that `previousStatus: '$status'` really 
 rather than the literal, that an upgrade really returns the same files, and §§ 5-6 above). Indexes:
 `npm run migrate:plan-quota-indexes`.
 
-### Product categories (`src/modules/categories/`) — 2026-10-04
-
-**One marketplace-wide list (`product_categories`), and a product holds 1–5 entries by id
-(`Product.categoryIds`, vendor's order, `[0]` = primary).** The free-text `category` is retired:
 **Since team accounts the recount has a third axis, staff seats** (`plan-quota/domain/team-seat-quota.ts`,
 pure): live invitations over the plan's `max_team_members` are revoked newest-first, seated members
 keep their seats oldest-first by `joined_at`, the rest are suspended with reason `plan_quota`, and an
@@ -2126,6 +2126,10 @@ Indexes: `migrate:team-indexes`, `migrate:team-scope-indexes`, `migrate:team-ins
 `migrate:team-notify-indexes` (and `migrate:shipment-region-indexes`). Local fixtures:
 `npm run seed:team`.
 
+### Product categories (`src/modules/categories/`) — 2026-10-04
+
+**One marketplace-wide list (`product_categories`), and a product holds 1–5 entries by id
+(`Product.categoryIds`, vendor's order, `[0]` = primary).** The free-text `category` is retired:
 `migrate:product-categories` converts it through the same matcher and unsets it. Plan and owner
 decisions C-1…C-6: `../PRODUCTION-READINESS/PRODUCT-CATEGORIES-PLAN.md`. Contract:
 `api-doc/FRONTEND-CHANGELOG-product-categories.md`.
