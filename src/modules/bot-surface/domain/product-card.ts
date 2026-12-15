@@ -147,6 +147,11 @@ export interface BotProductCard {
      * compatibility reason as `similarToken`; `toBotProductCard` always sets it.
      */
     deliveryText?: string | null;
+    /**
+     * Sellable variants, for the card's "Variants: 3" line — drawn only when above 1 (owner,
+     * 2026-12-15). Optional for `similarToken`'s compatibility reason: absent draws no line.
+     */
+    variantCount?: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -373,6 +378,7 @@ export function toBotProductCard(
         detailsToken: buyable && variantCount <= 1 ? openSurfaceActionId('pd', item.id) : null,
         // Only a parcel is delivered — a download or a service has no delivery terms to state.
         deliveryText: item.type === 'physical' ? deliveryTermsLine(item.deliveryTerms, item.currency, language) : null,
+        variantCount,
     };
 }
 

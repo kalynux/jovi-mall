@@ -692,6 +692,41 @@ const SEE_OPTIONS_BUTTON: Copy = {
     ar: 'عرض الخيارات',
 };
 
+/**
+ * The three labelled lines of a product card's text (owner, 2026-12-15):
+ *
+ *   Iphone 12 Pro - 256G
+ *   Prix : *200 000 XAF*
+ *   Variantes : 3              ← only when the product has several
+ *   _Boutique : Ulrich Shop_
+ *
+ * Each is the PREFIX only; the renderer appends the value and the channel's own bold / italic
+ * (`*…*` / `_…_` on WhatsApp, `<b>` / `<i>` on Telegram). French keeps its space before the colon.
+ */
+const CARD_PRICE_LABEL: Copy = {
+    en: 'Price:',
+    fr: 'Prix :',
+    pt: 'Preço:',
+    es: 'Precio:',
+    ar: 'السعر:',
+};
+
+const CARD_VARIANTS_LABEL: Copy = {
+    en: 'Variants:',
+    fr: 'Variantes :',
+    pt: 'Variantes:',
+    es: 'Variantes:',
+    ar: 'الخيارات:',
+};
+
+const CARD_SHOP_LABEL: Copy = {
+    en: 'Shop:',
+    fr: 'Boutique :',
+    pt: 'Loja:',
+    es: 'Tienda:',
+    ar: 'المتجر:',
+};
+
 const BROWSE_CATEGORIES_PROMPT: Copy = {
     en: 'What kind of thing are you looking for?',
     fr: "Quel genre d'article cherchez-vous ?",
@@ -2267,6 +2302,10 @@ const CHROME = Object.freeze({
     buyAtPriceButton: { copy: BUY_AT_PRICE_BUTTON, cap: null },
     listPriceChangedPrompt: { copy: LIST_PRICE_CHANGED_PROMPT, cap: null },
     seeOptionsButton: { copy: SEE_OPTIONS_BUTTON, cap: 20 },
+    // Line prefixes inside a card's text, not button titles — nothing truncates them.
+    cardPriceLabel: { copy: CARD_PRICE_LABEL, cap: null },
+    cardVariantsLabel: { copy: CARD_VARIANTS_LABEL, cap: null },
+    cardShopLabel: { copy: CARD_SHOP_LABEL, cap: null },
     browseCategoriesPrompt: { copy: BROWSE_CATEGORIES_PROMPT, cap: null },
     noCategoriesPrompt: { copy: NO_CATEGORIES_PROMPT, cap: null },
     categoryGonePrompt: { copy: CATEGORY_GONE_PROMPT, cap: null },

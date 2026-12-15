@@ -23,6 +23,7 @@ import {
 import { listPriceActions } from '../../src/modules/bot-surface/domain/list-price-option';
 import { BotProductCard, toBotProductCard } from '../../src/modules/bot-surface/domain/product-card';
 import { renderBotReplies } from '../../src/modules/bot-surface/domain/channel-reply';
+import { botChrome } from '../../src/modules/bot-surface/domain/bot-chrome-copy';
 import { purchaseInviteTitle } from '../../src/modules/bot-surface/domain/purchase-chat-copy';
 
 let passed = 0;
@@ -251,6 +252,54 @@ assert('Telegram ignores it — its Details URL row already opens the product', 
     const [only] = renderBotReplies(list([card({ detailsToken: openSurfaceActionId('pd', P) })], false), 'telegram', '1');
     const rows = ((only!.body as { reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string }>> } }).reply_markup?.inline_keyboard) ?? [];
     return rows.length === 1 && !JSON.stringify(rows).includes('open:pd');
+});
+
+console.log('\n── 5c · The card text: Price · Variants · Shop (2026-12-15) ──');
+
+const frLabels = { ...labels, cardPrice: botChrome('cardPriceLabel', 'fr'), cardVariants: botChrome('cardVariantsLabel', 'fr'), cardShop: botChrome('cardShopLabel', 'fr') };
+const frList = (cards: BotProductCard[]) => ({ ...list(cards, false), labels: frLabels }) as Parameters<typeof renderBotReplies>[0];
+type WaBody = { interactive?: { body?: { text?: string } } };
+type TgBody = { caption?: string };
+const iphone = (over: Partial<BotProductCard> = {}) => card({
+    title: 'Iphone 12 Pro - 256G', priceText: '200 000 XAF', storeName: 'Ulrich Shop', deliveryText: 'Livraison gratuite', ...over,
+});
+
+assert('WhatsApp, one variant: title · Prix : *price* · _Boutique : shop_ · delivery — no Variantes line', () => {
+    const [only] = renderBotReplies(frList([iphone({ variantCount: 1 })]), 'whatsapp', '1');
+    return (only!.body as WaBody).interactive?.body?.text
+        === 'Iphone 12 Pro - 256G\nPrix : *200 000 XAF*\n_Boutique : Ulrich Shop_\nLivraison gratuite';
+});
+
+assert('WhatsApp, several variants: a "Variantes : 3" line between price and shop', () => {
+    const [only] = renderBotReplies(frList([iphone({ variantCount: 3, deliveryText: null })]), 'whatsapp', '1');
+    return (only!.body as WaBody).interactive?.body?.text
+        === 'Iphone 12 Pro - 256G\nPrix : *200 000 XAF*\nVariantes : 3\n_Boutique : Ulrich Shop_';
+});
+
+assert('Telegram: the same lines, as escaped HTML — <b> price, <i> shop line', () => {
+    const [only] = renderBotReplies(frList([iphone({ variantCount: 3, storeName: 'A & B' })]), 'telegram', '1');
+    return (only!.body as TgBody).caption
+        === 'Iphone 12 Pro - 256G\nPrix : <b>200 000 XAF</b>\nVariantes : 3\n<i>Boutique : A &amp; B</i>\nLivraison gratuite';
+});
+
+assert('⛔ no labels supplied → bare values, never "undefined", and no orphan variants count', () => {
+    const [only] = renderBotReplies(list([iphone({ variantCount: 3, deliveryText: null })], false), 'whatsapp', '1');
+    const text = (only!.body as WaBody).interactive?.body?.text ?? '';
+    return text === 'Iphone 12 Pro - 256G\n*200 000 XAF*\n_Ulrich Shop_' && !text.includes('undefined');
+});
+
+assert('the builder carries the count onto the card', () =>
+    toBotProductCard(listItem(), V, 'fr', 3).variantCount === 3 && toBotProductCard(listItem(), V, 'fr').variantCount === 1);
+
+assert('the labels exist in all five languages, French with its space before the colon', () =>
+    ['en', 'fr', 'pt', 'es', 'ar'].every((l) => botChrome('cardPriceLabel', l) && botChrome('cardVariantsLabel', l) && botChrome('cardShopLabel', l))
+    && botChrome('cardPriceLabel', 'fr') === 'Prix :' && botChrome('cardShopLabel', 'en') === 'Shop:');
+
+assert('the composer supplies all three labels — the renderer guards on them', () => {
+    const display = code('src/modules/bot-surface/services/product-display.service.ts');
+    return display.includes("cardPrice: botChrome('cardPriceLabel', set.language)")
+        && display.includes("cardVariants: botChrome('cardVariantsLabel', set.language)")
+        && display.includes("cardShop: botChrome('cardShopLabel', set.language)");
 });
 
 assert('the count is internal: projected on the row, never copied onto the public list DTO', () => {
