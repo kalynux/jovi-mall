@@ -7679,13 +7679,13 @@
     {
       "name": "inapp_open_product",
       "version": 1,
-      "title": "Open one product, with its options",
+      "title": "Open one product in full",
       "tier": "core",
       "status": "available",
       "service": "jovi-mall",
       "surface": "bot_internal",
-      "description": "Opens one product on its own screen, where the customer can choose size, colour or other option and buy that exact variant. Sends its own button.",
-      "when_to_use": "The customer must CHOOSE an option before buying — a chat card only ever offers the default variant.",
+      "description": "Opens one product on its own screen: every photo of it, its full description, and its options (size, colour…), where the customer can choose one and buy that exact variant. Sends its own button.",
+      "when_to_use": "The customer wants to SEE more of one product — its other photos, a closer look, its full details — or must CHOOSE an option before buying. A chat card shows one picture and only the default variant.",
       "when_not_to_use": "Not for a passing question about a product — just answer it. Not for several products (inapp_open_listing).",
       "operation": {
         "method": "POST",

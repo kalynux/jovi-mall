@@ -122,6 +122,25 @@ export interface BotProductCard {
      */
     optionsToken?: string | null;
     /**
+     * `open:pd:<productId>` — **Details**, on a WhatsApp card whose product has NO options to
+     * choose (owner, 2026-12-15). The same tap as `optionsToken`, under the Details label.
+     *
+     * ⚠ **Why it exists: on WhatsApp an in-stock card had no way into the product at all.** Its
+     * buy pair are reply buttons, Meta will not put a URL button beside them, so the Details link
+     * a service card carries could not ride here, and `optionsToken` stopped at one variant. A
+     * customer asking for "the other photos" got the same one-photo card again. The product
+     * screen holds the whole gallery, the description and the variants, for any product.
+     *
+     * ⚠ **Mutually exclusive with `optionsToken`**, never both: the budget is three and the buy
+     * pair has spent two. Only beside a buy pair, for `optionsToken`'s reason.
+     *
+     * ⚠ **WhatsApp only.** Telegram already draws a Details URL row under every card that has a
+     * `detailUrl`, so `telegramCardKeyboard` ignores this field rather than draw Details twice.
+     *
+     * Optional for `similarToken`'s compatibility reason.
+     */
+    detailsToken?: string | null;
+    /**
      * The SHOP's free-delivery terms as one line (ADR-A11 D-1 — there is no product flag any more):
      * "Free delivery", "Free delivery from 20 000 XAF", or null (the shop charges delivery, shown
      * at checkout; or nothing ships). Built by `deliveryTermsLine`. Optional for the same
@@ -350,6 +369,8 @@ export function toBotProductCard(
         saveToken: soldOut ? saveForLaterActionId(item.id) : null,
         // Only beside a buy pair, and only when there is a choice to make.
         optionsToken: buyable && variantCount > 1 ? openSurfaceActionId('pd', item.id) : null,
+        // The same screen with nothing to choose: its photos and description (WhatsApp only).
+        detailsToken: buyable && variantCount <= 1 ? openSurfaceActionId('pd', item.id) : null,
         // Only a parcel is delivered — a download or a service has no delivery terms to state.
         deliveryText: item.type === 'physical' ? deliveryTermsLine(item.deliveryTerms, item.currency, language) : null,
     };

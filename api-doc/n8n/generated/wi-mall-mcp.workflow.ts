@@ -1844,7 +1844,7 @@ const inapp_open_product = tool({
     name: "inapp_open_product",
     position: [1040,1328],
     parameters: {
-      "toolDescription": "Opens one product on its own screen, where the customer can choose size, colour or other option and buy that exact variant. Sends its own button. USE IT WHEN: The customer must CHOOSE an option before buying — a chat card only ever offers the default variant. NOT THIS TOOL: Not for a passing question about a product — just answer it. Not for several products (inapp_open_listing). ⚠ Never describe the button in your own words — the customer would read it twice.",
+      "toolDescription": "Opens one product on its own screen: every photo of it, its full description, and its options (size, colour…), where the customer can choose one and buy that exact variant. Sends its own button. USE IT WHEN: The customer wants to SEE more of one product — its other photos, a closer look, its full details — or must CHOOSE an option before buying. A chat card shows one picture and only the default variant. NOT THIS TOOL: Not for a passing question about a product — just answer it. Not for several products (inapp_open_listing). ⚠ Never describe the button in your own words — the customer would read it twice.",
       "method": "POST",
       "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/inapp/products/{{ encodeURIComponent(String($fromAI(\"productId\", \"The product id, as the catalogue returned it. At most 64 characters.\", \"string\")).trim()).replace(/^\\.*$/, \"_\") }}",
       "authentication": "genericCredentialType",

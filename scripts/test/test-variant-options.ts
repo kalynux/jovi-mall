@@ -211,6 +211,48 @@ assert('Telegram: See options is its own row under the buy pair', () => {
     return rows.length === 2 && rows[1]!.length === 1 && rows[1]![0]!.callback_data === `open:pd:${P}`;
 });
 
+console.log('\n── 5b · Details on a card with nothing to choose (2026-12-15) ──');
+
+assert('one variant → Details (open:pd:<product>); several → See options instead, never both', () => {
+    const one = toBotProductCard(listItem(), V, 'en', 1);
+    const unknown = toBotProductCard(listItem(), V, 'en');
+    const several = toBotProductCard(listItem(), V, 'en', 4);
+    return one.detailsToken === openSurfaceActionId('pd', P) && one.optionsToken === null
+        && unknown.detailsToken === openSurfaceActionId('pd', P)
+        && several.detailsToken === null && several.optionsToken === openSurfaceActionId('pd', P);
+});
+
+assert('⛔ never on a sold-out card or a service — their button budgets are spoken for', () =>
+    toBotProductCard(listItem({ inStock: false }), V, 'en', 1).detailsToken === null
+    && toBotProductCard(listItem({ type: 'service' }), V, 'en', 1).detailsToken === null);
+
+assert('WhatsApp: Buy now · Add to cart · Details, the third under the Details label', () => {
+    const [only] = renderBotReplies(list([card({ detailsToken: openSurfaceActionId('pd', P) })], false), 'whatsapp', '1');
+    const buttons = ((only!.body as { interactive?: { action?: { buttons?: Array<{ reply: { id: string; title: string } }> } } })
+        .interactive?.action?.buttons) ?? [];
+    return JSON.stringify(buttons.map((b) => b.reply.id)) === JSON.stringify([buyNowActionId(P, V), addToCartActionId(P, V), `open:pd:${P}`])
+        && buttons[2]!.reply.title === 'Details';
+});
+
+assert('⛔ a card holding both tokens draws See options alone — the budget is three', () => {
+    const both = card({ optionsToken: openSurfaceActionId('pd', P), detailsToken: openSurfaceActionId('pd', P) });
+    const [only] = renderBotReplies(list([both], false), 'whatsapp', '1');
+    const titles = ((only!.body as { interactive?: { action?: { buttons?: Array<{ reply: { title: string } }> } } })
+        .interactive?.action?.buttons ?? []).map((b) => b.reply.title);
+    return JSON.stringify(titles) === JSON.stringify(['Buy now', 'Add to cart', 'See options']);
+});
+
+assert('⛔ a full last card with Details does not swallow "See more" — it follows as its own message', () => {
+    const replies = renderBotReplies(list([card({ detailsToken: openSurfaceActionId('pd', P) })], true), 'whatsapp', '1');
+    return replies.length === 2 && idsOf(replies[0]!).length === 3 && JSON.stringify(idsOf(replies[1]!)) === '["more:set1"]';
+});
+
+assert('Telegram ignores it — its Details URL row already opens the product', () => {
+    const [only] = renderBotReplies(list([card({ detailsToken: openSurfaceActionId('pd', P) })], false), 'telegram', '1');
+    const rows = ((only!.body as { reply_markup?: { inline_keyboard?: Array<Array<{ callback_data?: string }>> } }).reply_markup?.inline_keyboard) ?? [];
+    return rows.length === 1 && !JSON.stringify(rows).includes('open:pd');
+});
+
 assert('the count is internal: projected on the row, never copied onto the public list DTO', () => {
     const repo = code('src/modules/catalog/repositories/mongo/public-catalog.repository.mongo.ts');
     const service = code('src/modules/catalog/services/public-catalog.service.ts');

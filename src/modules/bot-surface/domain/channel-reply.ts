@@ -1332,6 +1332,21 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
                         title: truncate(intent.labels.seeOptions, WA_LIMITS.BUTTON_REPLY_TITLE),
                     },
                 });
+            } else if (card.detailsToken) {
+                /**
+                 * ⭐ **Details — the same third slot, on a product with nothing to choose** (owner,
+                 * 2026-12-15). Without it this card had no way into the product: no Details link
+                 * (Meta will not mix one with reply buttons) and no See options (one variant).
+                 * Same tap, same screen — its whole gallery and description. A stranded "See more"
+                 * follows on its own message exactly as it does after See options.
+                 */
+                buttons.push({
+                    type: 'reply',
+                    reply: {
+                        id: card.detailsToken,
+                        title: truncate(intent.labels.details, WA_LIMITS.BUTTON_REPLY_TITLE),
+                    },
+                });
             }
         }
 
@@ -1467,9 +1482,10 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
      * has always used.
      */
     /**
-     * ⚠ **And when "See more" travels alone but the last card was full** — a product with options
-     * spends all three buttons (Buy now · Add to cart · See options) — it follows on its own here
-     * rather than vanishing. Before See options existed that case could not arise.
+     * ⚠ **And when "See more" travels alone but the last card was full** — an in-stock product
+     * spends all three buttons (Buy now · Add to cart · See options, or Details since 2026-12-15) —
+     * it follows on its own here rather than vanishing. Before See options existed that case could
+     * not arise; since Details it is the ordinary case for an in-stock last card.
      */
     const seeMoreStranded = Boolean(intent.moreToken) && !pagingRode;
     if (intent.hasMore && ((intent.nextToken && intent.labels.nextPage) || seeMoreStranded)) {
