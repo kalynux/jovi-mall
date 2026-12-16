@@ -226,6 +226,7 @@
         "test:public-catalog": "ts-node scripts/test/test-public-catalog.ts",
         "test:product-categories": "ts-node scripts/test/test-product-categories.ts",
         "test:service-listings": "ts-node scripts/test/test-service-listings.ts",
+        "test:vendor-tools": "ts-node scripts/test/test-vendor-tools.ts",
         "test:service-listings-billing": "ts-node scripts/test/test-service-listings-billing.ts",
         "test:service-listings-catalog": "ts-node scripts/test/test-service-listings-catalog.ts",
         "test:service-listings-reveal": "ts-node scripts/test/test-service-listings-reveal.ts",

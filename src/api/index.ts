@@ -152,6 +152,14 @@ router.use('/customer/bookings', customerBookingRoutes);
 import customerNotificationRoutes from '../modules/notifications/routes/customer-notification.routes';
 router.use('/customer/notifications', customerNotificationRoutes);
 
+// Vendor Tools' AI Group Assistance alerts, in the app that receives them (Wi-Vendor for a
+// Wi-Mall vendor, the customer app otherwise). Mounted before `/vendor` and `/customer` so their
+// own guards are the ones that run. See `modules/vendor-tools/`.
+import vendorAssistantRoutes from '../modules/vendor-tools/routes/vendor-assistant.routes';
+import customerAssistantRoutes from '../modules/vendor-tools/routes/customer-assistant.routes';
+router.use('/vendor/assistant', vendorAssistantRoutes);
+router.use('/customer/assistant', customerAssistantRoutes);
+
 // Vendor routes
 import vendorRoutes from '../modules/vendor/routes';
 router.use('/vendor', vendorRoutes);
@@ -590,6 +598,18 @@ router.use('/internal/vectoriser', internalVectoriserRoutes);
  */
 import internalNegotiationRoutes from '../modules/negotiation/routes/internal-negotiation.routes';
 router.use('/internal/negotiation', internalNegotiationRoutes);
+
+/**
+ * Internal Vendor Tools API — mounted at /api/internal/vendor-tools.
+ *
+ * The SIXTH member of the `/internal` family. The caller is Vendor Tools (the WhatsApp
+ * assistant service): it delivers AI Group Assistance alerts to a Wi-Mall app and reads a
+ * vendor's storefront products. Its OWN secret (`VENDOR_TOOLS_SERVICE_TOKEN`), fail-closed —
+ * `/alerts` writes into any account's app by phone number, so no other caller's secret may
+ * open it. Reasoning in the route file's header.
+ */
+import internalVendorToolsRoutes from '../modules/vendor-tools/routes/internal-vendor-tools.routes';
+router.use('/internal/vendor-tools', internalVendorToolsRoutes);
 
 // Service-to-service API consumed by the wi-admin backend. Same shape as the
 // geo-tracker door above, a SEPARATE secret (INTERNAL_ADMIN_SERVICE_TOKEN), and

@@ -133,6 +133,14 @@ export const CATEGORY_OVERRIDES: Partial<Record<ErrorCode, CategoryOverride>> = 
         category: ERROR_CATEGORIES.INTERNAL,
         reason: 'A 503 raised because INTERNAL_SERVICE_TOKEN is unset — our config, not an outage',
     },
+    [ERROR_CODES.VENDOR_TOOLS_NOT_CONFIGURED]: {
+        category: ERROR_CATEGORIES.INTERNAL,
+        reason: 'A 503 raised because VENDOR_TOOLS_SERVICE_TOKEN is unset — our config, not an outage',
+    },
+    [ERROR_CODES.VENDOR_TOOLS_ANSWER_NOT_CONFIGURED]: {
+        category: ERROR_CATEGORIES.INTERNAL,
+        reason: 'A 503 raised because VENDOR_TOOLS_ANSWER_URL or _SECRET is unset — our config, not an outage',
+    },
     [ERROR_CODES.GEO_PROVIDER_NOT_CONFIGURED]: {
         category: ERROR_CATEGORIES.INTERNAL,
         reason: 'GEO_PROVIDER names an adapter this build does not ship — a config fault, not a provider outage',

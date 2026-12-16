@@ -6,6 +6,7 @@ import { assertSigningSecrets } from './config/secrets.config';
 import { assertFlowKeyUsable } from './modules/whatsapp/flows/flows.config';
 import { assertEnvironment } from './config/env';
 import { assertInternalAdminToken } from './config/internal-admin.config';
+import { assertVendorToolsConfig } from './modules/vendor-tools/config/vendor-tools.config';
 import { assertExposedConfigSafe } from './modules/system/domain/exposed-config';
 import { assertUploadScannerSafe } from './core/uploads/scanners';
 import { loadUploadConfig } from './core/uploads/upload-config';
@@ -133,6 +134,8 @@ export async function startServer(): Promise<Server> {
     // Optional until the admin service cuts over — but a token set to a placeholder is
     // worse than none, because the API is then open and looks configured.
     assertInternalAdminToken();
+    // Vendor Tools' two secrets and its answer URL: optional, but never placeholders or plain http.
+    assertVendorToolsConfig();
     // The same asymmetry once more, on the WhatsApp Flows key. ABSENT is a valid deployment —
     // no Flows, and the `inapp` intent renders a browser link instead — so absence is not
     // checked at all. What is refused is a key that is SET AND UNPARSEABLE, which is otherwise
