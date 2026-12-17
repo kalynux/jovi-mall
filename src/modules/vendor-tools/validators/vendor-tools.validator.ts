@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ALERT_KINDS, ALERT_URGENCIES, ANSWER_TEXT_MAX } from '../domain/vendor-tools.rules';
+import { ALERT_KINDS, ALERT_URGENCIES, ANSWER_TEXT_MAX, DETAILS_MAX_REFS } from '../domain/vendor-tools.rules';
 
 /**
  * Request bodies of the Vendor Tools doors. Strict on what is stored or shown, lenient on what
@@ -38,6 +38,12 @@ export const CloseAlertsSchema = z.object({
 
 /** `POST /api/internal/vendor-tools/products` — one vendor's store, by their WhatsApp number. */
 export const ProductsRequestSchema = z.object({ phone });
+
+/** `POST /api/internal/vendor-tools/products/details` — a few of that vendor's products, in full. */
+export const ProductDetailsRequestSchema = z.object({
+    phone,
+    refs: z.array(z.string().trim().regex(/^[a-f0-9]{24}$/i)).min(1).max(DETAILS_MAX_REFS),
+});
 
 /** `POST /api/{vendor|customer}/assistant/alerts/:id/answer` — the app, after a tap. */
 export const AnswerAlertSchema = z.object({

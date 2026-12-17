@@ -34,4 +34,10 @@ router.post('/alerts/close', InternalVendorToolsController.closeAlerts);
 /** Body: `{ phone }` → `{ status: 'ok', store, products, total } | { status: 'no_account' | 'not_vendor' | 'no_store' } | { status: 'not_verified', need }` */
 router.post('/products', InternalVendorToolsController.products);
 
+/**
+ * Body: `{ phone, refs: string[1..5] }` → `{ status: 'ok', products, missing } | { status: 'no_account' | 'not_vendor' | 'no_store' } | { status: 'not_verified', need }`
+ * The products the assistant was asked about, in full. Only the phone's own store: any other ref is `missing`.
+ */
+router.post('/products/details', InternalVendorToolsController.productDetails);
+
 export default router;

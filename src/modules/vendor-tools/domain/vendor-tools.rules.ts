@@ -220,3 +220,114 @@ export function toAssistantProduct(row: StorefrontProductFacts, url: string | nu
         url,
     };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// One product in full — what the assistant reads when a member asks about it
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The most products one `/products/details` call returns (the AI asks for at most 3). */
+export const DETAILS_MAX_REFS = 5;
+const DESCRIPTION_MAX = 1000;
+const VARIANTS_MAX = 20;
+const PHOTOS_MAX = 3;
+/** What WhatsApp shows as a photo. Anything else is left out: WAHA would send a broken file. */
+const PHOTO_TYPES = ['image/jpeg', 'image/png'];
+
+/**
+ * The storefront detail facts the assistant needs — a subset of `PublicProductDetailDto`.
+ * ⚠ Built ONLY from `publicCatalogService` (the storefront read): a variant's `price` is its
+ * DISPLAY price (the ask on a bargainable variant) and the floor is never in that DTO.
+ */
+export interface StorefrontDetailFacts {
+    id: string;
+    title: string;
+    description: string;
+    type: string;
+    categories: { name: string }[];
+    images: { url: string | null; access: string; mimeType: string }[];
+    options: { name: string; values: { value: string }[] }[];
+    variants: {
+        name: string;
+        price: number;
+        compareAtPrice: number | null;
+        inStock: boolean;
+        negotiable: boolean;
+        service?: { priceUnit: string; priceFrom: number };
+    }[];
+    freeDelivery: boolean;
+}
+
+export interface AssistantProductDetail {
+    ref: string;
+    name: string;
+    url: string | null;
+    type: string;
+    category: string | null;
+    /** Plain text: tags removed, spaces collapsed, at most 1000 characters. */
+    description: string;
+    /** The lowest and highest shelf price over the variants (whole FCFA), null when none is usable. */
+    price_min: number | null;
+    price_max: number | null;
+    in_stock: boolean;
+    negotiable: boolean;
+    free_delivery: boolean;
+    options: { name: string; values: string[] }[];
+    /** `was`: the crossed-out price when the variant is on sale (above `price`), else null. */
+    variants: { name: string; price: number | null; was: number | null; in_stock: boolean; negotiable: boolean; unit: string | null }[];
+    /** Public JPEG / PNG photos only, gallery order (the first is the main one). */
+    photos: { url: string; mime: string }[];
+}
+
+/** HTML or Markdown-ish vendor text → one plain paragraph the AI can quote. */
+export function plainText(s: string, max: number): string {
+    const t = String(s ?? '')
+        .replace(/<(br|\/p|\/li|\/div)\s*\/?>/gi, '. ')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"')
+        .replace(/[*_#`>]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/\s+([.,;:!?])/g, '$1')
+        .replace(/^[.\s]+/, '')
+        .replace(/(\.\s*){2,}/g, '. ')
+        .trim();
+    return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
+}
+
+/**
+ * ⚠ Same rule as `toAssistantProduct`: fed ONLY from the storefront detail. The AI quotes
+ * every price here to customers, so nothing below a variant's display price may reach it.
+ */
+export function toAssistantProductDetail(d: StorefrontDetailFacts, url: string | null): AssistantProductDetail {
+    const variants = d.variants.slice(0, VARIANTS_MAX).map((v) => {
+        const price = wholePrice(v.service ? v.service.priceFrom : v.price);
+        const was = wholePrice(v.compareAtPrice ?? NaN);
+        return {
+            name: String(v.name ?? '').trim().slice(0, 80),
+            price,
+            was: was !== null && price !== null && was > price ? was : null,
+            in_stock: v.inStock === true,
+            negotiable: v.negotiable === true,
+            unit: v.service ? String(v.service.priceUnit).slice(0, 40) : null,
+        };
+    });
+    const prices = variants.map((v) => v.price).filter((p): p is number => p !== null);
+    return {
+        ref: d.id,
+        name: d.title.trim().slice(0, 120),
+        url,
+        type: d.type,
+        category: d.categories[0]?.name ?? null,
+        description: plainText(d.description, DESCRIPTION_MAX),
+        price_min: prices.length ? Math.min(...prices) : null,
+        price_max: prices.length ? Math.max(...prices) : null,
+        in_stock: variants.some((v) => v.in_stock),
+        negotiable: variants.some((v) => v.negotiable),
+        free_delivery: d.freeDelivery === true,
+        options: d.options.map((o) => ({ name: o.name.trim().slice(0, 40), values: o.values.map((x) => x.value.trim().slice(0, 40)).slice(0, 20) })),
+        variants,
+        photos: d.images
+            .filter((f) => f.access === 'public' && typeof f.url === 'string' && /^https:\/\//.test(f.url) && PHOTO_TYPES.includes(f.mimeType))
+            .slice(0, PHOTOS_MAX)
+            .map((f) => ({ url: f.url as string, mime: f.mimeType })),
+    };
+}

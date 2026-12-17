@@ -25,6 +25,7 @@ import {
     groupThousands,
     readAnswerOutcome,
     toAssistantProduct,
+    toAssistantProductDetail,
     toBareDigits,
     toE164FromDigits,
 } from '../../src/modules/vendor-tools/domain/vendor-tools.rules';
@@ -34,6 +35,7 @@ import {
     AnswerAlertSchema,
     CloseAlertsSchema,
     NotifyAlertSchema,
+    ProductDetailsRequestSchema,
     ProductsRequestSchema,
 } from '../../src/modules/vendor-tools/validators/vendor-tools.validator';
 import { ERROR_CODES } from '../../src/core/error-codes';
@@ -164,6 +166,46 @@ assert('negotiable and stock are passed through', () => {
     return p.in_stock === false && p.negotiable === true;
 });
 
+console.log('\n§ 5b one product in full');
+const img = (mimeType: string, over: Record<string, unknown> = {}) => ({ url: 'https://files.wi-mall.com/p/1', access: 'public', mimeType, ...over });
+const variant = (over: Record<string, unknown> = {}) => ({ name: 'Noir / M', price: 15000, compareAtPrice: null, inStock: true, negotiable: false, ...over });
+const detail = {
+    id: 'p1', title: ' Sac noir ', description: '<p>Cuir <b>véritable</b></p><p>2 poches</p>', type: 'physical',
+    categories: [{ name: 'Sacs' }], freeDelivery: true,
+    images: [img('image/jpeg'), img('image/webp'), img('image/png', { url: 'https://files.wi-mall.com/p/2' })],
+    options: [{ name: 'Couleur', values: [{ value: 'Noir' }, { value: 'Rouge' }] }],
+    variants: [variant(), variant({ name: 'Rouge / M', price: 12000, compareAtPrice: 15000, inStock: false })],
+};
+assert('description: tags removed, one plain paragraph', () =>
+    toAssistantProductDetail(detail, null).description === 'Cuir véritable. 2 poches.');
+assert('a long description is cut at 1000 characters with …', () => {
+    const d = toAssistantProductDetail({ ...detail, description: 'a'.repeat(3000) }, null).description;
+    return d.length === 1000 && d.endsWith('…');
+});
+assert('sale price: was = the crossed-out price, only when it is above the price', () => {
+    const v = toAssistantProductDetail(detail, null).variants;
+    const same = toAssistantProductDetail({ ...detail, variants: [variant({ compareAtPrice: 15000 })] }, null).variants[0];
+    return v[0].was === null && v[1].was === 15000 && v[1].price === 12000 && same.was === null;
+});
+assert('price range, stock and negotiable over the variants', () => {
+    const p = toAssistantProductDetail(detail, null);
+    return p.price_min === 12000 && p.price_max === 15000 && p.in_stock === true && p.negotiable === false && p.free_delivery === true;
+});
+assert('photos: public https JPEG / PNG only (WebP, private, http and null left out), at most 3', () => {
+    const p = toAssistantProductDetail({ ...detail, images: [
+        img('image/webp'), img('image/jpeg', { access: 'authorized', url: null }), img('image/jpeg', { url: 'http://x/1' }),
+        img('image/jpeg'), img('image/png'), img('image/jpeg'), img('image/jpeg')] }, null).photos;
+    return p.length === 3 && p.every((x) => x.url.startsWith('https://') && ['image/jpeg', 'image/png'].includes(x.mime));
+});
+assert('a service variant quotes "from" with its unit', () => {
+    const v = toAssistantProductDetail({ ...detail, variants: [variant({ price: 5000, service: { priceUnit: 'per 60 min', priceFrom: 5000 } })] }, null).variants[0];
+    return v.price === 5000 && v.unit === 'per 60 min';
+});
+assert('options keep their values; the name is trimmed', () => {
+    const p = toAssistantProductDetail(detail, 'https://shop/x');
+    return p.name === 'Sac noir' && p.options[0].values.join(',') === 'Noir,Rouge' && p.url === 'https://shop/x' && p.category === 'Sacs';
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n§ 6 the token guard');
 function guard(headers: Record<string, string>): { code?: string; status?: number; passed: boolean } {
@@ -260,6 +302,11 @@ assert('close: 1–200 ids, reason defaults to done', () => {
 });
 assert('products: a phone is required', () =>
     ProductsRequestSchema.safeParse({ phone: '+237699000111' }).success && !ProductsRequestSchema.safeParse({}).success);
+assert('details: a phone and 1–5 product ids (24 hex)', () =>
+    ProductDetailsRequestSchema.safeParse({ phone: '237699000111', refs: ['a'.repeat(24)] }).success
+    && !ProductDetailsRequestSchema.safeParse({ phone: '237699000111', refs: [] }).success
+    && !ProductDetailsRequestSchema.safeParse({ phone: '237699000111', refs: Array(6).fill('a'.repeat(24)) }).success
+    && !ProductDetailsRequestSchema.safeParse({ phone: '237699000111', refs: ['{"$ne":1}'] }).success);
 assert('answer: a button is required, text optional', () =>
     AnswerAlertSchema.safeParse({ button: 'send' }).success && !AnswerAlertSchema.safeParse({ text: 'x' }).success);
 
@@ -269,6 +316,10 @@ const shop = code('modules/vendor-tools/services/vendor-tools-shop.service.ts');
 assert('the products door reads ONLY the storefront repository (no vendor-scoped product read, no floor)', () =>
     /publicCatalogRepository\.search\(/.test(shop)
     && !/ProductRepositoryMongo|ProductVariantModel|ProductModel|bargain/.test(shop.replace(/\/\*[\s\S]*?\*\//g, '')));
+assert('the details door reads the storefront detail and refuses another vendor\'s product', () =>
+    /publicCatalogService\.getProductById\(/.test(shop)
+    && /hit\.vendorId !== vendorId/.test(shop)
+    && shop.indexOf('hit.vendorId !== vendorId') < shop.indexOf('publicCatalogService.getProductById('));
 const vendorRoutes = code('modules/vendor-tools/routes/vendor-assistant.routes.ts');
 // Released ahead of team accounts: no staff sessions exist on this build, so a vendor session is
 // the owner. The `team-accounts` branch pins `requirePermission.ownerOnly()` on all three routes

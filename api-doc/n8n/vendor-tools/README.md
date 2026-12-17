@@ -127,7 +127,41 @@ The products need an **active** Wi-Mall vendor account.
 - **`details`** holds the price range (`12 000 – 18 000 FCFA`) when the options differ in
   price, and is empty otherwise.
 - **At most 300 products, newest first.** `total` says how many the store has. Pass the
-  answer to `shop_from_wimall(vendor, data)` as it is.
+  answer to `shop_from_wimall(vendor, data)` as it is. Vendor Tools keeps this list only as
+  the assistant's index of names (refreshed hourly) and does not copy it into the vendor's
+  product list. Details come from §2.4 when a member asks.
+
+### 2.4 `POST /products/details`: a few products in full
+
+```json
+{ "phone": "237699000111", "refs": ["665f1c…", "665f1d…"] }
+```
+
+`refs` holds 1 to 5 product ids from `/products`. The assistant's AI picks them when a member asks
+about a product. The answer is `{ "status": "ok", "products": [...], "missing": [...] }`, or the
+same `no_account` / `not_vendor` / `no_store` / `not_verified` answers as §2.3.
+
+```json
+{
+  "ref": "665f1c…", "name": "Sac noir", "url": "https://…/products/sac-noir", "type": "physical",
+  "category": "Sacs", "description": "Cuir véritable. 2 poches.",
+  "price_min": 12000, "price_max": 15000, "in_stock": true, "negotiable": false, "free_delivery": true,
+  "options": [{ "name": "Couleur", "values": ["Noir", "Rouge"] }],
+  "variants": [{ "name": "Rouge / M", "price": 12000, "was": 15000, "in_stock": false, "negotiable": false, "unit": null }],
+  "photos": [{ "url": "https://…/p/1.jpg", "mime": "image/jpeg" }]
+}
+```
+
+- **Only the phone's own store.** Each ref goes through the storefront's publishable lookup, and
+  its vendor must be the phone's vendor. Anything else is listed in `missing`: another shop's
+  product, a draft, a suspended or deleted product. One vendor's assistant can never quote
+  another vendor's goods.
+- **Same price rule as §2.3.** `price` is the display price, `was` is the crossed-out price
+  when the variant is on sale, and the floor is never sent. A service variant gives its
+  "from" price, with `unit` (for example `per 60 min`).
+- **`description`** is plain text with tags removed, at most 1000 characters.
+- **`photos`** holds public https JPEG and PNG files only, at most 3, main photo first.
+  WebP and private files are left out because WhatsApp would not show them as a photo.
 
 ## 3. The app (Wi-Vendor and the Wi-Mall customer app)
 
