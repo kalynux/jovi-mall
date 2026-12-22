@@ -1067,6 +1067,16 @@ const teamRow = (memberId: string, overrides: Partial<Parameters<typeof buildWor
         const [w] = buildWorkspaceList([], [], [teamRow(memberA, { businessType: 'vendor', businessSuspended: true })]);
         return w.available === false && w.reason === 'business_suspended';
     });
+    assert('O-26: a seat whose OWNER is suspended is listed unavailable, reason business_unavailable (vendor AND agency)', () => {
+        const [v] = buildWorkspaceList([], [], [teamRow(memberA, { businessType: 'vendor', ownerUnavailable: true })]);
+        const [a] = buildWorkspaceList([], [], [teamRow(memberB, { businessType: 'agency', ownerUnavailable: true })]);
+        return v.available === false && v.reason === 'business_unavailable'
+            && a.available === false && a.reason === 'business_unavailable';
+    });
+    assert('O-26: the seat\'s own suspension outranks the owner\'s (the member must hear about THEIR seat)', () => {
+        const [w] = buildWorkspaceList([], [], [teamRow(memberA, { status: 'suspended', ownerUnavailable: true })]);
+        return w.reason === 'suspended';
+    });
     assert('the current workspace id: tm → team:<id>, else own:<role>', () =>
         currentWorkspaceId('agency', memberA) === `team:${memberA}` && currentWorkspaceId('vendor', null) === 'own:vendor');
 }
@@ -1140,6 +1150,44 @@ section('14. The login decision matrix');
         const ws = buildWorkspaceList([], [], [teamRow(memberA, { businessType: 'vendor', businessSuspended: true })]);
         const d = decideNamedWorkspace(ws, `team:${memberA}`);
         return d.kind === 'refuse' && d.refusal === 'business_suspended';
+    });
+    assert('O-26: a seat whose owner is suspended refuses as business_unavailable — by id and as the only one', () => {
+        const ws = buildWorkspaceList([], [], [teamRow(memberA, { businessType: 'agency', ownerUnavailable: true })]);
+        const byId = decideNamedWorkspace(ws, `team:${memberA}`);
+        const only = decideLogin({ workspaces: ws, heldRoles: [] });
+        return byId.kind === 'refuse' && byId.refusal === 'business_unavailable'
+            && only.kind === 'refuse' && only.refusal === 'business_unavailable';
+    });
+    assert('O-26: the refusal maps to 403 AUTH_WORKSPACE_UNAVAILABLE { hint: business_unavailable }, the same error resolve throws', () => {
+        const ws = code('modules/auth/services/workspace.service.ts');
+        const svc = code('modules/team/services/team-session.service.ts');
+        return /case 'business_unavailable':\s*throw businessUnavailableError\(\);/.test(ws)
+            && /AUTH_WORKSPACE_UNAVAILABLE, 403, [^)]*\{\s*hint: 'business_unavailable'/.test(svc);
+    });
+    assert('⛔ O-26: resolve refuses a staff session whose business OWNER is not active, after loading the business', () => {
+        const svc = code('modules/team/services/team-session.service.ts');
+        const body = svc.slice(svc.indexOf('async resolve('));
+        const loadAt = body.indexOf('agencyRepo.findById(businessId)');
+        const ownerAt = body.indexOf("UserModel.findById(ownerId).select('status')");
+        return loadAt > -1 && ownerAt > loadAt
+            && /if \(owner && owner\.status !== 'active'\) throw businessUnavailableError\(\);/.test(body);
+    });
+    assert('O-26: the workspace list reads owners in ONE query and marks ownerUnavailable', () => {
+        const ws = code('modules/auth/services/workspace.service.ts');
+        return /UserModel\.find\(\{ _id: \{ \$in: ownerIds \}, status: \{ \$ne: 'active' \} \}\)/.test(ws)
+            && /ownerUnavailable: !!business\?\.user_id && unavailableOwners\.has\(/.test(ws)
+            && /'_id user_id closed_at status display_name preferred_language'/.test(ws);
+    });
+    assert('⛔ O-26: suspending a user revokes their agencies\' ACTIVE staff maps IN the suspension transaction', () => {
+        const svc = code('modules/users/admin-user.service.ts');
+        const suspend = svc.slice(svc.indexOf('async suspend('), svc.indexOf('private async revokeAgencyStaffMaps('));
+        const revoke = svc.slice(svc.indexOf('private async revokeAgencyStaffMaps('), svc.indexOf('async restore('));
+        return /runInTransactionWithRetry\(async \(session\) =>/.test(suspend)
+            && /applyStatusChangeIfCurrent\(userId, 'active', 'suspended', \{[\s\S]*?\}, session\)/.test(suspend)
+            && /if \(user\) await this\.revokeAgencyStaffMaps\(userId, session\);/.test(suspend)
+            && /business_type: 'agency'/.test(revoke) && /status: 'active'/.test(revoke)
+            && /reason: 'admin'/.test(revoke) && /emitViewerRevoked\([\s\S]*session,?\s*\)/.test(revoke)
+            && /\{ new: true, \.\.\.\(session \? \{ session \} : \{\}\) \}/.test(code('modules/users/user.repository.ts'));
     });
     assert('an own suspended vendor still "enters" — its own AUTH_VENDOR_SUSPENDED check runs at issue time', () => {
         const ws = buildWorkspaceList(['vendor'], [{ ...ownVendor, businessSuspended: true }], []);

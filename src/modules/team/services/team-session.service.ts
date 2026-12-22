@@ -7,6 +7,7 @@ import { ITeamMember } from '../models/team-member.model';
 import { ITeamRole } from '../models/team-role.model';
 import { teamMemberRepository } from '../repositories/team-member.repository';
 import { teamRoleRepository } from '../repositories/team-role.repository';
+import { UserModel } from '../../users/user.model';
 import { TeamBusinessType, TeamRoleAssignment } from '../domain/team-permission.catalog';
 import { resolvePermissions } from '../domain/team-presets';
 import { memberTopics } from '../domain/team-notification-topics';
@@ -28,8 +29,9 @@ import { isWellFormedTeamClaim, scopeFromRow, teamSessionVerdict } from '../doma
  * stay services-free (see `modules/team/index.ts`). Import this file directly. It imports no
  * `AuthService`, so it cannot close the circular-import loop the barrel warns about.
  *
- * Cost on a staff request: the row (by `_id`), the business (by `_id`), and — only when the
- * member holds a custom role — one `find` for the custom roles. An owner request pays nothing.
+ * Cost on a staff request: the row (by `_id`), the business (by `_id`), its owner's status (by
+ * `_id`, O-26), and — only when the member holds a custom role — one `find` for the custom roles.
+ * An owner request pays nothing.
  */
 
 export interface ResolvedTeamSession {
@@ -38,6 +40,17 @@ export interface ResolvedTeamSession {
   business: unknown | null;
   customRoles: ITeamRole[];
   context: TeamContext;
+}
+
+/**
+ * `403 AUTH_WORKSPACE_UNAVAILABLE { hint: 'business_unavailable' }` — the business's OWNER is
+ * suspended (owner decision O-26). The same refusal on every path: a request, a refresh, a
+ * sign-in into the workspace, the workspace list's choice.
+ */
+export function businessUnavailableError(): ReturnType<typeof createAppError> {
+  return createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, 'This business is unavailable right now', {
+    hint: 'business_unavailable',
+  });
 }
 
 const vendorRepo = new VendorRepository();
@@ -65,7 +78,11 @@ export class TeamSessionService {
    * Load and judge a `tm` claim for this user and token role. Throws the § 3.7 codes:
    * `401 AUTH_TEAM_SESSION_INVALID`, `403 AUTH_TEAM_MEMBER_SUSPENDED`, `403 AUTH_TEAM_MEMBER_REMOVED`.
    *
-   * It does NOT judge the business beyond loading it — the caller applies the SAME entity checks
+   * Also `403 AUTH_WORKSPACE_UNAVAILABLE { hint: 'business_unavailable' }` when the business's
+   * OWNER is suspended (O-26) — the one business fact judged here, because an owner session never
+   * meets it: the owner's own suspension refuses the owner at `requireAuth` already.
+   *
+   * It does NOT judge the business beyond that — the caller applies the SAME entity checks
    * an owner session meets (missing profile, closed role, suspended vendor), so a staff session
    * can never be more permissive than its owner's.
    */
@@ -87,6 +104,15 @@ export class TeamSessionService {
     const business = businessType === 'vendor'
       ? await vendorRepo.findById(businessId)
       : await agencyRepo.findById(businessId);
+
+    // Owner decision O-26: a suspended OWNER locks the whole team out until reinstated. Their
+    // personal account is the one `users` row behind the business; a missing row is left to the
+    // entity checks (the owner cannot sign in either way). One indexed read by `_id`.
+    const ownerId = (business as { user_id?: unknown } | null)?.user_id;
+    if (ownerId) {
+      const owner = await UserModel.findById(ownerId).select('status').lean<{ status?: string }>().exec();
+      if (owner && owner.status !== 'active') throw businessUnavailableError();
+    }
 
     const customIds = customRoleIdsOf(row.roles);
     const customRoles = customIds.length > 0

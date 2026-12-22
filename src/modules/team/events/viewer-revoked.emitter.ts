@@ -19,7 +19,9 @@ import { trackingOutboxEmitter } from '../../tracking-integration/services/track
  * Callers, every one inside its transaction: the plan-quota seat step (`plan_quota`), the
  * owner's suspend / remove, a member PATCH or a custom-role PATCH that loses `tracking.view`
  * (WP-4), leave (`team-me`), and the account-closure cascade (WP-11b,
- * `RoleClosureManifest.endTeamPresenceOfPerson`). WP-12 adds the administrator verbs.
+ * `RoleClosureManifest.endTeamPresenceOfPerson`). WP-12 adds the administrator verbs, and owner
+ * decision O-26 an administrator suspending an agency OWNER (`AdminUserService.suspend`: every
+ * active staff seat of the agencies they own, reason `admin`).
  *
  * ── Agency staff only, checked against the row, not the caller ─────────────────
  * Vendors have no live map, and an owner session carries no `tm` — so a revocation is only ever

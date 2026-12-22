@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { IUser } from '../../users/user.model';
+import { IUser, UserModel } from '../../users/user.model';
 import { UserRepository } from '../../users/user.repository';
 import { CustomerRepository } from '../../customers/customer.repository';
 import { VendorRepository } from '../../vendors/vendor.repository';
@@ -25,7 +25,7 @@ import { ITeamMember, SEATED_TEAM_MEMBER_STATUSES } from '../../team/models/team
 import { roleLabels } from '../../team/domain/team-presets';
 import { OwnWorkspaceRole } from '../../team/domain/team-context.types';
 import { staffRoleEntityView } from '../../team/domain/team-session';
-import { teamSessionService, assignmentsOf, customRoleIdsOf } from '../../team/services/team-session.service';
+import { teamSessionService, assignmentsOf, customRoleIdsOf, businessUnavailableError } from '../../team/services/team-session.service';
 import {
   APP_URL_ENV,
   CallingApp,
@@ -93,6 +93,15 @@ interface CustomRoleLabelRow {
 const isLanguage = (value: unknown): value is Language =>
   typeof value === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
 
+/** The business behind a team row, as the workspace list reads it. */
+interface TeamBusinessFacts {
+  user_id?: unknown;
+  closed_at?: Date | null;
+  status?: string;
+  display_name?: string | null;
+  preferred_language?: string;
+}
+
 export class WorkspaceService {
   private readonly userRepo = new UserRepository();
   private readonly customerRepo = new CustomerRepository();
@@ -141,6 +150,7 @@ export class WorkspaceService {
 
     const identities = await this.businessIdentities([...vendorIds], [...agencyIds]);
     const businesses = await this.teamBusinesses(rows);
+    const unavailableOwners = await this.unavailableOwnersOf([...businesses.values()]);
     const customRoles = await this.customRolesOf(rows);
 
     for (const facts of own) {
@@ -167,6 +177,7 @@ export class WorkspaceService {
         businessExists: !!business,
         businessClosed: !!business?.closed_at,
         businessSuspended: businessType === 'vendor' && business?.status === 'inactive',
+        ownerUnavailable: !!business?.user_id && unavailableOwners.has(String(business.user_id)),
         businessName: identity?.name ?? business?.display_name ?? null,
         logo: identity?.logo ?? null,
         // Only this business's custom roles: a role id of another business names nothing here.
@@ -238,6 +249,8 @@ export class WorkspaceService {
         throw createAppError(ERROR_CODES.AUTH_ROLE_NOT_FOUND, 403, undefined, { role });
       case 'business_suspended':
         throw createAppError(ERROR_CODES.AUTH_VENDOR_SUSPENDED, 403, 'This vendor account is suspended');
+      case 'business_unavailable':
+        throw businessUnavailableError();
       // `hint`, not `reason`: a 403 is the `authorization` category, whose `details` reach the
       // client through a four-key allowlist (`core/error-detail-policy.ts`) — `hint` is on it.
       case 'suspended':
@@ -395,13 +408,11 @@ export class WorkspaceService {
   }
 
   /** The businesses behind the team rows, keyed `vendor:<id>` / `agency:<id>`. Two batch queries. */
-  private async teamBusinesses(rows: ITeamMember[]): Promise<Map<string, {
-    closed_at?: Date | null; status?: string; display_name?: string | null; preferred_language?: string;
-  }>> {
+  private async teamBusinesses(rows: ITeamMember[]): Promise<Map<string, TeamBusinessFacts>> {
     const vendorIds = rows.filter((row) => row.business_type === 'vendor').map((row) => row.business_id);
     const agencyIds = rows.filter((row) => row.business_type === 'agency').map((row) => row.business_id);
-    const out = new Map<string, { closed_at?: Date | null; status?: string; display_name?: string | null; preferred_language?: string }>();
-    const fields = '_id closed_at status display_name preferred_language';
+    const out = new Map<string, TeamBusinessFacts>();
+    const fields = '_id user_id closed_at status display_name preferred_language';
     if (vendorIds.length > 0) {
       for (const vendor of await VendorModel.find({ _id: { $in: vendorIds } }).select(fields).lean()) {
         out.set(`vendor:${String(vendor._id)}`, vendor as never);
@@ -413,6 +424,17 @@ export class WorkspaceService {
       }
     }
     return out;
+  }
+
+  /**
+   * The owners (`users._id`) of these businesses whose personal account exists and is not
+   * `active` — ONE query. Their staff see the workspace as `business_unavailable` (O-26).
+   */
+  private async unavailableOwnersOf(businesses: TeamBusinessFacts[]): Promise<Set<string>> {
+    const ownerIds = [...new Set(businesses.map((b) => b.user_id).filter(Boolean).map(String))];
+    if (ownerIds.length === 0) return new Set();
+    const owners = await UserModel.find({ _id: { $in: ownerIds }, status: { $ne: 'active' } }).select('_id').lean();
+    return new Set(owners.map((owner) => String(owner._id)));
   }
 
   /** The custom roles named by any of the rows — ONE query, for their labels. */

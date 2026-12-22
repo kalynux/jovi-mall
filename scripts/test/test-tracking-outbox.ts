@@ -204,6 +204,7 @@ const VIEWER_REVOKED_CALLERS: Array<{ file: string; calls: number; what: string 
   { file: 'modules/team/services/team-management.service.ts', calls: 4, what: 'member PATCH, suspend, remove, custom-role PATCH (revokeLostTrackingForRole)' },
   { file: 'modules/team/services/team-me.service.ts', calls: 1, what: 'leave' },
   { file: 'modules/role-closure/role-closure.manifest.ts', calls: 2, what: 'account closure (endTeamPresenceOfPerson), business closure (retireTeam)' },
+  { file: 'modules/users/admin-user.service.ts', calls: 1, what: 'an administrator suspending an agency OWNER locks out their active staff (O-26)' },
 ];
 
 // An in-memory stand-in for the outbox repository — records rows AND the session it was

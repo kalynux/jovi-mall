@@ -23,8 +23,11 @@ export type WorkspaceApp = 'customer' | 'vendor' | 'agency' | 'agent';
  *   - `suspended`          — the owner (or a downgrade, or an administrator) suspended this seat;
  *   - `business_suspended` — the vendor itself is suspended by the platform (`Vendor.status ===
  *                            'inactive'`), which refuses its owner and its staff alike.
+ *   - `business_unavailable` — the OWNER's personal account is suspended (`users.status`),
+ *                            which locks their staff out too until it is reinstated (owner
+ *                            decision O-26). Team workspaces only: the owner cannot sign in at all.
  */
-export type WorkspaceUnavailableReason = 'suspended' | 'business_suspended';
+export type WorkspaceUnavailableReason = 'suspended' | 'business_suspended' | 'business_unavailable';
 
 export interface Workspace {
   id: string;
@@ -71,6 +74,8 @@ export interface TeamRowFacts {
   businessExists: boolean;
   businessClosed: boolean;
   businessSuspended: boolean;
+  /** The owner's personal account exists and is not `active` (O-26). */
+  ownerUnavailable?: boolean;
   businessName?: string | null;
   logo?: unknown;
   roleLabels: string[];
@@ -118,7 +123,10 @@ export function buildWorkspaceList(
     if (row.status !== 'active' && row.status !== 'suspended') continue;
     if (!row.businessExists || row.businessClosed) continue;
     const reason: WorkspaceUnavailableReason | undefined =
-      row.status === 'suspended' ? 'suspended' : row.businessSuspended ? 'business_suspended' : undefined;
+      row.status === 'suspended' ? 'suspended'
+        : row.businessSuspended ? 'business_suspended'
+          : row.ownerUnavailable ? 'business_unavailable'
+            : undefined;
     list.push({
       id: teamWorkspaceId(row.memberId),
       kind: 'team',
@@ -148,6 +156,8 @@ export type WorkspaceRefusal =
   | 'suspended'
   /** `403 AUTH_VENDOR_SUSPENDED` — the code the owner of that vendor meets too. */
   | 'business_suspended'
+  /** `403 AUTH_WORKSPACE_UNAVAILABLE { hint: 'business_unavailable' }` — the owner's account is suspended (O-26). */
+  | 'business_unavailable'
   /** `403 AUTH_WORKSPACE_UNAVAILABLE { hint: 'no_workspace' }` — nothing to sign in to at all. */
   | 'no_workspace'
   /**
@@ -219,16 +229,21 @@ export function routeToApp(
   if (appSignsInto(app, targetApp)) return decision;
   const listed = workspaces.find((workspace) => workspace.id === workspaceId);
   if (listed && !listed.available) {
-    return { kind: 'refuse', refusal: listed.reason === 'business_suspended' ? 'business_suspended' : 'suspended' };
+    return { kind: 'refuse', refusal: refusalOf(listed.reason) };
   }
   return { kind: 'handoff', workspaceId, app: targetApp };
+}
+
+/** The refusal for an unavailable listed workspace (a missing reason is the seat's own suspension). */
+export function refusalOf(reason: WorkspaceUnavailableReason | undefined): WorkspaceRefusal {
+  return reason === 'business_suspended' || reason === 'business_unavailable' ? reason : 'suspended';
 }
 
 /** Enter one listed workspace. An own one always "enters" — its own checks run at issue time. */
 function enter(workspace: Workspace): WorkspaceDecision {
   if (workspace.kind === 'own') return { kind: 'own', role: workspace.role };
   if (!workspace.available) {
-    return { kind: 'refuse', refusal: workspace.reason === 'business_suspended' ? 'business_suspended' : 'suspended' };
+    return { kind: 'refuse', refusal: refusalOf(workspace.reason) };
   }
   const parsed = parseWorkspaceId(workspace.id);
   return parsed?.kind === 'team'
