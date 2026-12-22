@@ -378,6 +378,16 @@ jobs:
           sparse-checkout: src
 
       - name: Live suites
+        # The five verify:team* suites take their database ONLY from the process environment and
+        # never from `.env` (a guard against pointing them at a real database), each working in a
+        # database of its own that it drops before and after. Without these two they fall back to
+        # a developer's throwaway ports (27117 …) and die on ECONNREFUSED before asserting
+        # anything — which is how they first met CI on 2026-12-22. MONGO_URI is the same value the
+        # step above writes into `.env`, so for every other suite nothing changes (dotenv never
+        # overrides a variable already set); REDIS_URL_VERIFY is read by those five alone.
+        env:
+          MONGO_URI: mongodb://127.0.0.1:27017/jovi_mall_ci?replicaSet=rs0
+          REDIS_URL_VERIFY: redis://127.0.0.1:6379
         run: |
           set -uo pipefail
           # ⚠ verify:negotiation-lock needs a POPULATED CATALOGUE, which this job does not
