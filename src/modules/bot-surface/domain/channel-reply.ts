@@ -334,6 +334,14 @@ export type BotReplyIntent =
               nextPage?: string;
               /** The label on a card's `optionsToken` ("See options"). Optional, same reason. */
               seeOptions?: string;
+              /**
+               * The prefixes of a card's labelled lines — "Prix :", "Variantes :", "Boutique :"
+               * (owner, 2026-12-15). Optional, same reason; an absent one draws the bare value
+               * (price, shop) or no line at all (variants), never `undefined`.
+               */
+              cardPrice?: string;
+              cardVariants?: string;
+              cardShop?: string;
           };
           /**
            * The approved WhatsApp carousel template, when the deployment has one.
@@ -948,14 +956,47 @@ export const WA_CAROUSEL_CARDS = 5;
 /** `sendPhoto.caption`. Shorter than `sendMessage.text`, which is 4096. */
 const TG_CAPTION = 1024;
 
-/** One product's caption on Telegram, as escaped HTML. */
-function telegramCardCaption(card: BotProductCard): string {
-    const lines = [
-        `<b>${escapeTelegramHtml(card.title)}</b>`,
-        escapeTelegramHtml(`${card.priceText} · ${card.storeName}`),
-        // The SHOP's free-delivery terms (ADR-A11), when it has any to state.
-        ...(card.deliveryText ? [escapeTelegramHtml(card.deliveryText)] : []),
+/** `Prix : value` — or the bare value when the caller supplied no label. */
+function labelledLine(label: string | undefined, value: string): string {
+    return label ? `${label} ${value}` : value;
+}
+
+/**
+ * The card's text, one line each, shared by both channels (owner, 2026-12-15):
+ *
+ *   Iphone 12 Pro - 256G
+ *   Prix : **200 000 XAF**          bold value
+ *   Variantes : 3                   only when the product has several (and the label is known)
+ *   _Boutique : Ulrich Shop_        italic line
+ *   Livraison gratuite              the SHOP's free-delivery terms (ADR-A11), when it has any
+ *
+ * `bold` / `italic` / `text` are the channel's own markup and escaping; this decides only what
+ * the lines say and in what order, so the two channels cannot drift apart.
+ */
+function productCardLines(
+    card: BotProductCard,
+    labels: ProductListIntent['labels'],
+    format: { text: (s: string) => string; bold: (s: string) => string; italic: (s: string) => string },
+): string[] {
+    const variants = card.variantCount ?? 1;
+    return [
+        format.text(card.title),
+        labels.cardPrice
+            ? `${format.text(labels.cardPrice)} ${format.bold(card.priceText)}`
+            : format.bold(card.priceText),
+        ...(variants > 1 && labels.cardVariants ? [format.text(labelledLine(labels.cardVariants, String(variants)))] : []),
+        format.italic(labelledLine(labels.cardShop, card.storeName)),
+        ...(card.deliveryText ? [format.text(card.deliveryText)] : []),
     ];
+}
+
+/** One product's caption on Telegram, as escaped HTML. */
+function telegramCardCaption(card: BotProductCard, labels: ProductListIntent['labels']): string {
+    const lines = productCardLines(card, labels, {
+        text: escapeTelegramHtml,
+        bold: (s) => `<b>${escapeTelegramHtml(s)}</b>`,
+        italic: (s) => `<i>${escapeTelegramHtml(s)}</i>`,
+    });
     return truncate(lines.join('\n'), TG_CAPTION) as string;
 }
 
@@ -1083,7 +1124,7 @@ function telegramProductList(intent: ProductListIntent, chatId: string): BotChan
     intent.cards.forEach((card, index) => {
         const last = index === intent.cards.length - 1;
         const markup = telegramCardKeyboard(card, intent, last && intent.hasMore);
-        const caption = telegramCardCaption(card);
+        const caption = telegramCardCaption(card, intent.labels);
 
         if (card.imageUrl) {
             replies.push({
@@ -1124,7 +1165,7 @@ function telegramProductList(intent: ProductListIntent, chatId: string): BotChan
 }
 
 /** One product's body text on WhatsApp. `*bold*` is WhatsApp's own markup, not Markdown. */
-function whatsappCardBody(card: BotProductCard): string {
+function whatsappCardBody(card: BotProductCard, labels: ProductListIntent['labels']): string {
     /**
      * ⚠ **The link joins the body on the out-of-stock path only**, because that is the one path
      * where a card carries reply buttons INSTEAD of the `cta_url` Details link — Meta will not
@@ -1136,13 +1177,13 @@ function whatsappCardBody(card: BotProductCard): string {
         ? `\n${card.detailUrl}`
         : '';
 
-    /** The SHOP's free-delivery terms (ADR-A11) — "Free delivery" / "Free delivery from X". */
-    const deliveryLine = card.deliveryText ? `\n${card.deliveryText}` : '';
+    const lines = productCardLines(card, labels, {
+        text: (s) => s,
+        bold: (s) => `*${s}*`,
+        italic: (s) => `_${s}_`,
+    });
 
-    return truncate(
-        `*${card.title}*\n${card.priceText}\n${card.storeName}${deliveryLine}${detailLine}`,
-        WA_LIMITS.INTERACTIVE_BODY,
-    ) as string;
+    return truncate(`${lines.join('\n')}${detailLine}`, WA_LIMITS.INTERACTIVE_BODY) as string;
 }
 
 /**
@@ -1332,6 +1373,21 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
                         title: truncate(intent.labels.seeOptions, WA_LIMITS.BUTTON_REPLY_TITLE),
                     },
                 });
+            } else if (card.detailsToken) {
+                /**
+                 * ⭐ **Details — the same third slot, on a product with nothing to choose** (owner,
+                 * 2026-12-15). Without it this card had no way into the product: no Details link
+                 * (Meta will not mix one with reply buttons) and no See options (one variant).
+                 * Same tap, same screen — its whole gallery and description. A stranded "See more"
+                 * follows on its own message exactly as it does after See options.
+                 */
+                buttons.push({
+                    type: 'reply',
+                    reply: {
+                        id: card.detailsToken,
+                        title: truncate(intent.labels.details, WA_LIMITS.BUTTON_REPLY_TITLE),
+                    },
+                });
             }
         }
 
@@ -1419,7 +1475,7 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
                         interactive: {
                             type: 'cta_url',
                             ...header,
-                            body: { text: whatsappCardBody(card) },
+                            body: { text: whatsappCardBody(card, intent.labels) },
                             action: {
                                 name: 'cta_url',
                                 parameters: {
@@ -1441,10 +1497,10 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
                     ? waEnvelope(to, 'image', {
                           image: {
                               link: card.imageUrl,
-                              caption: truncate(whatsappCardBody(card), WA_LIMITS.MEDIA_CAPTION),
+                              caption: truncate(whatsappCardBody(card, intent.labels), WA_LIMITS.MEDIA_CAPTION),
                           },
                       })
-                    : whatsappText(to, whatsappCardBody(card)),
+                    : whatsappText(to, whatsappCardBody(card, intent.labels)),
             );
             return;
         }
@@ -1454,7 +1510,7 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
                 interactive: {
                     type: 'button',
                     ...header,
-                    body: { text: whatsappCardBody(card) },
+                    body: { text: whatsappCardBody(card, intent.labels) },
                     action: { buttons },
                 },
             }),
@@ -1467,9 +1523,10 @@ function whatsappProductList(intent: ProductListIntent, to: string): BotChannelR
      * has always used.
      */
     /**
-     * ⚠ **And when "See more" travels alone but the last card was full** — a product with options
-     * spends all three buttons (Buy now · Add to cart · See options) — it follows on its own here
-     * rather than vanishing. Before See options existed that case could not arise.
+     * ⚠ **And when "See more" travels alone but the last card was full** — an in-stock product
+     * spends all three buttons (Buy now · Add to cart · See options, or Details since 2026-12-15) —
+     * it follows on its own here rather than vanishing. Before See options existed that case could
+     * not arise; since Details it is the ordinary case for an in-stock last card.
      */
     const seeMoreStranded = Boolean(intent.moreToken) && !pagingRode;
     if (intent.hasMore && ((intent.nextToken && intent.labels.nextPage) || seeMoreStranded)) {

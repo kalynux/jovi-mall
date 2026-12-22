@@ -1033,6 +1033,17 @@ export const DEFAULT_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = Object
     [ERROR_CODES.REQUEST_MEDIA_TYPE_UNSUPPORTED]:
       'Unsupported content type — send application/json; charset=utf-8',
     [ERROR_CODES.RATE_LIMIT_EXCEEDED]: 'Too many requests — please wait a moment and try again',
+
+    // ── Vendor Tools (AI Group Assistance) ────────────────────────────────────
+    [ERROR_CODES.VENDOR_TOOLS_NOT_CONFIGURED]: 'The Vendor Tools API is not enabled on this server',
+    [ERROR_CODES.VENDOR_TOOLS_TOKEN_INVALID]: 'Invalid Vendor Tools service token',
+    [ERROR_CODES.VENDOR_TOOLS_ANSWER_NOT_CONFIGURED]: 'Answering assistant alerts is not enabled on this server',
+    [ERROR_CODES.VENDOR_TOOLS_ANSWER_FAILED]: 'Your answer could not be delivered — please try again',
+    [ERROR_CODES.ASSISTANT_ALERT_NOT_FOUND]: 'Alert not found',
+    [ERROR_CODES.ASSISTANT_ALERT_CLOSED]: 'This alert is already closed',
+    [ERROR_CODES.ASSISTANT_ALERT_BAD_BUTTON]: 'That choice is not available on this alert',
+    [ERROR_CODES.ASSISTANT_ALERT_BAD_TEXT]: 'Write your answer (up to 700 characters)',
+    [ERROR_CODES.ASSISTANT_ALERT_NO_CREDIT]: 'Not enough credit for the assistant to answer — refill first',
 });
 
 /**

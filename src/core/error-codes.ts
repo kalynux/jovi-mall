@@ -2438,6 +2438,25 @@ export const ERROR_CODES = Object.freeze({
     ORDER_CANCEL_NEEDS_ALL_LOCATIONS: 'ORDER_CANCEL_NEEDS_ALL_LOCATIONS',
     /** 409 — this invitation was already sent the maximum number of times (5 resends). Revoke it and invite again. (WP-4) */
     TEAM_INVITE_RESEND_LIMIT_REACHED: 'TEAM_INVITE_RESEND_LIMIT_REACHED',
+    // ── VENDOR TOOLS (AI Group Assistance) ──────────────────────────────────
+    /** 503 — VENDOR_TOOLS_SERVICE_TOKEN is unset: `/api/internal/vendor-tools` is closed. */
+    VENDOR_TOOLS_NOT_CONFIGURED: 'VENDOR_TOOLS_NOT_CONFIGURED',
+    /** 401 — the caller did not present the Vendor Tools service token. */
+    VENDOR_TOOLS_TOKEN_INVALID: 'VENDOR_TOOLS_TOKEN_INVALID',
+    /** 503 — VENDOR_TOOLS_ANSWER_URL / _SECRET unset: an alert button cannot be sent back. */
+    VENDOR_TOOLS_ANSWER_NOT_CONFIGURED: 'VENDOR_TOOLS_ANSWER_NOT_CONFIGURED',
+    /** 502 — Vendor Tools did not take the answer (down, timed out, or answered nonsense). Retry. */
+    VENDOR_TOOLS_ANSWER_FAILED: 'VENDOR_TOOLS_ANSWER_FAILED',
+    /** 404 — no such alert for this account in this app. */
+    ASSISTANT_ALERT_NOT_FOUND: 'ASSISTANT_ALERT_NOT_FOUND',
+    /** 409 — the alert was already answered, or Vendor Tools closed it (expired, answered elsewhere). */
+    ASSISTANT_ALERT_CLOSED: 'ASSISTANT_ALERT_CLOSED',
+    /** 422 — that button is not on this alert, or it is a link the app opens itself. */
+    ASSISTANT_ALERT_BAD_BUTTON: 'ASSISTANT_ALERT_BAD_BUTTON',
+    /** 422 — "Edit" needs the answer text, 1 to 700 characters. */
+    ASSISTANT_ALERT_BAD_TEXT: 'ASSISTANT_ALERT_BAD_TEXT',
+    /** 422 — not enough Vendor Tools credit for the AI to answer; the alert stays open. */
+    ASSISTANT_ALERT_NO_CREDIT: 'ASSISTANT_ALERT_NO_CREDIT',
 
     // ── MIDDLEWARE / ROUTER FALLBACKS — DO NOT USE IN SERVICES ───────────────
     INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',  // assigned by global handler

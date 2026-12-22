@@ -327,6 +327,8 @@ export const MODELS = Object.freeze({
   NEGOTIATION_SESSION: 'NegotiationSession',
   /** How a customer bargains — model-authored traits that outlive the chat memory. */
   NEGOTIATION_PROFILE: 'NegotiationProfile',
+  /** An AI Group Assistance alert from Vendor Tools, waiting in Wi-Vendor or Wi-Mall (48 h TTL). */
+  ASSISTANT_ALERT: 'AssistantAlert',
 } as const);
 
 export const COLLECTIONS = Object.freeze({
@@ -535,6 +537,9 @@ export const COLLECTIONS = Object.freeze({
   NEGOTIATION_PLAYBOOK: 'negotiation_playbooks',
   NEGOTIATION_SESSION: 'negotiation_sessions',
   NEGOTIATION_PROFILE: 'negotiation_profiles',
+
+  // Vendor Tools' assistant alerts. See MODELS.ASSISTANT_ALERT.
+  ASSISTANT_ALERT: 'assistant_alerts',
 } as const);
 
 export type ModelName = (typeof MODELS)[keyof typeof MODELS];

@@ -300,6 +300,10 @@ export class ProductDisplayService {
                     nextPage: botChrome('nextPageButton', set.language),
                     // "See options" on a card with several variants — the renderer guards on this label.
                     seeOptions: botChrome('seeOptionsButton', set.language),
+                    // The card text's labelled lines — "Prix :", "Variantes :", "Boutique :".
+                    cardPrice: botChrome('cardPriceLabel', set.language),
+                    cardVariants: botChrome('cardVariantsLabel', set.language),
+                    cardShop: botChrome('cardShopLabel', set.language),
                 },
                 carousel: cards.length === WA_CAROUSEL_CARDS ? carouselTemplate() : null,
                 /**

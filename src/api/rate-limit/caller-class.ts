@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { CallerClass } from './policy';
 import { INTERNAL_ADMIN_SERVICE_TOKEN, internalAdminApiEnabled } from '../../config/internal-admin.config';
 import { AGENT_CONFIG, internalApiEnabled } from '../../modules/agents/config/agent.config';
+import { VENDOR_TOOLS_SERVICE_TOKEN, vendorToolsApiEnabled } from '../../modules/vendor-tools/config/vendor-tools.config';
 
 /**
  * Who is asking, and which bucket their requests are counted in.
@@ -90,6 +91,10 @@ function isInternalServiceCaller(req: Request): boolean {
         return true;
     }
     if (internalApiEnabled() && timingSafeEqual(presented, AGENT_CONFIG.INTERNAL_SERVICE_TOKEN)) {
+        return true;
+    }
+    // Vendor Tools (AI Group Assistance) — a third trusted caller with its own secret.
+    if (vendorToolsApiEnabled() && timingSafeEqual(presented, VENDOR_TOOLS_SERVICE_TOKEN())) {
         return true;
     }
     return false;
