@@ -23,13 +23,47 @@ interface Advisory {
     range: string;
 }
 
-const ACCEPTED: Record<string, string> = {
+interface Acceptance {
+    reason: string;
+    /** YYYY-MM-DD — from this day on the acceptance no longer counts and the gate fails. */
+    expires?: string;
+}
+
+const ACCEPTED: Record<string, Acceptance> = {
     // zod 3.x — memory exhaustion validating an oversized array with no length cap.
     // Patched only in 4.6.6; the 3.x line ends at 3.25.76. Upgrading is a zod 4
     // migration (123 files here, and wi-admin too). Bounded meanwhile by the 1 MB
     // JSON_BODY_LIMIT (12 MB on the two internal routes). Accepted by the owner
     // 2026-10-25; delete this entry in the zod 4 upgrade.
-    'GHSA-mrhx-c7xc-m3w5': 'zod <4.6.6 — accepted 2026-10-25 until the zod 4 upgrade',
+    'GHSA-mrhx-c7xc-m3w5': { reason: 'zod <4.6.6 — accepted 2026-10-25 until the zod 4 upgrade' },
+
+    // mongodb 6.x, reached through mongoose 8 (which pins ~6.20.0). Two of the three driver
+    // advisories filed 2026-12 are gated; the third (GHSA-c5cf-gf4q-92vj, OIDC ENVIRONMENT
+    // confusion) is moderate, below the threshold, and this service never uses OIDC auth.
+    // The SRV one is patched only in mongodb 7.8.0, i.e. mongoose 9. Accepted by the owner
+    // 2026-12-22 until the mongoose 9 upgrade; the expiry is the reminder. Delete both
+    // entries in that upgrade.
+    //
+    // ⚠ Each acceptance holds only while its CONDITION holds:
+    'GHSA-qmhq-mh7j-xr7c': {
+        // SRV target redirect — applies only to `mongodb+srv://` connection strings.
+        // Production MONGO_URI is a plain `mongodb://` host list (the compose replica set);
+        // moving to an Atlas-style +srv URI before the upgrade makes this apply.
+        reason: 'mongodb <7.8.0 SRV redirect — no mongodb+srv:// URI in use; accepted 2026-12-22 until mongoose 9',
+        expires: '2027-03-31',
+    },
+    'GHSA-77w5-j825-v4qm': {
+        // A timed-out write leaves its reply unread on a pooled connection — applies only
+        // when `timeoutMS` (CSOT) is set; nothing in src/ or the connection string sets it.
+        reason: 'mongodb <6.22.0 timeoutMS reply leak — timeoutMS is never set; accepted 2026-12-22 until mongoose 9',
+        expires: '2027-03-31',
+    },
+};
+
+const today = new Date().toISOString().slice(0, 10);
+const isLive = (id: string): boolean => {
+    const entry = ACCEPTED[id];
+    return entry !== undefined && (entry.expires === undefined || today < entry.expires);
 };
 
 const GATED = new Set(['high', 'critical']);
@@ -66,12 +100,17 @@ for (const vuln of Object.values(report.vulnerabilities)) {
     }
 }
 
-const blocking = [...advisories.values()].filter((a) => GATED.has(a.severity) && !(a.id in ACCEPTED));
-const accepted = [...advisories.values()].filter((a) => a.id in ACCEPTED);
+const blocking = [...advisories.values()].filter((a) => GATED.has(a.severity) && !isLive(a.id));
+const accepted = [...advisories.values()].filter((a) => isLive(a.id));
+const expired = Object.keys(ACCEPTED).filter((id) => advisories.has(id) && !isLive(id));
 const stale = Object.keys(ACCEPTED).filter((id) => !advisories.has(id));
 const below = [...advisories.values()].filter((a) => !GATED.has(a.severity) && !(a.id in ACCEPTED));
 
-for (const a of accepted) console.log(`  accepted  ${a.severity.padEnd(8)} ${a.pkg} ${a.range} — ${a.id}: ${ACCEPTED[a.id]}`);
+for (const a of accepted) {
+    const { reason, expires } = ACCEPTED[a.id];
+    console.log(`  accepted  ${a.severity.padEnd(8)} ${a.pkg} ${a.range} — ${a.id}: ${reason}${expires ? ` (until ${expires})` : ''}`);
+}
+for (const id of expired) console.log(`  EXPIRED   ${id} was accepted until ${ACCEPTED[id].expires} — fix it, or have the owner renew it in scripts/ci/audit-gate.ts`);
 for (const a of below) console.log(`  below     ${a.severity.padEnd(8)} ${a.pkg} ${a.range} — ${a.id}: ${a.title}`);
 for (const a of blocking) console.log(`  BLOCKING  ${a.severity.padEnd(8)} ${a.pkg} ${a.range} — ${a.id}: ${a.title}`);
 for (const id of stale) console.log(`  STALE     ${id} is accepted but no longer reported — delete it from ACCEPTED in scripts/ci/audit-gate.ts`);
