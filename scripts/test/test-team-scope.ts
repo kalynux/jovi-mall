@@ -558,6 +558,16 @@ assert('list + detail: scope filter on the list, visibility on the detail, locat
     && /locationParts: partsByOrder\.get/.test(bodyOf(orderSvc, 'async listOrders('))
     && /assertOrderVisible\(/.test(bodyOf(orderSvc, 'async getOrderDetails('))
     && /^\s*locationParts,$/m.test(bodyOf(orderSvc, 'async getOrderDetails(')));
+assert('the list builds locationParts in ONE batch for the page, never a lookup per order', () => {
+    const list = bodyOf(orderSvc, 'async listOrders(');
+    const batch = bodyOf(code('src/modules/team/services/team-scope-context.service.ts'), 'export async function locationPartsDtoByOrder(');
+    return /locationPartsDtoByOrder\(vendorId, result\.data/.test(list)
+        && !/locationPartsDto\(/.test(list)
+        // one depot read for every order, one label pass for every part
+        && (batch.match(/await depotIdsFor\(/g) ?? []).length === 1
+        && (batch.match(/await labelsFor\(/g) ?? []).length === 1
+        && !/for \(|\.map\(async/.test(batch);
+});
 
 const orderRepo = code('src/modules/orders/vendor-order.repository.ts');
 assert('⛔ decideLocationPart is a compare-and-set on the part being pending', () =>

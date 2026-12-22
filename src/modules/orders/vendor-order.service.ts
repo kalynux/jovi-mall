@@ -53,7 +53,7 @@ import {
     isAllLocations,
     partInScope,
 } from '../team/domain/team-scope';
-import { locationPartsDto, orderScopeFilterFor, partsOfOrder } from '../team/services/team-scope-context.service';
+import { locationPartsDto, locationPartsDtoByOrder, orderScopeFilterFor, partsOfOrder } from '../team/services/team-scope-context.service';
 
 /** Options of a vendor status change. */
 export interface UpdateFulfillmentStatusOptions {
@@ -197,9 +197,8 @@ export class VendorOrderService {
         // part at one of their locations. `{}` for the owner — the query is unchanged.
         const scope = await orderScopeFilterFor(vendorId, team);
         const result = await this.vendorOrderRepo.findByVendor(vendorId, { ...filters, scope }, pagination);
-        const partsByOrder = new Map(await Promise.all(
-            result.data.map(async (o) => [o._id.toString(), await locationPartsDto(vendorId, o as never, team)] as const)
-        ));
+        // One batch for the page (at most three reads), never a lookup per order.
+        const partsByOrder = await locationPartsDtoByOrder(vendorId, result.data as never, team);
 
         // Batch-fetch customer profiles for all orders in this page
         const uniqueCustomerIds = [...new Set(result.data.map(o => o.customer_id.toString()))];

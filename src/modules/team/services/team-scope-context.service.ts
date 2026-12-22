@@ -219,15 +219,17 @@ export async function orderScopeFilterFor(vendorId: string, team: TeamContext): 
   return orderFilter(team, await loadVendorScopeFacts(vendorId, team));
 }
 
+/** The agencies whose depots an order's IMPLICIT part needs (none once it has stored parts). */
+function depotAgenciesOf(order: OrderPartsSource): string[] {
+  if (order.location_parts && order.location_parts.length > 0) return [];
+  return order.items
+    .filter((i) => i.delivery?.pickup_location?.source === 'agency_storage' && i.delivery?.agency_id)
+    .map((i) => String(i.delivery!.agency_id));
+}
+
 /** The effective parts of a loaded order (implicit for orders older than parts). */
 export async function partsOfOrder(order: OrderPartsSource): Promise<EffectivePart[]> {
-  const needsDepots = !(order.location_parts && order.location_parts.length > 0);
-  const agencies = needsDepots
-    ? order.items
-      .filter((i) => i.delivery?.pickup_location?.source === 'agency_storage' && i.delivery?.agency_id)
-      .map((i) => String(i.delivery!.agency_id))
-    : [];
-  const depots = await depotIdsFor(agencies);
+  const depots = await depotIdsFor(depotAgenciesOf(order));
   return effectiveParts(order, depotResolverFromIds(depots));
 }
 
@@ -332,7 +334,29 @@ export async function locationPartsDto(
 ): Promise<LocationPartDto[]> {
   const parts = await partsOfOrder(order);
   const labels = await labelsFor(vendorId, parts);
-  return parts.map((p) => ({
+  return parts.map((p) => toPartDto(p, labels, team));
+}
+
+/**
+ * `locationParts` for a whole PAGE of vendor orders, keyed by order id — the list's form of
+ * {@link locationPartsDto}. At most three reads for the page whatever its size (the depots of the
+ * older orders' implicit parts, the vendor's address labels, the depot labels), where calling the
+ * single form per order cost up to three reads per order, for the owner too.
+ */
+export async function locationPartsDtoByOrder(
+  vendorId: string,
+  orders: ReadonlyArray<OrderPartsSource & { _id: unknown }>,
+  team: TeamContext,
+): Promise<Map<string, LocationPartDto[]>> {
+  const depots = await depotIdsFor(orders.flatMap(depotAgenciesOf));
+  const resolver = depotResolverFromIds(depots);
+  const partsById = orders.map((order) => [String(order._id), effectiveParts(order, resolver)] as const);
+  const labels = await labelsFor(vendorId, partsById.flatMap(([, parts]) => parts));
+  return new Map(partsById.map(([id, parts]) => [id, parts.map((p) => toPartDto(p, labels, team))]));
+}
+
+function toPartDto(p: EffectivePart, labels: Map<string, string | null>, team: TeamContext): LocationPartDto {
+  return {
     id: p.id,
     implicit: p.implicit,
     location: p.implicit ? null : toLocationDto(p.locations[0] ?? null, labels),
@@ -343,7 +367,7 @@ export async function locationPartsDto(
     decidedAt: p.decidedAt,
     reason: p.reason,
     inScope: partInScope(p, team),
-  }));
+  };
 }
 
 /** Re-export for callers that read stored parts off a lean order. */
