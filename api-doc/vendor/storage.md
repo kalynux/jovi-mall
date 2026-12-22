@@ -35,6 +35,16 @@ Authorization: Bearer <access_token>
 ```
 Every endpoint is automatically scoped to the authenticated vendor.
 
+### Team members (owner decision O-25)
+
+A **staff** session can always **upload** (`POST /api/files/upload`, `/upload/video`) and read
+`GET /api/files/storage` — a member answering a ticket attaches a photo. The **file library** —
+`GET /api/files`, `GET /api/files/:id`, `PATCH /api/files/:id`, `DELETE /api/files/:id` — needs
+one of `catalog.manage`, `store.edit` or `listings.manage`; without them it answers
+`403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required: "catalog.manage|store.edit|listings.manage"`.
+Hide the library for those members. Renames and deletes appear in the owner's activity log.
+Owners are unaffected.
+
 ---
 
 ## 1. Concepts

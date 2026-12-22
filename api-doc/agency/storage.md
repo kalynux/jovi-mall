@@ -25,6 +25,14 @@ Authorization: Bearer <access_token>
 ```
 Every file endpoint is automatically scoped to the authenticated agency.
 
+### Team members (owner decision O-25)
+
+A **staff** session can always **upload** (`POST /api/files/upload`, `/upload/video`) and read
+`GET /api/files/storage`. The **file library** — `GET /api/files`, `GET /api/files/:id`,
+`PATCH /api/files/:id`, `DELETE /api/files/:id` — needs `magazin.edit`; without it it answers
+`403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required: "magazin.edit"`. Hide the library for
+those members. Renames and deletes appear in the owner's activity log. Owners are unaffected.
+
 ---
 
 ## 1. What counts toward agency storage

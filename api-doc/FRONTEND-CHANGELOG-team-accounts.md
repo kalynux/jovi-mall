@@ -6,7 +6,7 @@ branch `team-accounts`; the detailed contracts are the linked pages — this fil
 and where to read, it does not repeat them.
 
 **Plan and decisions:** `../../PRODUCTION-READINESS/TEAM-ACCOUNTS-PLAN.md` (§ 2.3 holds the owner
-decisions O-1…O-23 quoted below).
+decisions O-1…O-26 quoted below).
 
 ## What changed, in one paragraph
 
@@ -35,6 +35,17 @@ difference: their sign-in, their screens and their notifications are unchanged.
 | Closure blockers | [`me/role-closure.md`](./me/role-closure.md) · [`me/account-closure.md`](./me/account-closure.md) |
 | Live map cut-off (`viewer.revoked`) | [`tracking/live-tracking.md`](./tracking/live-tracking.md) |
 | Local test accounts | [`team-accounts-seed.md`](./team-accounts-seed.md) (`npm run seed:team`) |
+| The file library for staff (O-25) | [`vendor/storage.md`](./vendor/storage.md#team-members-owner-decision-o-25) · [`agency/storage.md`](./agency/storage.md#team-members-owner-decision-o-25) |
+
+## Added 2026-12-22 — owner decisions O-24 · O-25 · O-26
+
+Three behaviours the apps must handle; each is also written into the app sections below.
+
+| Decision | What the server does | Who builds what |
+|---|---|---|
+| **O-24** former staff become shoppers | A person who joined only as staff (no role of their own) and has **no seat left** is given the customer role at sign-in. `app: "website"` (or no `app`) signs them in as a **customer**; the vendor / agency apps get `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"`. `409 ROLE_CLOSED` if they had closed a customer profile before. [workspaces.md](./auth/workspaces.md#former-staff-become-shoppers-o-24) | Storefront: nothing new (it is an ordinary customer sign-in). Vendor / agency apps: the existing `other_app` message, pointing at the website |
+| **O-25** the file library | Staff may still **upload** anywhere their work needs it; **listing, viewing, renaming and deleting** library files needs an editor key — vendor `catalog.manage` \| `store.edit` \| `listings.manage`, agency `magazin.edit`. Else `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required` = those keys joined by `\|` | Vendor / agency apps: hide the media library for members without those keys (`GET /api/me/team-context` → `permissions`) |
+| **O-26** a suspended owner | While an administrator has the **owner's** personal account suspended, every staff session of that business is refused: `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "business_unavailable"`, message "This business is unavailable right now". The workspace list shows the seat `available: false`, `reason: "business_unavailable"`. Agency staff are cut off the live map at once. Reinstating the owner restores everyone | Vendor / agency apps: show "This business is unavailable" on that hint and in the picker; do not sign the person out of their other workspaces |
 
 ---
 
@@ -56,7 +67,9 @@ difference: their sign-in, their screens and their notifications are unchanged.
   `choose_workspace` instead. Remove any client branch that relied on it (`auth-me` without a role
   still answers it).
 - `403 AUTH_WORKSPACE_UNAVAILABLE` carries `details.hint`: `other_app` ("your workspaces are in the
-  other app" + a link), `no_workspace`, `suspended`. Full table:
+  other app" + a link — also what a **former** staff member with no seat left gets, O-24),
+  `no_workspace`, `suspended`, `business_unavailable` ("this business is unavailable right now":
+  the owner's account is suspended, O-26). Full table:
   [workspaces.md § Errors](./auth/workspaces.md#errors).
 - Capacitor builds use the `/api/auth/mobile/*` twins (`workspace`, `switch-workspace`,
   `handoff/redeem`), which return `data.tokens` and set no cookie, like mobile login.
@@ -70,7 +83,7 @@ Read `code`, **replace the URL** so the code leaves history, `POST /api/auth{,/b
 ### 3. Header workspace switcher
 
 `GET /api/me/workspaces?app=vendor` → `{ current, workspaces[] }` (each with `available` and,
-when `false`, `reason: suspended | business_suspended`). Switching:
+when `false`, `reason: suspended | business_suspended | business_unavailable`). Switching:
 `POST …/switch-workspace { workspaceId, app: "vendor" }` — a session for a vendor workspace, or a
 `handoff` for anything else. One workspace per browser (Q-5): a same-app switch replaces the
 cookies. The switch never resets the 90-day sign-in cap.
@@ -257,7 +270,9 @@ Only if it hosts sign-in, which it does:
    vendor § 2.
 4. Push registration: send `app: "customer"` on `POST /api/customer/devices` (O-2).
 5. A **staff-only account** (created through an invitation, `roles: []`) has no customer workspace;
-   with `app: "website"` it is handed off to its dashboard.
+   with `app: "website"` it is handed off to its dashboard. **Once it has no seat left** (removed,
+   left, business closed) it signs in here as an ordinary customer (O-24): the server gives it the
+   customer role, so the usual customer screens — and account closure — apply.
 
 ## Agent app
 

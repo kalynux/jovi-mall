@@ -103,7 +103,7 @@ Treat ids as opaque strings. Never build a `team:` id yourself — use the ones 
 | `businessId`, `businessName`, `logo` | vendor / agency workspaces only. The name and logo are the **Store** (vendor) or **Magazin** (agency); a provider vendor has no Store, so a staff seat shows the account's display name. `logo` is a `FileDetail` or `null` |
 | `roleLabels` | team workspaces only — the labels of the roles the person holds there, in the member's language |
 | `available` | `false` when the workspace is listed but cannot be entered now |
-| `reason` | present only when `available: false`: `suspended` (the seat is suspended) · `business_suspended` (the platform suspended the vendor) |
+| `reason` | present only when `available: false`: `suspended` (the seat is suspended) · `business_suspended` (the platform suspended the vendor) · `business_unavailable` (an administrator suspended the business **owner's** account — the whole team is locked out until the owner is reinstated, O-26). A seat's own suspension wins when both apply |
 | `current` | only on `GET /api/me/workspaces`: `true` on the session's own workspace |
 
 **What is listed.** Own workspaces: every role in the account's roles whose profile exists and is
@@ -132,7 +132,7 @@ Without `app` (older clients):
 | `role` neither held nor worked in | `403 AUTH_ROLE_NOT_FOUND` (today's answer) |
 | neither, **one** workspace | that workspace — a single-workspace person signs in as today |
 | neither, **several** workspaces | `choose_workspace` with all of them |
-| neither, no workspace at all | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "no_workspace"` |
+| neither, no workspace at all | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "no_workspace"` — **except** for a person with no role of their own (see [Former staff become shoppers](#former-staff-become-shoppers-o-24)) |
 
 With `app` the same table applies to the workspaces **that app lists**, and whatever is entered is
 handed off when it belongs to another app:
@@ -148,7 +148,23 @@ handed off when it belongs to another app:
 | neither, **one** workspace the app lists | that workspace (`app=website`: signed in only if it is the customer one, else handoff) |
 | neither, **several** the app lists | `choose_workspace` with those only (`app=website`: all of them) |
 | neither, **none** the app lists, some elsewhere | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` |
-| no workspace at all | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "no_workspace"` |
+| no workspace at all | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "no_workspace"` — **except** for a person with no role of their own (below) |
+
+### Former staff become shoppers (O-24)
+
+Someone who joined **only** as staff has no role of their own. When their last seat is gone and
+they sign in asking for nothing else (no `workspaceId`, no `role` other than `customer`), the
+platform gives them the **customer** role and a customer profile, then applies the tables above
+to their new list:
+
+| Calling app | Answer |
+|---|---|
+| `website`, or no `app` | signed in as a customer (`step: "signed_in"`, `role: "customer"`) |
+| `vendor` / `agency` | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` — point them at the website |
+
+They can shop, and close their account from the website like any customer. A seat that is merely
+**suspended** is still listed, so its holder gets the `suspended` answer instead. If they had
+closed a customer profile before, the answer is `409 ROLE_CLOSED`.
 
 A suspended seat (or a platform-suspended vendor) is refused right away, never handed off to be
 refused in the other app.
@@ -315,13 +331,14 @@ switched), reload into the picker.
 |---|---|---|
 | `AUTH_WORKSPACE_TICKET_INVALID` | 401 | the ticket is unknown, already used, or expired — sign in again |
 | `AUTH_HANDOFF_CODE_INVALID` | 401 | the handoff code is unknown, already used, or expired |
-| `AUTH_WORKSPACE_UNAVAILABLE` | 403 | the workspace is not one of the person's, or the seat is suspended (`details.hint: "suspended"`), or there is nothing to sign in to (`details.hint: "no_workspace"`), or nothing in the calling app while the person has workspaces in another (`details.hint: "other_app"`) |
+| `AUTH_WORKSPACE_UNAVAILABLE` | 403 | the workspace is not one of the person's, or the seat is suspended (`details.hint: "suspended"`), or there is nothing to sign in to (`details.hint: "no_workspace"`), or nothing in the calling app while the person has workspaces in another (`details.hint: "other_app"`), or the business **owner's** account is suspended (`details.hint: "business_unavailable"`, message "This business is unavailable right now" — on every request, refresh and sign-in of that team until the owner is reinstated) |
 | `AUTH_TEAM_SESSION_INVALID` | 401 | the session names a seat that does not exist, is not this person's, or is of another business type — sign in again |
 | `AUTH_TEAM_MEMBER_SUSPENDED` | 403 | the seat is suspended |
 | `AUTH_TEAM_MEMBER_REMOVED` | 403 | the person was removed from the business |
 | `AUTH_VENDOR_SUSPENDED` | 403 | the platform suspended this vendor — staff and owner alike |
 | `AUTH_ROLE_CLOSED` | 403 | the business's role was closed |
 | `AUTH_ROLE_NOT_FOUND` | 403 | legacy `role` the person neither holds nor works in |
+| `ROLE_CLOSED` | 409 | a former staff member signing in as a shopper had closed their customer profile before (O-24) |
 | `AUTH_ACCOUNT_SUSPENDED` / `AUTH_ACCOUNT_CLOSED` | 403 | checked again when a ticket or code is redeemed |
 | `AUTH_PASSWORD_CHANGED` | 401 | the password changed after the ticket / code was issued |
 | `AUTH_SESSION_CAP_REACHED` | 401 | the 90-day sign-in cap passed — sign in again, never retry |
