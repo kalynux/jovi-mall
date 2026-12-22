@@ -12,6 +12,8 @@ import { COLLECTIONS } from '../../core/database/collections';
 import { ShipmentRepository } from '../shipments/shipment.repository';
 import { IShipment, ShipmentModel } from '../shipments/shipment.model';
 import { ShipmentService } from '../shipments/shipment.service';
+import { computeShipmentRegionFields } from '../shipments/domain/shipment-regions';
+import { MagazinRepository } from '../magazin/repositories/magazin.repository';
 import { deliveryFeeProposalService } from '../delivery-fee-proposals/services/delivery-fee-proposal.service';
 import { changeAgencyFeeService } from '../delivery-fee-proposals/services/change-agency-fee.service';
 import { OrderService } from './order.service';
@@ -42,6 +44,26 @@ import { raiseRefundOwed } from '../earnings/services/refund-owed.service';
 import { amountPaidOnlineOf, isPartialOrder } from './domain/partial-payment';
 import { partialPaymentService } from './services/partial-payment.service';
 import { syncTicketFollowersForOrder } from '../tickets/services/ticket-order-parties.service';
+// Team location scope (TEAM-ACCOUNTS-PLAN WP-6): pure rules + their loader.
+import { TeamContext, ownerTeamContext } from '../team/domain/team-context.types';
+import {
+    allPartsConfirmed,
+    assertCoversAllParts,
+    assertOrderVisible,
+    isAllLocations,
+    partInScope,
+} from '../team/domain/team-scope';
+import { locationPartsDto, locationPartsDtoByOrder, orderScopeFilterFor, partsOfOrder } from '../team/services/team-scope-context.service';
+
+/** Options of a vendor status change. */
+export interface UpdateFulfillmentStatusOptions {
+    /** The caller's team context; the owner's when absent. */
+    team?: TeamContext;
+    /** The person acting — stamped on the parts a move to `processing` confirms. */
+    userId?: string | null;
+    /** The last part's confirm (WP-6): that part was already checked, skip the all-parts rule. */
+    viaParts?: boolean;
+}
 
 /**
  * Vendor Order Service
@@ -140,6 +162,7 @@ export class VendorOrderService {
     private timelineRepo: OrderTimelineRepository;
     private noteRepo: VendorOrderNoteRepository;
     private shipmentRepo: ShipmentRepository;
+    private magazinRepo: MagazinRepository;
     private shipmentService: ShipmentService;
     private orderService: OrderService;
     private productRepository: IProductRepository;
@@ -151,6 +174,7 @@ export class VendorOrderService {
         this.timelineRepo = new OrderTimelineRepository();
         this.noteRepo = new VendorOrderNoteRepository();
         this.shipmentRepo = new ShipmentRepository();
+        this.magazinRepo = new MagazinRepository();
         this.shipmentService = new ShipmentService();
         this.orderService = new OrderService();
         this.productRepository = new ProductRepositoryMongo();
@@ -166,9 +190,15 @@ export class VendorOrderService {
     async listOrders(
         vendorId: string,
         filters: OrderFilters = {},
-        pagination: PaginationOptions = { page: 1, limit: 20, sort: { created_at: -1 } }
+        pagination: PaginationOptions = { page: 1, limit: 20, sort: { created_at: -1 } },
+        team: TeamContext = ownerTeamContext('vendor')
     ): Promise<Page<any>> {
-        const result = await this.vendorOrderRepo.findByVendor(vendorId, filters, pagination);
+        // Location scope (TEAM-ACCOUNTS-PLAN WP-6): a limited member lists the orders with a
+        // part at one of their locations. `{}` for the owner — the query is unchanged.
+        const scope = await orderScopeFilterFor(vendorId, team);
+        const result = await this.vendorOrderRepo.findByVendor(vendorId, { ...filters, scope }, pagination);
+        // One batch for the page (at most three reads), never a lookup per order.
+        const partsByOrder = await locationPartsDtoByOrder(vendorId, result.data as never, team);
 
         // Batch-fetch customer profiles for all orders in this page
         const uniqueCustomerIds = [...new Set(result.data.map(o => o.customer_id.toString()))];
@@ -220,7 +250,10 @@ export class VendorOrderService {
 
                 // A shipment of this order is held back by a COD limit — see the detail's
                 // `items[].delivery.codLimitHold` for which and why.
-                codLimitHeld: heldOrderIds.has(order._id.toString())
+                codLimitHeld: heldOrderIds.has(order._id.toString()),
+
+                // Each location's part of the order and its answer (WP-6). Vendor views only.
+                locationParts: partsByOrder.get(order._id.toString()) ?? []
             };
         });
 
@@ -236,12 +269,17 @@ export class VendorOrderService {
      * Ownership validated. Returns 404 if not found or not owned.
      * Includes delivery agency/agent info (physical orders) and vendor notes.
      */
-    async getOrderDetails(orderId: string, vendorId: string): Promise<any> {
+    async getOrderDetails(orderId: string, vendorId: string, team: TeamContext = ownerTeamContext('vendor')): Promise<any> {
         const order = await this.vendorOrderRepo.findByIdAndVendor(orderId, vendorId);
 
         if (!order) {
             throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
         }
+
+        // Location parts (WP-6): a limited member sees an order with ANY part at their
+        // locations (a mixed order is visible whole) and 404s on one with none.
+        if (!isAllLocations(team)) assertOrderVisible(await partsOfOrder(order as never), team);
+        const locationParts = await locationPartsDto(vendorId, order as never, team);
 
         const customerId = order.customer_id.toString();
 
@@ -342,6 +380,11 @@ export class VendorOrderService {
             deliveryFeeProposals: order.order_type === 'physical'
                 ? await deliveryFeeProposalService.listForOrderUnchecked(orderId)
                 : [],
+
+            // Each location's part of the order and its answer (TEAM-ACCOUNTS-PLAN WP-6):
+            // `inScope` says whether the caller may answer it. VENDOR views only — the customer
+            // order DTO and the bot surface never carry it.
+            locationParts,
 
             // Vendor-internal notes
             notes: notes.map(note => ({
@@ -620,8 +663,11 @@ export class VendorOrderService {
     async updateFulfillmentStatus(
         orderId: string,
         vendorId: string,
-        newStatus: FulfillmentStatus
+        newStatus: FulfillmentStatus,
+        opts: UpdateFulfillmentStatusOptions = {}
     ): Promise<any> {
+        const team = opts.team ?? ownerTeamContext('vendor');
+
         // 1. Fetch order with ownership check
         const order = await this.vendorOrderRepo.findByIdAndVendor(orderId, vendorId);
 
@@ -629,6 +675,39 @@ export class VendorOrderService {
             throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
         }
 
+        // 1b. Location scope (TEAM-ACCOUNTS-PLAN WP-6, Q-1b). An order none of whose parts is the
+        // member's is a 404. Confirming or cancelling the WHOLE order needs every part: a member
+        // covering only some confirms their own part (`confirmPart`) and cannot cancel. The last
+        // part's confirm reaches here with `viaParts`, having already checked that part.
+        if (!isAllLocations(team)) {
+            const parts = await partsOfOrder(order as never);
+            assertOrderVisible(parts, team);
+            if (!opts.viaParts && (newStatus === 'processing' || newStatus === 'cancelled')) {
+                assertCoversAllParts(parts, team, newStatus === 'cancelled' ? 'cancel' : 'confirm');
+            }
+        }
+
+        const currentStatus = order.fulfillment_status;
+
+        this.assertVendorTransition(order, newStatus);
+
+        // 5. Update status — a move to `processing` confirms every pending part in the same write.
+        const updatedOrder = await this.vendorOrderRepo.updateFulfillmentStatus(
+            orderId,
+            vendorId,
+            newStatus,
+            { confirmPartsBy: opts.userId ?? null }
+        );
+
+        return this.afterFulfillmentWrite(orderId, vendorId, order, currentStatus, newStatus, updatedOrder, team);
+    }
+
+    /**
+     * Every check the vendor's status change runs BEFORE writing — the state machine, the
+     * payment coupling and the dispute hold. Shared by the whole-order change and by a part
+     * confirm (WP-6), so a part is never confirmed on an order that could not then move.
+     */
+    private assertVendorTransition(order: IOrder, newStatus: FulfillmentStatus): void {
         const currentStatus = order.fulfillment_status;
 
         // 2. Terminal state protection
@@ -690,14 +769,18 @@ export class VendorOrderService {
                 }
             );
         }
+    }
 
-        // 5. Update status
-        const updatedOrder = await this.vendorOrderRepo.updateFulfillmentStatus(
-            orderId,
-            vendorId,
-            newStatus
-        );
-
+    /** Steps 6–8 of a vendor status change: timeline, events, the refund-owed path, the DTO. */
+    private async afterFulfillmentWrite(
+        orderId: string,
+        vendorId: string,
+        order: IOrder,
+        currentStatus: FulfillmentStatus,
+        newStatus: FulfillmentStatus,
+        updatedOrder: IOrder | null,
+        team: TeamContext
+    ): Promise<any> {
         if (!updatedOrder) {
             throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
         }
@@ -763,7 +846,123 @@ export class VendorOrderService {
         }
 
         // 8. Return updated order DTO
-        return this.getOrderDetails(orderId, vendorId);
+        return this.getOrderDetails(orderId, vendorId, team);
+    }
+
+    // ─── Location parts (TEAM-ACCOUNTS-PLAN WP-6, owner decision Q-1b) ─────────────
+    //
+    // Orders are not split: each LOCATION confirms its own part, and the order moves on when the
+    // last part is confirmed — through `updateFulfillmentStatus(…, 'processing')`, the very
+    // transition the whole-order confirm uses, never a copy of it. A part decision is a
+    // compare-and-set on the part being `pending` (`ORDER_PART_ALREADY_DECIDED` on a miss).
+
+    /** Load the order, its parts and the one part being answered — every check before the CAS. */
+    private async loadPartForDecision(orderId: string, vendorId: string, partId: string, team: TeamContext) {
+        const order = await this.vendorOrderRepo.findByIdAndVendor(orderId, vendorId);
+        if (!order) throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
+        const parts = await partsOfOrder(order as never);
+        assertOrderVisible(parts, team);
+        // An order older than parts has only its implicit part, which has no id: there is no
+        // part to answer, and the whole-order confirm is the way. Out-of-scope = not found too.
+        const part = parts.find((p) => !p.implicit && p.id === partId);
+        if (!part || !partInScope(part, team)) throw createAppError(ERROR_CODES.ORDER_PART_NOT_FOUND, 404);
+        return { order, part };
+    }
+
+    /**
+     * POST /api/vendor/orders/:id/parts/:partId/confirm — confirm the caller's part. When it is
+     * the LAST pending part and every part is confirmed, the order moves to `processing` through
+     * the existing transition (`advanced: true`).
+     */
+    async confirmPart(
+        orderId: string,
+        vendorId: string,
+        partId: string,
+        opts: { team?: TeamContext; userId?: string | null } = {}
+    ): Promise<any> {
+        const team = opts.team ?? ownerTeamContext('vendor');
+        const { order, part } = await this.loadPartForDecision(orderId, vendorId, partId, team);
+        if (part.status !== 'pending') throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
+        // The same gate the whole-order confirm runs, BEFORE the part is written: a part is
+        // never confirmed on an order that could not then move to processing.
+        this.assertVendorTransition(order, 'processing');
+
+        const updated = await this.vendorOrderRepo.decideLocationPart(orderId, vendorId, partId, 'confirmed', opts.userId ?? null, null);
+        if (!updated) throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
+
+        await this.timelineRepo.appendEvent({
+            orderId,
+            eventType: 'fulfillment.part_confirmed',
+            description: 'A location confirmed its part of the order',
+            metadata: { partId, location: part.locations[0] ?? null },
+            actorType: 'vendor',
+            actorId: vendorId
+        });
+
+        let advanced = false;
+        if (allPartsConfirmed((updated.location_parts ?? []) as never) && updated.fulfillment_status === 'pending') {
+            try {
+                await this.updateFulfillmentStatus(orderId, vendorId, 'processing', { team, userId: opts.userId ?? null, viaParts: true });
+                advanced = true;
+            } catch (err: any) {
+                // Two last parts confirmed at once both land here; the second finds the order
+                // already processing. Anything else is a real failure and surfaces.
+                const now = await this.vendorOrderRepo.findByIdAndVendor(orderId, vendorId);
+                if (now?.fulfillment_status !== 'processing') throw err;
+            }
+        }
+
+        return { ...(await this.getOrderDetails(orderId, vendorId, team)), advanced };
+    }
+
+    /**
+     * POST /api/vendor/orders/:id/parts/:partId/cannot-fulfil `{ reason }` — the location cannot
+     * supply its part. The order does not move; `order.part_cannot_fulfil` is published
+     * post-commit for the owner's and managers' alert (WP-9 subscribes; nothing does yet).
+     */
+    async cannotFulfilPart(
+        orderId: string,
+        vendorId: string,
+        partId: string,
+        reason: string,
+        opts: { team?: TeamContext; userId?: string | null } = {}
+    ): Promise<any> {
+        const team = opts.team ?? ownerTeamContext('vendor');
+        const { order, part } = await this.loadPartForDecision(orderId, vendorId, partId, team);
+        if (part.status !== 'pending') throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
+        if (FULFILLMENT_STATE_MACHINE[order.fulfillment_status].length === 0) {
+            throw createAppError(ERROR_CODES.ORDER_TERMINAL_STATE, 422, undefined, { status: order.fulfillment_status });
+        }
+
+        const updated = await this.vendorOrderRepo.decideLocationPart(orderId, vendorId, partId, 'cannot_fulfil', opts.userId ?? null, reason);
+        if (!updated) throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
+
+        await this.timelineRepo.appendEvent({
+            orderId,
+            eventType: 'fulfillment.part_cannot_fulfil',
+            description: 'A location cannot fulfil its part of the order',
+            metadata: { partId, location: part.locations[0] ?? null, reason },
+            actorType: 'vendor',
+            actorId: vendorId
+        });
+
+        // Post-commit, fire-and-forget (the bus convention). Consumed by WP-9's
+        // `orderPartCannotFulfil` topic — the owner and members covering ALL the order's locations.
+        void eventBus.publish('order.part_cannot_fulfil', {
+            eventType: 'order.part_cannot_fulfil',
+            aggregateId: orderId,
+            occurredAt: new Date(),
+            payload: {
+                orderId,
+                vendorId,
+                partId,
+                location: part.locations[0] ?? null,
+                reason,
+                decidedByUserId: opts.userId ?? null,
+            },
+        }).catch((err) => console.error('[VendorOrderService] order.part_cannot_fulfil publish failed:', err));
+
+        return this.getOrderDetails(orderId, vendorId, team);
     }
 
     /**
@@ -778,7 +977,8 @@ export class VendorOrderService {
     async bulkUpdateFulfillmentStatus(
         orderIds: string[],
         vendorId: string,
-        newStatus: FulfillmentStatus
+        newStatus: FulfillmentStatus,
+        opts: UpdateFulfillmentStatusOptions = {}
     ): Promise<{
         total: number;
         succeeded: string[];
@@ -789,7 +989,9 @@ export class VendorOrderService {
 
         for (const orderId of orderIds) {
             try {
-                await this.updateFulfillmentStatus(orderId, vendorId, newStatus);
+                // The location scope rides along (WP-6): an order outside it fails as not found,
+                // one the member only partly covers fails ORDER_CANCEL_NEEDS_ALL_LOCATIONS.
+                await this.updateFulfillmentStatus(orderId, vendorId, newStatus, { ...opts, viaParts: false });
                 succeeded.push(orderId);
             } catch (err: any) {
                 failed.push({
@@ -816,7 +1018,7 @@ export class VendorOrderService {
     async bulkDispatchToAgency(
         orderIds: string[],
         vendorId: string,
-        opts: { force?: boolean; userId?: string | null } = {}
+        opts: { force?: boolean; userId?: string | null; team?: TeamContext } = {}
     ): Promise<{
         total: number;
         succeeded: { orderId: string; dispatchedShipments: number }[];
@@ -864,11 +1066,15 @@ export class VendorOrderService {
     async dispatchToAgency(
         orderId: string,
         vendorId: string,
-        opts: { force?: boolean; userId?: string | null } = {}
+        opts: { force?: boolean; userId?: string | null; team?: TeamContext } = {}
     ): Promise<any> {
         const owned = await this.vendorOrderRepo.findByIdAndVendor(orderId, vendorId);
         if (!owned) {
             throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
+        }
+        // Location scope (WP-6): the bulk path reaches here without the route guard.
+        if (opts.team && !isAllLocations(opts.team)) {
+            assertOrderVisible(await partsOfOrder(owned as never), opts.team);
         }
 
         const dispatchedShipments = await this.orderService.dispatchToAgency(
@@ -878,7 +1084,7 @@ export class VendorOrderService {
         );
 
         return {
-            ...(await this.getOrderDetails(orderId, vendorId)),
+            ...(await this.getOrderDetails(orderId, vendorId, opts.team)),
             dispatchedShipments,
         };
     }
@@ -1413,9 +1619,20 @@ export class VendorOrderService {
             destinationAgencyId: deliveryAgencyId,
         }, session);
 
+        // The depots of the two agencies whose shipments change here — what a depot-stored
+        // item's pickup resolves against, for the region / depot filter fields (WP-7). Read
+        // in the session like every other read in this transaction.
+        const depotsByAgency = await this.magazinRepo.findHqAddressListsByAgencyIds(
+            [deliveryAgencyId, ...(source ? [source.agency_id.toString()] : [])],
+            session
+        );
+
         // Move the items onto the destination agency's open shipment for this order, or a
         // fresh one (the dispatch source of truth).
         let destShipment = await this.shipmentRepo.findGroupableByOrderAndAgency(orderId, deliveryAgencyId, session);
+        // Merging into a shipment that already carries items: its filter fields are
+        // re-derived once the loop has added these (a fresh one is created with them).
+        const mergedIntoExisting = !!destShipment;
         for (const item of items) {
             const shipmentItem = {
                 order_item_id: item._id,
@@ -1441,12 +1658,27 @@ export class VendorOrderService {
                     // row (a customer fee is never inferred — see `orders/domain/delivery-payer.ts`).
                     delivery_payer: (order as any).delivery_payer ?? null,
                     customer_delivery_fee: 0,
+                    // Every item of this move lands on this shipment (the rest of the loop
+                    // adds to it), so its region / depot filter fields are those of the
+                    // whole set — computed in ONE place, `shipments/domain/shipment-regions.ts`.
+                    ...computeShipmentRegionFields({
+                        order,
+                        orderItemIds: itemIds,
+                        agencyDepots: depotsByAgency.get(deliveryAgencyId),
+                    }),
                     items: [shipmentItem]
                 }, session);
             }
         }
         const destinationId = destShipment!._id!.toString();
         const destinationStatus = destShipment!.status;
+        if (mergedIntoExisting) {
+            await this.shipmentRepo.setRegionFields(destinationId, computeShipmentRegionFields({
+                order,
+                orderItemIds: destShipment!.items.map((si) => si.order_item_id),
+                agencyDepots: depotsByAgency.get(deliveryAgencyId),
+            }), session);
+        }
 
         // Detach the items from the source (the repository deletes it once empty).
         let remainingSource: IShipment | null = null;
@@ -1466,6 +1698,14 @@ export class VendorOrderService {
                 await deliveryFeeProposalService.withdrawPendingInSession(source, 'shipment_moved', session);
                 await shipmentAssignmentOfferRepository.cancelPendingForShipment(sourceShipmentId, session);
                 await shipmentAssignmentSessionRepository.deleteForShipment(sourceShipmentId, session);
+            } else {
+                // The source keeps some items: a pickup may have left with the ones that
+                // moved, so its region / depot filter fields follow what it still carries.
+                await this.shipmentRepo.setRegionFields(sourceShipmentId, computeShipmentRegionFields({
+                    order,
+                    orderItemIds: remainingSource.items.map((si) => si.order_item_id),
+                    agencyDepots: depotsByAgency.get(remainingSource.agency_id.toString()),
+                }), session);
             }
         }
 

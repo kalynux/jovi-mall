@@ -1,8 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
-import { VendorAnalyticsService } from '../services/vendor-analytics.service';
 import { AnalyticsQuerySchema, SalesQuerySchema, ProductQuerySchema } from '../validators/analytics.validator';
 import { IVendor } from '../vendor.model';
 import { toAnalyticsPeriod } from '../analytics/net-revenue';
+import { scopedVendorAnalyticsService } from '../analytics/scoped-analytics.service';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
 
 /**
  * VendorAnalyticsController — `/api/vendor/analytics/*`.
@@ -13,9 +14,15 @@ import { toAnalyticsPeriod } from '../analytics/net-revenue';
  *
  * Responses keep this mount's historical `{ data, meta }` shape with no `success` key
  * (documented in `api-doc/vendor/analytics.md`).
+ *
+ * ── Per session (TEAM-ACCOUNTS-PLAN WP-8) ──────────────────────────────────────
+ * Every read goes through `scopedVendorAnalyticsService` with the request's team context: the
+ * owner (and an all-locations member holding `money.read`) gets the full figures, an
+ * all-locations member without it the same figures with net money stripped, and a
+ * location-limited member the SALES of their locations only. `meta.view` says which.
  */
 export class VendorAnalyticsController {
-    private analyticsService = new VendorAnalyticsService();
+    private scoped = scopedVendorAnalyticsService;
 
     private periodOf(req: Request, query: { from: string; to: string; timezone?: string }) {
         const vendor = req.auth?.role_entity as IVendor;
@@ -27,7 +34,7 @@ export class VendorAnalyticsController {
     getDashboard = async (req: Request, res: Response, next: NextFunction) => {
         try {
             const { vendorId, period } = this.periodOf(req, AnalyticsQuerySchema.parse(req.query));
-            res.json(await this.analyticsService.getDashboardMetrics(vendorId, period));
+            res.json(await this.scoped.dashboard(vendorId, period, teamContextOf(req)));
         } catch (error) {
             next(error);
         }
@@ -38,7 +45,7 @@ export class VendorAnalyticsController {
         try {
             const query = SalesQuerySchema.parse(req.query);
             const { vendorId, period } = this.periodOf(req, query);
-            res.json(await this.analyticsService.getSalesMetrics(vendorId, period, query.breakdown === 'daily'));
+            res.json(await this.scoped.sales(vendorId, period, query.breakdown === 'daily', teamContextOf(req)));
         } catch (error) {
             next(error);
         }
@@ -49,7 +56,7 @@ export class VendorAnalyticsController {
         try {
             const query = ProductQuerySchema.parse(req.query);
             const { vendorId, period } = this.periodOf(req, query);
-            res.json(await this.analyticsService.getProductMetrics(vendorId, period, query.limit));
+            res.json(await this.scoped.products(vendorId, period, query.limit, teamContextOf(req)));
         } catch (error) {
             next(error);
         }
@@ -59,7 +66,7 @@ export class VendorAnalyticsController {
     getCustomers = async (req: Request, res: Response, next: NextFunction) => {
         try {
             const { vendorId, period } = this.periodOf(req, AnalyticsQuerySchema.parse(req.query));
-            res.json(await this.analyticsService.getCustomerMetrics(vendorId, period));
+            res.json(await this.scoped.customers(vendorId, period, teamContextOf(req)));
         } catch (error) {
             next(error);
         }

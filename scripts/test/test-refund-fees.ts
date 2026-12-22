@@ -286,7 +286,8 @@ assert('the damage-claim routes are mounted behind requireAdminCaller', () =>
 for (const [role, file] of [['agency', 'agency-earnings'], ['agent', 'agent-earnings'], ['vendor', 'vendor-earnings']] as const) {
   assert(`${role}s can read why money was taken (GET /earnings/adjustments)`, () =>
     // `SELLER, ` on the vendor router: the vendor-kind declaration (SERVICE-LISTINGS-PLAN § C-1).
-    /router\.get\('\/earnings\/adjustments', (?:SELLER, )?EarningsExplanationsController\.listMyAdjustments\)/.test(code(`modules/earnings/routes/${file}.routes.ts`)));
+    // `requirePermission('money.read'), ` on vendor + agency: the team-permission declaration (WP-1).
+    /router\.get\('\/earnings\/adjustments', (?:SELLER, )?(?:requirePermission\('money\.read'\), )?EarningsExplanationsController\.listMyAdjustments\)/.test(code(`modules/earnings/routes/${file}.routes.ts`)));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

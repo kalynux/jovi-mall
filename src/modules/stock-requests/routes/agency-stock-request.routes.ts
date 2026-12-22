@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { buildStockRequestController } from '../controllers/stock-request.controller';
 
 const router = Router();
@@ -22,21 +23,21 @@ router.use(requireRole(['agency']));
  * product this agency actually warehouses — anything else is
  * `404 INVENTORY_PRODUCT_NOT_STORED_HERE`.
  */
-router.post('/', controller.create);
+router.post('/', requirePermission('inventory.manage'), controller.create);
 
 /** GET /api/agency/stock-requests — every status by default. */
-router.get('/', controller.list);
+router.get('/', requirePermission('inventory.manage'), controller.list);
 
 /** GET /api/agency/stock-requests/:id */
-router.get('/:id', controller.getById);
+router.get('/:id', requirePermission('inventory.manage'), controller.getById);
 
 /** POST /api/agency/stock-requests/:id/approve — only if the VENDOR raised it. */
-router.post('/:id/approve', controller.approve);
+router.post('/:id/approve', requirePermission('inventory.manage'), controller.approve);
 
 /** POST /api/agency/stock-requests/:id/reject — only if the VENDOR raised it. */
-router.post('/:id/reject', controller.reject);
+router.post('/:id/reject', requirePermission('inventory.manage'), controller.reject);
 
 /** POST /api/agency/stock-requests/:id/withdraw — only if the AGENCY raised it. */
-router.post('/:id/withdraw', controller.withdraw);
+router.post('/:id/withdraw', requirePermission('inventory.manage'), controller.withdraw);
 
 export default router;

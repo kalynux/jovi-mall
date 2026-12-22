@@ -7,6 +7,7 @@ import {
     DeliveryChannel,
     NotificationAction
 } from '../models/vendor-notification.model';
+import { inboxRecipientFilter } from '../team/inbox-recipient';
 
 export interface CreateNotificationPayload {
     vendorId: mongoose.Types.ObjectId | string;
@@ -18,6 +19,8 @@ export interface CreateNotificationPayload {
     action?: NotificationAction;
     deliveredVia: DeliveryChannel[];
     idempotencyKey: string;
+    /** TEAM-ACCOUNTS-PLAN WP-9: a staff member's copy; omitted/null = the owner's. */
+    recipientMemberId?: mongoose.Types.ObjectId | string | null;
 }
 
 export interface NotificationFilters {
@@ -91,7 +94,8 @@ export class VendorNotificationRepository {
                     action: payload.action,
                     deliveredVia: payload.deliveredVia,
                     isRead: false,
-                    readAt: null
+                    readAt: null,
+                    ...inboxRecipientFilter(payload.recipientMemberId)
                 }
             },
             { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -111,12 +115,14 @@ export class VendorNotificationRepository {
     async findByVendor(
         vendorId: string | mongoose.Types.ObjectId,
         filters: NotificationFilters = {},
-        pagination: PaginationOptions = { page: 1, limit: 20 }
+        pagination: PaginationOptions = { page: 1, limit: 20 },
+        recipientMemberId: string | mongoose.Types.ObjectId | null = null
     ): Promise<PaginatedNotifications> {
         const { page, limit } = pagination;
         const skip = (page - 1) * limit;
 
-        const query: any = { vendorId: new mongoose.Types.ObjectId(vendorId) };
+        // One recipient's inbox: the owner's (`null`) or one staff member's (WP-9).
+        const query: any = { vendorId: new mongoose.Types.ObjectId(vendorId), ...inboxRecipientFilter(recipientMemberId) };
 
         if (filters.isRead !== undefined) {
             query.isRead = filters.isRead;
@@ -153,14 +159,17 @@ export class VendorNotificationRepository {
      */
     async markAsRead(
         notificationId: string | mongoose.Types.ObjectId,
-        vendorId: string | mongoose.Types.ObjectId
+        vendorId: string | mongoose.Types.ObjectId,
+        recipientMemberId: string | mongoose.Types.ObjectId | null = null
     ): Promise<IVendorNotification | null> {
         const now = new Date();
 
         const result = await VendorNotificationModel.findOneAndUpdate(
             {
                 _id: new mongoose.Types.ObjectId(notificationId),
-                vendorId: new mongoose.Types.ObjectId(vendorId)
+                vendorId: new mongoose.Types.ObjectId(vendorId),
+                // Another recipient's row is "not found" (WP-9).
+                ...inboxRecipientFilter(recipientMemberId)
             },
             {
                 $set: {
@@ -182,12 +191,16 @@ export class VendorNotificationRepository {
      * @param vendorId - Vendor ID
      * @returns Count of notifications marked as read
      */
-    async markAllAsRead(vendorId: string | mongoose.Types.ObjectId): Promise<number> {
+    async markAllAsRead(
+        vendorId: string | mongoose.Types.ObjectId,
+        recipientMemberId: string | mongoose.Types.ObjectId | null = null
+    ): Promise<number> {
         const now = new Date();
 
         const result = await VendorNotificationModel.updateMany(
             {
                 vendorId: new mongoose.Types.ObjectId(vendorId),
+                ...inboxRecipientFilter(recipientMemberId),
                 isRead: false
             },
             {
@@ -255,9 +268,13 @@ export class VendorNotificationRepository {
      * @param vendorId - Vendor ID
      * @returns Unread count
      */
-    async countUnread(vendorId: string | mongoose.Types.ObjectId): Promise<number> {
+    async countUnread(
+        vendorId: string | mongoose.Types.ObjectId,
+        recipientMemberId: string | mongoose.Types.ObjectId | null = null
+    ): Promise<number> {
         return await VendorNotificationModel.countDocuments({
             vendorId: new mongoose.Types.ObjectId(vendorId),
+            ...inboxRecipientFilter(recipientMemberId),
             isRead: false
         });
     }

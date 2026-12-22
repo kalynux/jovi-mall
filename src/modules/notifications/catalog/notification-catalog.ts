@@ -387,6 +387,9 @@ export const VENDOR_IN_WINDOW_ONLY_SITUATIONS: ReadonlySet<NotificationType> = n
     // Owner RS-11 (2026-11-08): no Meta template for a review notice. Inside the 24-hour window it
     // goes by WhatsApp text; outside it, in-app, push and email still carry it.
     'listing.review_published',
+    // TEAM-ACCOUNTS-PLAN WP-9 (2026-11-28): no Meta template submitted yet. Inside the window it
+    // goes by WhatsApp text; outside it, in-app, push, email and Telegram still carry it.
+    'order.part_cannot_fulfil',
 ]);
 
 export const NOTIFICATION_CATALOG: Record<NotificationType, VendorSituationMessages> = {
@@ -434,6 +437,23 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, VendorSituationMessa
             text: {},
             template: { name: 'vendor_order_cancelled', bodyParams: ['{{orderNumber}}'] }
         },
+        button: { type: 'url', label: VIEW_ORDER_LABEL, urlSuffix: 'orders/{{orderId}}' }
+    },
+
+    // TEAM-ACCOUNTS-PLAN WP-9 (owner decision Q-1b): one location of a mixed order said it
+    // cannot supply its part. `locationName` is the address / depot label (or a localized
+    // fallback); `reasonSuffix` is the location's own words after a dash — raw text, NOT
+    // localized, so it never sits mid-clause. In-window only on WhatsApp (no template yet — see
+    // VENDOR_IN_WINDOW_ONLY_SITUATIONS).
+    'order.part_cannot_fulfil': {
+        base: {
+            en: { subject: 'A location cannot fulfil an order', body: '{{locationName}} cannot fulfil its part of order #{{orderNumber}}{{reasonSuffix}}. Open the order to move those items or cancel the order.' },
+            fr: { subject: 'Un site ne peut pas honorer une commande', body: '{{locationName}} ne peut pas honorer sa partie de la commande n°{{orderNumber}}{{reasonSuffix}}. Ouvrez la commande pour déplacer ces articles ou annuler la commande.' },
+            pt: { subject: 'Um local não pode cumprir um pedido', body: '{{locationName}} não pode cumprir a sua parte do pedido nº{{orderNumber}}{{reasonSuffix}}. Abra o pedido para mover esses artigos ou cancelar o pedido.' },
+            es: { subject: 'Un local no puede cumplir un pedido', body: '{{locationName}} no puede cumplir su parte del pedido n.º{{orderNumber}}{{reasonSuffix}}. Abre el pedido para mover esos artículos o cancelar el pedido.' },
+            ar: { subject: 'موقع لا يستطيع تنفيذ طلب', body: 'لا يستطيع {{locationName}} تنفيذ جزئه من الطلب رقم {{orderNumber}}{{reasonSuffix}}. افتح الطلب لنقل هذه المنتجات أو إلغاء الطلب.' }
+        },
+        whatsapp: { text: {} },
         button: { type: 'url', label: VIEW_ORDER_LABEL, urlSuffix: 'orders/{{orderId}}' }
     },
 

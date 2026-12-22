@@ -1815,3 +1815,40 @@ the Zod issue kind:
 | `CATALOG_FILE_TOO_LARGE` | **413** | Upload exceeds the route’s multer ceiling. Raised by the multer branch of the error handler, never at 400. |
 | `CATALOG_FILE_TYPE_INVALID` | 400 | MIME type is not in the allowed list |
 | `VALIDATION_ERROR` | 400 | Zod schema validation failed |
+
+---
+
+## Team members limited to locations (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+A team member the owner limited to some locations works only with the products collected from
+them. A product's location is its pickup: a business address (`vendor_address`), an agency depot
+(`agency_storage`; no depot chosen means the agency's **primary** depot), or, for digital
+products, services and products with no pickup yet, the **"online & services"** location.
+Nothing changes for the owner or for a member with "all locations".
+
+- `GET /api/vendor/products` lists only products at their locations (`meta.total` counts those).
+- Every product route with an id (detail, `PATCH`, status, default variant, duplicate, share,
+  archive, permanent delete, variants, options, digital assets, shipping, vectorisation,
+  availability rules, calendar status, simple mode) answers **`404 CATALOG_PRODUCT_NOT_FOUND`**
+  for a product elsewhere, never 403. `/availability-rules/:ruleId` belongs to a service
+  product, so it needs "online & services" (`404 AVAILABILITY_RULE_NOT_FOUND` otherwise).
+- `POST /bulk/archive` and `POST /bulk/status`: an id elsewhere is reported in `errors[]` as
+  `"Product not found"` and counted in `failed`; the rest are processed.
+- **Moving a product** (`PATCH /:id` with `delivery`, `PATCH /:id/simple` with `pickupLocation`)
+  and **creating a simple product** (the pickup named, or the one that would be derived when
+  none is named) are allowed only to one of the member's locations: otherwise
+  **`422 TEAM_LOCATION_UNKNOWN`**, and nothing is written.
+- **A limited member's new physical draft starts at THEIR location** (owner decision O-9,
+  2026-11-28), so they keep seeing it. `POST /api/vendor/products` (and
+  `POST /:id/duplicate`, whose copy is otherwise born with no pickup) sets
+  `delivery.pickupLocation` from the member's FIRST location:
+  - a business address → `{ source: 'vendor_address', vendorAddressId }`;
+  - an agency depot → `{ source: 'agency_storage', agencyAddressId }`, with that depot's agency
+    as the product's own `delivery.agencyId` — when the agency offers storage-based fulfilment
+    and still has the depot. Otherwise their first business address is used instead; with none,
+    no pickup is set.
+  - A member whose only location is "online & services" (and every digital / service product)
+    keeps today's behaviour: no pickup. The owner and "all locations" members are unchanged.
+  They can change it afterwards to any location inside their scope. The activation rules are
+  unchanged and still run when the product is published. The simple editor already sets a pickup
+  at creation.

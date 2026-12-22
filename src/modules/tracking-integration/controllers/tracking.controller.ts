@@ -1,3 +1,4 @@
+import { Request, Response } from 'express';
 import { asyncHandler } from '../../../api/middlewares/async-handler';
 import { visibleAgentsService } from '../services/visible-agents.service';
 import { agencyTrackingBoardService } from '../services/agency-tracking-board.service';
@@ -22,6 +23,20 @@ export class TrackingController {
 
     res.json({ success: true, data: result });
   });
+
+  /**
+   * GET /api/tracking/visible-agents — the answer for a team member WITHOUT `tracking.view`
+   * (TEAM-ACCOUNTS-PLAN WP-1, § 7). Mounted as `requirePermission('tracking.view')`'s
+   * `onRefused`, never as a route of its own.
+   *
+   * ⚠ **A 200 with the empty set, never a 403.** geo-tracker treats any non-2xx from this route
+   * as an authorization FAILURE and drops the watcher with `authorization_expired` /
+   * `authorization_unavailable` — a misleading reason for "this person may not watch". An empty
+   * set is the true answer, in exactly the shape `getVisibleAgents` returns.
+   */
+  static noVisibleAgents = (_req: Request, res: Response): void => {
+    res.json({ success: true, data: { all: false, agents: [] } });
+  };
 
   /**
    * GET /api/agency/tracking/board

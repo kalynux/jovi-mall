@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { GeoController } from './controllers/geo.controller';
 
 /**
@@ -13,9 +14,11 @@ const router = Router();
 router.use(requireAuth);
 
 /** GET /api/geo/search — free-form text → candidate locations. */
-router.get('/search', GeoController.search);
+// Team permission (TEAM-ACCOUNTS-PLAN WP-1): personal — a lookup that reads and writes no
+// business data; the editor that SAVES the address is what its permission guards.
+router.get('/search', requirePermission.personal(), GeoController.search);
 
 /** GET /api/geo/reverse — coordinate → best-matching address. */
-router.get('/reverse', GeoController.reverse);
+router.get('/reverse', requirePermission.personal(), GeoController.reverse);
 
 export default router;

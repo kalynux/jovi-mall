@@ -211,10 +211,11 @@ const controller = code(read('src/modules/catalog/controllers/vendor-product.con
 const service = code(serviceText);
 
 assert('DELETE /:id still ARCHIVES — the old buttons must not become a permanent delete', () =>
-  /router\.delete\('\/:id',\s*requireProductEditable,\s*VendorProductController\.archiveProduct\)/.test(routes));
+  // `requirePermission('catalog.manage'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+  /router\.delete\('\/:id',\s*requirePermission\('catalog\.manage'\),\s*requireProductEditable,\s*VendorProductController\.archiveProduct\)/.test(routes));
 
 assert('DELETE /:id/permanent is mounted, behind requireProductEditable', () =>
-  /router\.delete\('\/:id\/permanent',\s*requireProductEditable,\s*VendorProductController\.deleteProductPermanently\)/.test(routes));
+  /router\.delete\('\/:id\/permanent',\s*requirePermission\('catalog\.manage'\),\s*requireProductEditable,\s*VendorProductController\.deleteProductPermanently\)/.test(routes));
 
 assert('the handler parses the confirm body before deleting anything', () => {
   const body = controller.slice(controller.indexOf('static deleteProductPermanently'));

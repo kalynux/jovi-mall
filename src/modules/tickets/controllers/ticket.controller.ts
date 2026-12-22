@@ -19,6 +19,7 @@ import { adminCallerActor } from '../../../api/middlewares/admin-caller.middlewa
 import { asyncHandler } from '../../../api/middlewares/async-handler';
 import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
+import { assertStaffMayReference, staffActorOf, visibleBusinessTicketIds } from '../services/ticket-team-access.service';
 
 const ticketService = new TicketService();
 const followerService = new TicketFollowerService();
@@ -36,6 +37,12 @@ export class TicketController {
         const entityId =
             validated.entityId ?? req.auth!.role_entity._id.toString();
 
+        // TEAM-ACCOUNTS-PLAN WP-9: a STAFF member opens tickets for the business — only about
+        // things inside their locations, and the owner joins as the business party. Owner and
+        // every other role: `null`, today's behaviour.
+        const staff = staffActorOf(req);
+        if (staff) await assertStaffMayReference(staff, validated.entityType, entityId);
+
         const ticket = await ticketService.createTicket({
             subject: validated.subject,
             description: validated.description,
@@ -51,7 +58,8 @@ export class TicketController {
             // Present only on the internal admin API, where wi-admin sends the profile of the
             // administrator opening the ticket. `role` is `admin` there by mount, so the two
             // cannot disagree.
-            createdByAdmin: (validated.admin as IAdminSnapshot | undefined) ?? null
+            createdByAdmin: (validated.admin as IAdminSnapshot | undefined) ?? null,
+            businessParty: staff ? { ownerUserId: staff.ownerUserId, role: staff.businessType as ActorRole } : null
         });
 
         const enriched = await enrichmentService.enrichTicket(ticket);
@@ -80,7 +88,15 @@ export class TicketController {
             sortOrder: query.sortOrder
         };
 
-        const result = await ticketService.listTicketsForUser(userId, role, filters, pagination);
+        // TEAM-ACCOUNTS-PLAN WP-9: a STAFF session lists the BUSINESS's tickets (the owner is a
+        // party) inside the member's locations — not only those the member follows. The route
+        // already required `tickets.manage`. Owner and every other role: unchanged.
+        const staff = staffActorOf(req);
+        const result = staff
+            ? await ticketService.listTicketsForUser(userId, role, filters, pagination, {
+                ticketIds: await visibleBusinessTicketIds(staff)
+            })
+            : await ticketService.listTicketsForUser(userId, role, filters, pagination);
 
         const enriched = await enrichmentService.enrichTickets(result.data);
         res.status(200).json({ success: true, data: enriched, pagination: result.pagination });

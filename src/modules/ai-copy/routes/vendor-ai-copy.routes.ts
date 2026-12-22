@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { aiCopyRateLimiter } from '../../../api/rate-limit/rate-limit.middleware';
 import { VendorAiCopyController } from '../controllers/vendor-ai-copy.controller';
 
@@ -16,6 +17,6 @@ router.use(requireRole(['vendor']));
 // Vendor kind (SERVICE-LISTINGS-PLAN § C-1): SELLER — the writing assistant is not offered on listings in v1 (owner decision O-17).
 router.use(requireVendorKind('seller'));
 
-router.post('/listing-copy', aiCopyRateLimiter, VendorAiCopyController.generate);
+router.post('/listing-copy', requirePermission('catalog.manage'), aiCopyRateLimiter, VendorAiCopyController.generate);
 
 export default router;

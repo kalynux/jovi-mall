@@ -352,7 +352,9 @@ assert('rate limit: 20 per vendor per 10 minutes, identity-scoped, registered', 
     AI_COPY_POLICY.limits.vendor === 20 && POLICIES.includes(AI_COPY_POLICY));
 assert('the route carries the limiter and the vendor guard', () => {
     const r = read('src/modules/ai-copy/routes/vendor-ai-copy.routes.ts');
-    return r.includes("requireRole(['vendor'])") && r.includes("router.post('/listing-copy', aiCopyRateLimiter");
+    // `requirePermission('catalog.manage'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+    return r.includes("requireRole(['vendor'])")
+        && r.includes("router.post('/listing-copy', requirePermission('catalog.manage'), aiCopyRateLimiter");
 });
 assert('mounted at /api/vendor/ai', () => read('src/api/index.ts').includes("router.use('/vendor/ai', vendorAiCopyRoutes)"));
 assert('the three codes exist with default messages', () =>

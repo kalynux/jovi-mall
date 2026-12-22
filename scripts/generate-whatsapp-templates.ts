@@ -92,6 +92,12 @@ import {
     renderListingMessageText,
 } from '../src/modules/notifications/catalog/listing-message-catalog';
 import { META_LANGUAGE_CODE } from '../src/modules/notifications/catalog/notification-i18n';
+import {
+    TEAM_INVITATION_TEMPLATE_NAMES,
+    invitationUrlSuffix,
+    invitationWhatsAppBody,
+    invitationWhatsAppButtonLabel,
+} from '../src/modules/team/domain/team-invitation-copy';
 import { otpFallbackTemplateBody, otpExpiryMinutes } from '../src/modules/phone-verification/domain/otp-copy';
 import { OTP_LIMITS } from '../src/modules/phone-verification/config/phone-verification.config';
 import { Language } from '../src/core/constants/languages';
@@ -743,11 +749,49 @@ const deliveryCodePayloads = LANGS.map(lang => ({
     ],
 }));
 
+/**
+ * Team invitations (TEAM-ACCOUNTS-PLAN § WP-4) — NOT a catalog situation: an invitee is not yet a
+ * recipient of any notification stack, and the message carries a single-use credential (the token,
+ * in the button). The body and the button label come from `team-invitation-copy.ts`, the same file
+ * the send reads its parameter order from: {{1}} business · {{2}} inviter · {{3}} role labels.
+ *
+ * ⚠ TWO names, one per app host: a URL button bakes its host in at approval, and the invitation
+ * page lives in the vendor app and in the agency app. The send is gated by
+ * `TEAM_WHATSAPP_INVITES_ENABLED` (default false) until both are APPROVED (plan § 8).
+ * Copy exists in all five languages; like every other template here it is emitted for `--langs`
+ * (default en,fr) — pass `--langs=en,fr,pt,es,ar` to submit the other three.
+ */
+const teamInvitationPayloads = (['vendor', 'agency'] as const).flatMap(audience => LANGS.map(lang => {
+    const base = buttonBase(audience);
+    return {
+        name: TEAM_INVITATION_TEMPLATE_NAMES[audience],
+        language: META_LANGUAGE_CODE[lang],
+        category: 'UTILITY',
+        components: [
+            {
+                type: 'BODY',
+                text: invitationWhatsAppBody(lang as Language),
+                example: { body_text: [['Chez Ada', 'Ada Nkemdirim', 'Order handler, Support']] },
+            },
+            {
+                type: 'BUTTONS',
+                buttons: [{
+                    type: 'URL',
+                    text: invitationWhatsAppButtonLabel(lang as Language),
+                    url: `${base}/{{1}}`,
+                    example: [`${base}/${invitationUrlSuffix('ExampleInvitationToken0123456789abcdefghijk')}`],
+                }],
+            },
+        ],
+    };
+}));
+
 const payloads = [
     ...rows.flatMap(row => LANGS.map(lang => payloadFor(row, lang))),
     ...authPayloads,
     ...fallbackPayloads,
     ...deliveryCodePayloads,
+    ...teamInvitationPayloads,
 ];
 const defective = rows.filter(r => r.unsuppliedValues.length > 0);
 

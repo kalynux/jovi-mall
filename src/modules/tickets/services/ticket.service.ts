@@ -92,6 +92,12 @@ export class TicketService {
         priority?: TicketPriority;
         /** Type-specific facts (`Ticket.metadata`) — only a LISTING_LEAD_REPORT sets them today. */
         metadata?: Record<string, unknown> | null;
+        /**
+         * TEAM-ACCOUNTS-PLAN WP-9: set when a STAFF member opens the ticket for a business. The
+         * business's owner then follows it in the business role, which is what makes it the
+         * BUSINESS's ticket — visible to the owner and to every colleague with `tickets.manage`.
+         */
+        businessParty?: { ownerUserId: string; role: ActorRole } | null;
     }): Promise<ITicket> {
         // Polymorphic entity validation → also resolves the vendor behind the entity.
         const vendorId = await this.validateEntityReference(input.entityType, input.entityId);
@@ -134,6 +140,22 @@ export class TicketService {
             input.createdByUserId,
             { source: 'creator', silent: true }
         );
+
+        // A staff member's ticket belongs to the BUSINESS (WP-9): the owner follows it as the
+        // business party. Cap-exempt (`business_party`), silent, and best-effort like the rest.
+        if (input.businessParty && input.businessParty.ownerUserId !== input.createdByUserId) {
+            try {
+                await this.followerService.addFollower(
+                    ticket.id,
+                    input.businessParty.ownerUserId,
+                    input.businessParty.role,
+                    input.createdByUserId,
+                    { source: 'business_party', silent: true }
+                );
+            } catch (err) {
+                logger().error({ err, ticketId: ticket.id }, 'tickets: adding the business owner as a party failed');
+            }
+        }
 
         // A ticket about an order is followed by the order's vendor, agencies and agents.
         // Best-effort: the ticket exists and must be returned — a refund ticket opened by the
@@ -661,9 +683,11 @@ export class TicketService {
         userId: string,
         role: ActorRole,
         filters: TicketFilters,
-        pagination: PaginationOptions
+        pagination: PaginationOptions,
+        /** WP-9: a staff session's list is these ids (see `ticket-team-access.service.ts`). */
+        options: { ticketIds?: mongoose.Types.ObjectId[] } = {}
     ) {
-        return await this.ticketRepo.findVisibleToUser(userId, role, filters, pagination);
+        return await this.ticketRepo.findVisibleToUser(userId, role, filters, pagination, options);
     }
 
     /**

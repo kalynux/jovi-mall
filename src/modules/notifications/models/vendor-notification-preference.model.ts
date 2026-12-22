@@ -69,6 +69,18 @@ export interface IVendorNotificationPreference extends Document {
          * shop's proposal. Defaults ON; `undefined` = ON.
          */
         bookingRescheduled: boolean;
+        /**
+         * A location of a mixed order cannot fulfil its part (TEAM-ACCOUNTS-PLAN WP-9). Defaults
+         * ON; rows written before this flag existed carry no value — `undefined` = ON. Mutes the
+         * OWNER's copy only: members whose roles cover the topic still receive it (D-3).
+         */
+        orderPartCannotFulfil: boolean;
+        /**
+         * A provider's service-listing news — the six `listing.*` situations (owner decision
+         * O-19, 2026-11-29). Defaults ON; `undefined` = ON. Mutes the OWNER's copy only: staff
+         * holding `listings.manage` still receive theirs (D-3).
+         */
+        listingUpdates: boolean;
     };
 
     updatedAt: Date;
@@ -170,6 +182,14 @@ const VendorNotificationPreferenceSchema = new Schema<IVendorNotificationPrefere
                 default: true
             },
             bookingRescheduled: {
+                type: Boolean,
+                default: true
+            },
+            orderPartCannotFulfil: {
+                type: Boolean,
+                default: true
+            },
+            listingUpdates: {
                 type: Boolean,
                 default: true
             }

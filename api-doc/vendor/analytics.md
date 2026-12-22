@@ -68,9 +68,64 @@ Every response includes this `meta`:
   "timezone": "Africa/Douala",
   "computedAt": "2026-09-27T10:15:02.114Z",
   "netFormula": "net = gross - bargainFee - commission - deliveryFee - codFee",
-  "fiscalCalendar": "gregorian"
+  "fiscalCalendar": "gregorian",
+  "view": "full"
 }
 ```
+
+---
+
+## Team members: what each session sees (team accounts, 2026-11-28)
+
+All four routes need the team permission **`analytics.read`** (the owner always has it). What comes
+back then depends on the session, and **`meta.view`** says which of three views you got:
+
+| Session | `meta.view` | What it contains |
+|---|---|---|
+| The owner, or a member with **all locations** who also holds **`money.read`** | `full` | Everything on this page, net money included. |
+| A member with **all locations** but **without** `money.read` (e.g. the Accountant preset) | `sales` | The same responses with **every net-money figure removed**: no `bargainFee`, `commission`, `deliveryFee`, `codFee`, `deliveryAndCodFees`, `netRevenue`, booking `commission` / `netRevenue`, `adjustments`, `netEarnings`, and no `meta.netFormula`. Gross sales, order counts, AOV, booking count and gross, and refunds stay. |
+| A member limited to **some locations** (whatever else they hold) | `location_sales` | **Sales of their locations only** — see below. Never a money figure. Net money needs every location, because a location has no share of an order's commission or fees. |
+
+A location is a business address, an agency depot holding your stock, or "online & services"
+(items with no pickup address). An item counts at the location it was **sold from** — the order
+part it belongs to, or its pickup at checkout for older orders — even if the product has moved
+since.
+
+### The `location_sales` view
+
+`meta` has no `netFormula`; it adds `"view": "location_sales"`, `currency` and
+`"locations": ["va:<addressId>", "ad:<agencyId>:<depotId>", "unlocated"]` (the member's
+locations).
+
+- **`/dashboard`** → `data: { sales: { grossSales, refundedAmount, netSales, orderCount, aov, units, customers }, bookings: { count, grossRevenue, refundedAmount, netSales } }`.
+  - `grossSales` is price × quantity of the items sold from those locations; `orderCount` and
+    `customers` are distinct orders / customers with at least one such item; `units` the
+    quantity.
+  - `refundedAmount` is the **goods** part of the refunds completed in the period on those
+    items (delivery money refunded is not taken off, because it was never in `grossSales`).
+    A refund does not say which items it covers, so an order's refund is shared between its
+    locations in proportion to the item amounts sold from each — a whole-order refund gives each
+    location exactly its items. `netSales = grossSales − refundedAmount`, and can be negative
+    on a day with refunds and few sales.
+  - `bookings` are service bookings, which have no pickup address: only a member who covers
+    **"online & services"** sees any. `count` = distinct bookings whose money arrived in the
+    period, `grossRevenue` = what their customers paid, `refundedAmount` = refunded on bookings,
+    `netSales` = the difference. Everyone else gets zeros.
+  - Still no commission, fees or net money of any kind.
+- **`/sales`** → `data: { totals: <the sales fields above, plus the same bookings object> }`, plus
+  `daily: [{ date, …same shape }]` with `breakdown=daily`.
+- **`/products`** → the usual shape, keeping only the lines sold from those locations.
+- **`/customers`** → the usual `{ total, repeat, repeatRate }`, counting only orders with an item
+  sold from those locations.
+
+An item is dated **the day its money arrived**, like everything else here: the payment for an
+online order, and the cash collection of **its own parcel** for cash on delivery. A booking is
+dated when its payment arrived, and a refund on the day it was **completed** — the same dates
+the owner's dashboard uses. Finished days are pre-computed at night
+(`vendor_location_sales_daily`); today is computed live.
+
+The owner's `full` view and the all-locations `sales` view are **unchanged** by bookings and
+refunds here: they keep `bookings` and `refunds` as described below.
 
 ---
 

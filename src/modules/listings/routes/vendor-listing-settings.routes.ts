@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { VendorListingSettingsController } from '../controllers/vendor-listing.controller';
 
 /**
@@ -13,7 +14,7 @@ router.use(requireAuth);
 router.use(requireRole(['vendor']));
 router.use(requireVendorKind('provider'));
 
-router.get('/', VendorListingSettingsController.get);
-router.put('/', VendorListingSettingsController.put);
+router.get('/', requirePermission('listings.manage'), VendorListingSettingsController.get);
+router.put('/', requirePermission('listings.manage'), VendorListingSettingsController.put);
 
 export default router;

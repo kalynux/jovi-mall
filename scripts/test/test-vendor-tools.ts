@@ -321,15 +321,14 @@ assert('the details door reads the storefront detail and refuses another vendor\
     && /hit\.vendorId !== vendorId/.test(shop)
     && shop.indexOf('hit.vendorId !== vendorId') < shop.indexOf('publicCatalogService.getProductById('));
 const vendorRoutes = code('modules/vendor-tools/routes/vendor-assistant.routes.ts');
-// Released ahead of team accounts: no staff sessions exist on this build, so a vendor session is
-// the owner. The `team-accounts` branch pins `requirePermission.ownerOnly()` on all three routes
-// instead, and its version of this check and of the route file must win at that merge.
-assert('Wi-Vendor has exactly three alert routes, behind the vendor role, with the owner-only note', () => {
+// Team accounts: the alerts carry the owner's group messages, so no staff member may read or
+// answer them — every route is `requirePermission.ownerOnly()`.
+assert('every Wi-Vendor alert route is owner-only', () => {
     const routes = vendorRoutes.match(/router\.(get|post|patch|delete)\([^;]+;/g) ?? [];
-    return routes.length === 3
-        && /router\.use\(requireRole\(\['vendor'\]\)\)/.test(vendorRoutes)
-        && /RELEASED AHEAD OF TEAM ACCOUNTS/.test(vendorRoutes);
+    return routes.length === 3 && routes.every((r) => /requirePermission\.ownerOnly\(\)/.test(r));
 });
+assert('the alert push goes to the addressed app only', () =>
+    /\{\s*app:\s*account\.app\s*\}/.test(code('modules/vendor-tools/services/assistant-alert.service.ts')));
 const internal = code('modules/vendor-tools/routes/internal-vendor-tools.routes.ts');
 assert('the internal router is guarded before its first route', () =>
     internal.indexOf('router.use(requireVendorToolsToken)') > -1

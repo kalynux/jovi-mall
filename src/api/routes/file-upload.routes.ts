@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middlewares/auth.middleware';
+import { requirePermission } from '../middlewares/team-permission.middleware';
 import { FileUploadController, uploadMultiple, uploadVideos } from '../controllers/file-upload.controller';
 import { FileManagementController } from '../controllers/file-management.controller';
 
@@ -25,6 +26,20 @@ const router = Router();
 // Apply authentication to all routes
 router.use(requireAuth);
 
+/*
+ * Team permission (TEAM-ACCOUNTS-PLAN WP-1, owner decision O-25):
+ *
+ *   - UPLOAD and the storage summary are `personal()`. Files are the plumbing of many editors
+ *     (product media, store logo, ticket attachments, avatars) with different keys, so the
+ *     permission is checked where a file is ATTACHED (the product / store / ticket write). An
+ *     upload only spends quota, and a member answering a ticket must be able to attach a photo.
+ *   - The LIBRARY — list, read, rename, delete — needs one of the editor keys of the member's
+ *     business type (`FILE_LIBRARY_KEYS`). The library lists every file of the business, so a
+ *     member with no editing permission would otherwise browse, rename and delete files they
+ *     have nothing to do with. Owners, customers and agents are unaffected.
+ */
+const FILE_LIBRARY_KEYS = ['catalog.manage', 'store.edit', 'listings.manage', 'magazin.edit'] as const;
+
 // === UPLOAD ===
 
 /**
@@ -45,7 +60,7 @@ router.use(requireAuth);
  * - 400: No files, validation error
  * - 413: File exceeds role limit
  */
-router.post('/upload', uploadMultiple, FileUploadController.uploadFiles);
+router.post('/upload', requirePermission.personal(), uploadMultiple, FileUploadController.uploadFiles);
 
 /**
  * POST /api/files/upload/video
@@ -62,7 +77,7 @@ router.post('/upload', uploadMultiple, FileUploadController.uploadFiles);
  * - 400: No files, too many files, unsupported type
  * - 413: A video exceeds the 70 MB limit
  */
-router.post('/upload/video', uploadVideos, FileUploadController.uploadVideos);
+router.post('/upload/video', requirePermission.personal(), uploadVideos, FileUploadController.uploadVideos);
 
 // === CRUD MANAGEMENT ===
 
@@ -71,7 +86,7 @@ router.post('/upload/video', uploadVideos, FileUploadController.uploadVideos);
  * Storage usage + plan limit summary for the authenticated owner.
  * MUST be before /:id to avoid routing conflict.
  */
-router.get('/storage', FileManagementController.getStorageSummary);
+router.get('/storage', requirePermission.personal(), FileManagementController.getStorageSummary);
 
 /**
  * GET /api/files
@@ -79,25 +94,25 @@ router.get('/storage', FileManagementController.getStorageSummary);
  * filtering (mimeType/category, provider, ownerType, size & date ranges) and
  * sorting. See ListFilesQuerySchema for the supported query parameters.
  */
-router.get('/', FileManagementController.listFiles);
+router.get('/', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.listFiles);
 
 /**
  * GET /api/files/:id
  * Get single file metadata by ID
  */
-router.get('/:id', FileManagementController.getFile);
+router.get('/:id', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.getFile);
 
 /**
  * PATCH /api/files/:id
  * Update file metadata (originalName only)
  */
-router.patch('/:id', FileManagementController.updateFile);
+router.patch('/:id', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.updateFile);
 
 /**
  * DELETE /api/files/:id
  * Soft delete file (mark for garbage collection)
  * Only works if the file has no live references
  */
-router.delete('/:id', FileManagementController.deleteFile);
+router.delete('/:id', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.deleteFile);
 
 export default router;

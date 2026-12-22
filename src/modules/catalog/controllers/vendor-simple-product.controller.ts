@@ -30,6 +30,9 @@ import {
 import { vectorisationService } from '../domain/services/VectorisationService';
 import { categoryRefsFromBody } from '../../categories/services/category-input';
 import { entitlementService } from '../../billing/services/entitlement.service';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
+import { assertPickupTargetInScope, isAllLocations } from '../../team/domain/team-scope';
+import { resolvePickupTarget } from '../../team/services/team-scope-context.service';
 
 const productRepository = new ProductRepositoryMongo();
 const variantRepository = new VariantRepositoryMongo();
@@ -129,6 +132,22 @@ export class VendorSimpleProductController {
         const activeCount = await productRepository.countActiveByVendor(vendorId);
         await entitlementService.assertCanAddProduct(vendorId, activeCount);
 
+        // Location scope (TEAM-ACCOUNTS-PLAN WP-6): a location-limited editor may only create a
+        // product collected from one of their locations — the pickup they named, or the one the
+        // resolver would derive when they named none. `422 TEAM_LOCATION_UNKNOWN` otherwise.
+        const team = teamContextOf(req);
+        if (!isAllLocations(team)) {
+            const derived = input.pickupLocation
+                ? null
+                : (await pickupLocationResolver.resolveForVendor(vendorId)).pickupLocation;
+            const asInput = input.pickupLocation
+                ? input.pickupLocation
+                : derived
+                    ? { source: derived.source, vendorAddressId: derived.vendor_address_id, agencyAddressId: derived.agency_address_id }
+                    : null;
+            assertPickupTargetInScope(team, await resolvePickupTarget(vendorId, team, null, { pickupLocation: asInput as never }));
+        }
+
         // `categories` / the deprecated `category` folded into one list; the schema's
         // refine guarantees one of the two is present on a create.
         const { category: _legacyCategory, categories: _categories, ...rest } = input;
@@ -173,6 +192,15 @@ export class VendorSimpleProductController {
         const vendorId = req.auth!.role_entity._id.toString();
         const { id } = req.params;
         const input = UpdateSimpleProductSchema.parse(req.body);
+
+        // Moving the product (WP-6): only to one of the editor's own locations. The router
+        // already 404'd a product outside their scope; this guards the destination.
+        const team = teamContextOf(req);
+        if (input.pickupLocation !== undefined && !isAllLocations(team)) {
+            const existing = await productRepository.findById(id, vendorId);
+            if (!existing) throw createAppError(ERROR_CODES.CATALOG_PRODUCT_NOT_FOUND, 404);
+            assertPickupTargetInScope(team, await resolvePickupTarget(vendorId, team, existing as never, { pickupLocation: input.pickupLocation as never }));
+        }
 
         const { category: _legacyCategory, categories: _categories, ...rest } = input;
         const updated = await simpleProductUpdateService.execute(

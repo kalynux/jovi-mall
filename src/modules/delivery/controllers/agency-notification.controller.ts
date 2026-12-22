@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../../../api/middlewares/async-handler';
 import { AgencyNotificationService } from '../../notifications/services/agency-notification.service';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
 import {
     ListAgencyNotificationsQuerySchema,
     MarkAgencyNotificationReadParamSchema,
@@ -20,10 +21,12 @@ export class AgencyNotificationController {
         const agencyId = req.auth!.role_entity._id;
         const query = ListAgencyNotificationsQuerySchema.parse(req.query);
 
+        // WHOSE inbox (TEAM-ACCOUNTS-PLAN WP-9): the owner's (`memberId: null`) or this staff
+        // member's own copies — from the session, so nobody can read another's.
         const result = await AgencyNotificationController.service.listNotifications(agencyId, {
             page: query.page,
             limit: query.limit
-        });
+        }, teamContextOf(req).memberId);
 
         res.status(200).json({
             success: true,
@@ -48,7 +51,7 @@ export class AgencyNotificationController {
         const agencyId = req.auth!.role_entity._id;
         const params = MarkAgencyNotificationReadParamSchema.parse(req.params);
 
-        const notification = await AgencyNotificationController.service.markAsRead(params.id, agencyId);
+        const notification = await AgencyNotificationController.service.markAsRead(params.id, agencyId, teamContextOf(req).memberId);
 
         res.status(200).json({
             success: true,
@@ -71,7 +74,7 @@ export class AgencyNotificationController {
 
     static markAllAsRead = asyncHandler(async (req: Request, res: Response) => {
         const agencyId = req.auth!.role_entity._id;
-        const count = await AgencyNotificationController.service.markAllAsRead(agencyId);
+        const count = await AgencyNotificationController.service.markAllAsRead(agencyId, teamContextOf(req).memberId);
 
         res.status(200).json({
             success: true,

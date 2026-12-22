@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { BrowserAuthController } from '../controllers/browser-auth.controller';
 import { requireJsonContent } from '../../../api/middlewares/session.middleware';
+import { requireAuth } from '../../../api/middlewares/auth.middleware';
+import { buildWorkspaceAuthHandlers } from '../controllers/workspace-auth.controller';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 
 const router = Router();
 const controller = new BrowserAuthController();
@@ -23,5 +26,22 @@ router.post('/refresh', requireJsonContent, (req, res, next) => controller.refre
 
 /** POST /api/auth/browser/logout — clear both auth cookies */
 router.post('/logout', requireJsonContent, (req, res, next) => controller.logout(req, res, next));
+
+/**
+ * Workspaces (TEAM-ACCOUNTS-PLAN § WP-5), delivered as `/browser/login` delivers: both cookies and
+ * the slim `{ user: { id, email, role } }` body. `workspace` / `handoff/redeem` are public (the
+ * secret is the credential, strict bucket); `switch-workspace` sits behind `requireAuth`.
+ * `switch-workspace` declares `requirePermission.personal()` (sign-in plumbing is personal).
+ */
+const workspaceHandlers = buildWorkspaceAuthHandlers('browser');
+router.post('/workspace', requireJsonContent, workspaceHandlers.redeemTicket);
+router.post('/handoff/redeem', requireJsonContent, workspaceHandlers.redeemHandoff);
+router.post(
+    '/switch-workspace',
+    requireJsonContent,
+    requireAuth,
+    requirePermission.personal(),
+    workspaceHandlers.switchWorkspace,
+);
 
 export const browserAuthRoutes = router;

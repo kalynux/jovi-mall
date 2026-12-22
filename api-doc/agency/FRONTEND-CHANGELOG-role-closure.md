@@ -26,7 +26,7 @@
 
 ## Blocker codes this role can receive
 
-`shipments_unterminated` (includes `failed`) · `cod_collections_pending` · `cod_cash_held` · `cod_remittances_declared` · `cod_discrepancies_open` · `payout_request_held` · `earnings_balance` · `earnings_allocations_held` · `agency_stock_held` · `storage_invoices_open` · `stock_requests_pending`
+`shipments_unterminated` (includes `failed`) · `cod_collections_pending` · `cod_cash_held` · `cod_remittances_declared` · `cod_discrepancies_open` · `payout_request_held` · `earnings_balance` · `earnings_allocations_held` · `agency_stock_held` · `storage_invoices_open` · `stock_requests_pending` · `team_members` *(team accounts, O-21 — staff and live invitations; settle on the team screen)*
 
 Closing deactivates the agency, suspends products delivered through it, and ends every agent contract and vendor connection.
 

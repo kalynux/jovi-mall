@@ -38,6 +38,36 @@ export const ListShipmentsQuerySchema = z.object({
 export type ListShipmentsQuery = z.infer<typeof ListShipmentsQuerySchema>;
 
 /**
+ * A canonical region KEY as `GET /api/agency/regions` lists them (`centre`, `far_north`).
+ * Shape only — which keys exist depends on the agency's country, and a well-formed key
+ * that names no region there simply matches nothing.
+ */
+const RegionKeySchema = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9_-]+$/, 'Invalid region key');
+
+/**
+ * The AGENCY's own list query (TEAM-ACCOUNTS-PLAN WP-7). Adds the three delivery filters a
+ * dispatcher sorts a board by: where it is going, where it is collected, which depot.
+ *
+ * Agency-only for the reason `scope` below is agent-only: the shared schema would have the
+ * agent endpoint silently accept parameters it ignores. The three compose with each other
+ * and with `status` / `q` (AND). `pickupRegion` and `depot` match when ANY of the
+ * shipment's pickups does.
+ */
+export const AgencyListShipmentsQuerySchema = ListShipmentsQuerySchema.extend({
+    dropoffRegion: RegionKeySchema.optional(),
+    pickupRegion: RegionKeySchema.optional(),
+    depot: z.string().trim().regex(/^[0-9a-fA-F]{24}$/, 'Invalid depot ID').optional(),
+});
+
+export type AgencyListShipmentsQuery = z.infer<typeof AgencyListShipmentsQuerySchema>;
+
+/**
  * The agent's own list query. Adds `scope` — the coarse "still mine to finish"
  * / "over and done with" divide the mobile app's work queue is split on.
  *

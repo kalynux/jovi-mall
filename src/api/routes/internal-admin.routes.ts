@@ -29,6 +29,7 @@ import { buildAdminRefundRequestRouter } from '../../modules/payments/routes/adm
 import { buildAdminListingRouter, buildAdminListingRevealRouter } from '../../modules/listings/routes/admin-listing.routes';
 import { buildAdminAgencyClaimRouter } from '../../modules/earnings/routes/admin-agency-claims.routes';
 import { buildAdminReferralRouter } from '../../modules/referrals/routes/admin-referral.routes';
+import { buildAdminTeamRouter } from '../../modules/team/routes/admin-team.routes';
 
 /**
  * `/api/internal/admin/*` — the service-to-service surface the **wi-admin** backend calls.
@@ -398,5 +399,15 @@ router.use('/listing-reveals', buildAdminListingRevealRouter([requireAdminCaller
  * Contract: `api-doc/admin/agency-claims.md`.
  */
 router.use('/agency-claims', buildAdminAgencyClaimRouter([requireAdminCaller]));
+
+/**
+ * Team members (TEAM-ACCOUNTS-PLAN § WP-12) — an administrator suspends, reinstates or removes
+ * one vendor / agency staff member, `{ reason }` required. The owner's own service methods run
+ * with an administrator actor (`suspended_reason: 'admin'`, `ended_reason: 'admin_removed'`,
+ * events `actor_source: 'admin'`); an admin reinstate lifts only an admin suspension. wi-admin
+ * reads `team_members` directly and delegates these three writes, audited fail-closed there.
+ * Contract: `api-doc/admin/internal-service-api.md` § Team members.
+ */
+router.use('/team-members', buildAdminTeamRouter([requireAdminCaller]));
 
 export default router;

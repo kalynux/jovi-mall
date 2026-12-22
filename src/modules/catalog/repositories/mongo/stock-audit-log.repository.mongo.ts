@@ -115,5 +115,10 @@ export class StockAuditLogRepositoryMongo implements IStockAuditLogRepository {
         if (filters.operation) {
             query.operation = filters.operation;
         }
+
+        // Team location scope (WP-6): only these variants' rows.
+        if (filters.variantIds) {
+            query.variantId = { $in: filters.variantIds.map((id) => new Types.ObjectId(id)) };
+        }
     }
 }

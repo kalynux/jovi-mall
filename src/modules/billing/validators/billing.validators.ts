@@ -27,6 +27,11 @@ const PlanFieldsSchema = z.object({
   term_days: z.number().int().min(1).nullable(),
   credit_allowance: z.number().int().min(0),
   max_active_products: z.number().int().min(0).nullable().optional(),
+  /**
+   * TEAM-ACCOUNTS-PLAN WP-3: staff seats (vendor + agency). ⚠ NOT nullable — `0` means no staff
+   * and there is no "unlimited"; omitted on create, the model's default 0 applies.
+   */
+  max_team_members: z.number().int().min(0).optional(),
   max_storage_bytes: z.number().int().min(0).nullable().optional(),
   commission_percent: z.number().min(0).max(100).nullable().optional(),
   max_unterminated_shipments: z.number().int().min(0).nullable().optional(),

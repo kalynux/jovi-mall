@@ -1,0 +1,21 @@
+{{> mail-head preheader=heading}}
+
+<h1 class="h1 tx" style="margin:0 0 16px;font-size:26px;line-height:34px;font-weight:700;color:#111827;letter-spacing:-0.3px;">{{heading}}</h1>
+
+<p class="tx" style="margin:0 0 20px;font-size:16px;line-height:26px;color:#374151;">
+  {{message}}
+</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:4px 0 28px;">
+  {{> mail-button url=link label=buttonLabel}}
+</td></tr></table>
+
+<p class="tx" style="margin:0 0 12px;font-size:14px;line-height:22px;color:#6b7280;">
+  {{expiry}}
+</p>
+
+<p class="tx" style="margin:0 0 4px;font-size:14px;line-height:22px;color:#6b7280;">
+  {{ignore}}
+</p>
+
+{{> mail-foot}}

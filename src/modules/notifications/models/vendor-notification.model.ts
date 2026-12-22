@@ -10,6 +10,13 @@ export type NotificationType =
     | 'order.created'
     | 'order.created.partial'
     | 'order.cancelled'
+    /**
+     * One LOCATION of a mixed order said it cannot supply its part (TEAM-ACCOUNTS-PLAN WP-6/WP-9,
+     * owner decision Q-1b). Goes to the owner and to members with `orders.manage` covering ALL of
+     * the order's locations — the people who can move the part or cancel the order. Gated by
+     * `orderPartCannotFulfil` (default ON). No WhatsApp template yet: in-window only.
+     */
+    | 'order.part_cannot_fulfil'
     | 'booking.created'
     | 'booking.cancelled'
     // Appointment moves (2026-10-26, owner decisions D-8/D-9) — see notification-catalog.ts.
@@ -100,7 +107,8 @@ export type NotificationType =
     /**
      * A PROVIDER's service listing (SERVICE-LISTINGS-PLAN § C-5): approved, rejected, paused
      * (out of credits, taken offline, over the plan), live again, or its YouTube video is gone.
-     * Ungated — whether customers can reach the business is not something to mute.
+     * Preference `listingUpdates` (owner decision O-19, 2026-11-29; default ON) mutes the
+     * owner's copy only; staff holding `listings.manage` receive them as topic `listingUpdates`.
      */
     | 'listing.approved'
     | 'listing.rejected'
@@ -181,6 +189,12 @@ export interface IVendorNotification extends Document {
     isRead: boolean;
     readAt: Date | null;
     idempotencyKey: string;
+    /**
+     * Whose copy this is (TEAM-ACCOUNTS-PLAN WP-9): `null` = the vendor OWNER's (every row
+     * written before team accounts, where the field is absent, reads the same); otherwise the
+     * `team_members._id` of the staff member it was fanned out to. See `team/inbox-recipient.ts`.
+     */
+    recipientMemberId: mongoose.Types.ObjectId | null;
     createdAt: Date;
 }
 
@@ -198,6 +212,8 @@ const VendorNotificationSchema = new Schema<IVendorNotification>(
                 'order.created',
                 'order.created.partial',
                 'order.cancelled',
+                // ⚠ Hand-kept: every member of the union above must be here too.
+                'order.part_cannot_fulfil',
                 'booking.created',
                 'booking.cancelled',
                 'booking.rescheduled',
@@ -321,6 +337,12 @@ const VendorNotificationSchema = new Schema<IVendorNotification>(
             required: true,
             unique: true,
             index: true
+        },
+        // No backfill: an absent field matches `recipientMemberId: null` (the owner).
+        recipientMemberId: {
+            type: Schema.Types.ObjectId,
+            ref: MODELS.TEAM_MEMBER,
+            default: null
         }
     },
     {
@@ -332,6 +354,12 @@ const VendorNotificationSchema = new Schema<IVendorNotification>(
 // Indexes for efficient vendor-scoped queries
 VendorNotificationSchema.index({ vendorId: 1, createdAt: -1 }); // List notifications
 VendorNotificationSchema.index({ vendorId: 1, isRead: 1 }); // Unread queries + bulk read performance
+// Each recipient's inbox (the owner's is `recipientMemberId: null`). Built by
+// `migrate:team-scope-indexes` (autoIndex is off in production) — the name is mirrored there.
+VendorNotificationSchema.index(
+    { vendorId: 1, recipientMemberId: 1, isRead: 1 },
+    { name: 'vendor_notification_recipient_inbox' }
+);
 
 // Ensure in-app is always included
 VendorNotificationSchema.pre('save', function (next) {

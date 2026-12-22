@@ -21,6 +21,11 @@ export interface StockRequestListFilters {
    * means the term matched nothing, and the page is empty — never "no filter".
    */
   searchMatch?: { productIds: string[]; variantIds: string[] };
+  /**
+   * A location-limited team member's products (TEAM-ACCOUNTS-PLAN WP-6): only requests on
+   * these. Absent = every product (the owner). Empty = nothing.
+   */
+  scopeProductIds?: string[];
 }
 
 /**
@@ -119,6 +124,11 @@ export class StockAdjustmentRequestRepository {
         { product_id: { $in: filters.searchMatch.productIds.map(id => new Types.ObjectId(id)) } },
         { variant_id: { $in: filters.searchMatch.variantIds.map(id => new Types.ObjectId(id)) } },
       ];
+    }
+
+    // Team location scope (WP-6) — under `$and` so it composes with `productId` and the search.
+    if (filters.scopeProductIds) {
+      filter.$and = [{ product_id: { $in: filters.scopeProductIds.map(id => new Types.ObjectId(id)) } }];
     }
 
     const [total, docs] = await Promise.all([

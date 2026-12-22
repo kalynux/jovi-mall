@@ -245,3 +245,13 @@ covers the agency's unilateral depot and suspension actions. Distinct from
 `preferences.storageAlert`, which is your media-file quota.
 
 Nothing is sent for `withdrawn`.
+
+---
+
+## Team members limited to locations (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+A member the owner limited to some locations raises, lists and answers stock requests only for
+products at their locations (a warehoused product is at an agency depot, so the member needs
+that depot among their locations). `GET /` lists only those; `GET|POST /:id…` on another
+product's request → `404 STOCK_REQUEST_NOT_FOUND`; `POST /` naming another product →
+`404 CATALOG_PRODUCT_NOT_FOUND`. The owner is unaffected.

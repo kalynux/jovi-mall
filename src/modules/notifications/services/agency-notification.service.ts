@@ -36,9 +36,17 @@ export class AgencyNotificationService {
         this.agencyRepo = new DeliveryAgencyRepository();
     }
 
-    async listNotifications(agencyId: string | mongoose.Types.ObjectId, pagination: PaginationOptions) {
-        const { data, total } = await this.repo.findByAgency(agencyId, pagination);
-        const unreadCount = await this.repo.countUnread(agencyId);
+    /**
+     * `recipientMemberId` (TEAM-ACCOUNTS-PLAN WP-9) selects WHOSE inbox: `null` = the owner's
+     * (unchanged), a member id = that staff member's own copies. It comes from the session.
+     */
+    async listNotifications(
+        agencyId: string | mongoose.Types.ObjectId,
+        pagination: PaginationOptions,
+        recipientMemberId: string | null = null
+    ) {
+        const { data, total } = await this.repo.findByAgency(agencyId, pagination, recipientMemberId);
+        const unreadCount = await this.repo.countUnread(agencyId, recipientMemberId);
         return {
             notifications: data,
             unreadCount,
@@ -51,16 +59,16 @@ export class AgencyNotificationService {
         };
     }
 
-    async markAsRead(notificationId: string, agencyId: string | mongoose.Types.ObjectId) {
-        const notification = await this.repo.markAsRead(notificationId, agencyId);
+    async markAsRead(notificationId: string, agencyId: string | mongoose.Types.ObjectId, recipientMemberId: string | null = null) {
+        const notification = await this.repo.markAsRead(notificationId, agencyId, recipientMemberId);
         if (!notification) {
             throw createAppError(ERROR_CODES.DELIVERY_AGENCY_NOTIFICATION_NOT_FOUND, 404, 'Notification not found');
         }
         return notification;
     }
 
-    async markAllAsRead(agencyId: string | mongoose.Types.ObjectId): Promise<number> {
-        return this.repo.markAllAsRead(agencyId);
+    async markAllAsRead(agencyId: string | mongoose.Types.ObjectId, recipientMemberId: string | null = null): Promise<number> {
+        return this.repo.markAllAsRead(agencyId, recipientMemberId);
     }
 
     /**

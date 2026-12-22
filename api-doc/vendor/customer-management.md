@@ -176,6 +176,18 @@ override the displayed name (locally only) and assign flags.
 > live source of truth. Relations are not backfilled, so a customer whose only orders
 > predate this feature appears once they place a new order.
 
+> **Team members (team accounts, 2026-11-28).** Reads need `customers.read`; renaming a customer
+> and setting their flags need `customers.manage`. A member limited to **some locations** sees
+> only the customers who ordered an item **sold from one of their locations**, and the figures are
+> computed from those items only:
+> - `orderCount` = orders with at least one such item (any status);
+> - `totalSpent` = price × quantity of those items, on **paid** orders only (no delivery fee);
+> - `lastOrderAt` = the latest such order.
+>
+> Any other customer answers **`404 VENDOR_CUSTOMER_NOT_FOUND`** — on the detail and on the
+> `name` / `flags` writes alike. The owner and members with **all locations** keep the figures
+> described above. Flag **definitions** (`/customer-flags`) are the shop's and are not filtered.
+
 ### Customer list item
 
 ```jsonc

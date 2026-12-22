@@ -356,6 +356,10 @@ role-agnostic and keys on the **user**, not the customer record.
 
 `platform` is `web` | `android` | `ios`. `DELETE` takes `{ "token": "…" }`.
 
+Optional **`app`** (2026-11-29, owner decision O-2): `vendor` | `agency` | `agent` | `customer` — the
+shop sends **`"customer"`**. Customer alerts then go only to `customer` devices plus legacy tokens
+registered without `app` (which keep receiving everything). Any other value is `400`.
+
 > **This mount was simply missing.** The customer notification catalog has always said push
 > is sent "to every device the customer has registered" — but there was no way for a customer
 > to register one, so `FcmPushService` resolved tokens by user and always found none. It was

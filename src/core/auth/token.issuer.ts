@@ -63,15 +63,34 @@ export function nowAuthTime(): number {
     return Math.floor(Date.now() / 1000);
 }
 
-export function generateAccessToken(userId: string, role: string, authTime: number): string {
-    return jwt.sign({ userId, role, auth_time: authTime }, getJwtSecret(), {
+/**
+ * The team-member claim (TEAM-ACCOUNTS-PLAN § 3.6) — present ONLY on a staff session.
+ *
+ * Spread in only when set, so an owner's token is byte-identical to what this file signed
+ * before team accounts existed: no `tm` key at all, never `tm: null`. geo-tracker ignores
+ * unknown claims until WP-2 reads this one.
+ */
+const teamClaim = (tm: string | null | undefined): { tm?: string } => (tm ? { tm } : {});
+
+export function generateAccessToken(
+    userId: string,
+    role: string,
+    authTime: number,
+    tm?: string | null,
+): string {
+    return jwt.sign({ userId, role, auth_time: authTime, ...teamClaim(tm) }, getJwtSecret(), {
         expiresIn: ACCESS_TOKEN_TTL_S,
     });
 }
 
-export function generateRefreshToken(userId: string, role: string, authTime: number): string {
+export function generateRefreshToken(
+    userId: string,
+    role: string,
+    authTime: number,
+    tm?: string | null,
+): string {
     return jwt.sign(
-        { userId, role, type: 'refresh', auth_time: authTime },
+        { userId, role, type: 'refresh', auth_time: authTime, ...teamClaim(tm) },
         getJwtRefreshSecret(),
         { expiresIn: REFRESH_TOKEN_TTL_S },
     );
@@ -99,15 +118,24 @@ export function generateRefreshToken(userId: string, role: string, authTime: num
  * there must not compile, because a token minted with no `auth_time` falls back to its own
  * `iat` (D-9) — which is to say, it re-stamps itself on every rotation and the cap silently
  * stops existing.
+ *
+ * ── `tm`, the team-member claim, travels EXACTLY like `auth_time` ─────────────
+ * A staff session (TEAM-ACCOUNTS-PLAN § 3.6) carries the `team_members._id` it acts through.
+ * Every re-issue COPIES it — the rotation, `auth-me`, the password-change re-issue — because
+ * dropping it would silently turn a staff session into a request for the person's OWN role,
+ * which they usually do not hold. It is optional and defaults to "no claim" because an owner
+ * session is the common case and must stay byte-identical. `addRole` never passes one: the
+ * role it adds is the person's own. `test:team` § 11 pins every copy site by source scan.
  */
 export function issueTokenPair(
     userId: string,
     role: string,
     authTime: number = nowAuthTime(),
+    tm?: string | null,
 ): AuthTokens {
     return {
-        accessToken: generateAccessToken(userId, role, authTime),
-        refreshToken: generateRefreshToken(userId, role, authTime),
+        accessToken: generateAccessToken(userId, role, authTime, tm),
+        refreshToken: generateRefreshToken(userId, role, authTime, tm),
     };
 }
 

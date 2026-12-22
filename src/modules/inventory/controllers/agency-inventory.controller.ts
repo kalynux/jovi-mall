@@ -17,6 +17,12 @@ import {
   StoredProductIdParamSchema,
   SuspendStoredProductSchema,
 } from '../validators/inventory.validator';
+import {
+  agencyDepotScopeOf,
+  assertAgencyDepotTargetInScope,
+  assertAgencyProductInScope,
+  assertAgencyStockRowInScope,
+} from '../../team/services/team-scope-context.service';
 
 /** The authenticated agency. Identity flows token → agency; no agencyId in routes. */
 const selfId = (req: Request): string => req.auth!.role_entity._id.toString();
@@ -36,7 +42,8 @@ export class AgencyInventoryController {
   /** GET /api/agency/inventory */
   static list = asyncHandler(async (req: Request, res: Response) => {
     const query = InventoryQuerySchema.parse(req.query);
-    const result = await agencyInventoryService.list(selfId(req), query);
+    // Location scope (TEAM-ACCOUNTS-PLAN WP-6): a depot-limited member sees their depots' rows.
+    const result = await agencyInventoryService.list(selfId(req), query, agencyDepotScopeOf(req));
     res.json({
       success: true,
       data: result.data,
@@ -53,7 +60,7 @@ export class AgencyInventoryController {
    */
   static summary = asyncHandler(async (req: Request, res: Response) => {
     const query = InventoryQuerySchema.parse(req.query);
-    const summary = await agencyInventoryService.summary(selfId(req), query);
+    const summary = await agencyInventoryService.summary(selfId(req), query, agencyDepotScopeOf(req));
     // Derived from the counts themselves, never a literal (Step 14): the header would
     // otherwise keep claiming `derived` over a magazine an agency has fully counted.
     res.json({
@@ -66,6 +73,7 @@ export class AgencyInventoryController {
   /** GET /api/agency/inventory/:id */
   static getById = asyncHandler(async (req: Request, res: Response) => {
     const { id } = StockLevelIdParamSchema.parse(req.params);
+    await assertAgencyStockRowInScope(req, id); // WP-6: a shelf at another depot is not found
     const detail = await agencyInventoryService.getById(selfId(req), id);
     res.json({ success: true, data: detail });
   });
@@ -78,7 +86,9 @@ export class AgencyInventoryController {
    */
   static changeDepot = asyncHandler(async (req: Request, res: Response) => {
     const { productId } = StoredProductIdParamSchema.parse(req.params);
+    await assertAgencyProductInScope(req, productId); // WP-6: stored at another depot = not found
     const { locationId } = ChangeDepotSchema.parse(req.body);
+    await assertAgencyDepotTargetInScope(req, locationId);
     const result = await agencyStoredProductService.changeDepot(selfId(req), productId, locationId);
     res.json({
       success: true,
@@ -90,6 +100,7 @@ export class AgencyInventoryController {
   /** POST /api/agency/inventory/products/:productId/suspend */
   static suspend = asyncHandler(async (req: Request, res: Response) => {
     const { productId } = StoredProductIdParamSchema.parse(req.params);
+    await assertAgencyProductInScope(req, productId); // WP-6: stored at another depot = not found
     const { note } = SuspendStoredProductSchema.parse(req.body ?? {});
     const result = await agencyStoredProductService.suspend(selfId(req), productId, note ?? null);
     res.json({
@@ -106,6 +117,7 @@ export class AgencyInventoryController {
   /** POST /api/agency/inventory/products/:productId/unsuspend */
   static unsuspend = asyncHandler(async (req: Request, res: Response) => {
     const { productId } = StoredProductIdParamSchema.parse(req.params);
+    await assertAgencyProductInScope(req, productId); // WP-6: stored at another depot = not found
     const result = await agencyStoredProductService.unsuspend(selfId(req), productId);
     res.json({
       success: true,
@@ -125,6 +137,7 @@ export class AgencyInventoryController {
    */
   static recordReceipt = asyncHandler(async (req: Request, res: Response) => {
     const { id } = StockLevelIdParamSchema.parse(req.params);
+    await assertAgencyStockRowInScope(req, id); // WP-6: a shelf at another depot is not found
     const body = StockReceiptSchema.parse(req.body ?? {});
     const result = await agencyStockCountService.recordReceipt(countActor(req), id, body);
     res.status(201).json({
@@ -137,6 +150,7 @@ export class AgencyInventoryController {
   /** POST /api/agency/inventory/:id/returns — goods went back to the vendor. */
   static recordReturnToVendor = asyncHandler(async (req: Request, res: Response) => {
     const { id } = StockLevelIdParamSchema.parse(req.params);
+    await assertAgencyStockRowInScope(req, id); // WP-6: a shelf at another depot is not found
     const body = StockReturnToVendorSchema.parse(req.body ?? {});
     const result = await agencyStockCountService.recordReturnToVendor(countActor(req), id, body);
     res.status(201).json({
@@ -155,6 +169,7 @@ export class AgencyInventoryController {
    */
   static recordCount = asyncHandler(async (req: Request, res: Response) => {
     const { id } = StockLevelIdParamSchema.parse(req.params);
+    await assertAgencyStockRowInScope(req, id); // WP-6: a shelf at another depot is not found
     const body = StockCountAdjustmentSchema.parse(req.body ?? {});
     const result = await agencyStockCountService.recordCountAdjustment(countActor(req), id, body);
     res.status(201).json({
@@ -167,7 +182,9 @@ export class AgencyInventoryController {
   /** POST /api/agency/inventory/:id/transfers — same goods, another of your depots. */
   static transfer = asyncHandler(async (req: Request, res: Response) => {
     const { id } = StockLevelIdParamSchema.parse(req.params);
+    await assertAgencyStockRowInScope(req, id); // WP-6: a shelf at another depot is not found
     const body = StockTransferSchema.parse(req.body ?? {});
+    await assertAgencyDepotTargetInScope(req, body.toLocationId);
     const result = await agencyStockCountService.transfer(countActor(req), id, body);
     res.status(201).json({
       success: true,
@@ -179,6 +196,7 @@ export class AgencyInventoryController {
   /** GET /api/agency/inventory/:id/movements — one shelf's history, newest first. */
   static listMovements = asyncHandler(async (req: Request, res: Response) => {
     const { id } = StockLevelIdParamSchema.parse(req.params);
+    await assertAgencyStockRowInScope(req, id); // WP-6: a shelf at another depot is not found
     const { page, limit } = MovementQuerySchema.parse(req.query);
     const { data, total } = await agencyStockCountService.listMovements(selfId(req), id, page, limit);
     res.json({

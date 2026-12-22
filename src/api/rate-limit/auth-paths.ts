@@ -74,6 +74,52 @@ export const AUTH_SESSION_PATHS: readonly AuthSessionPath[] = Object.freeze([
             + 'because the anchored match is on the full path and `/api/auth/auth-me` does not '
             + 'cover it.',
     },
+    // ── Team accounts (TEAM-ACCOUNTS-PLAN § WP-5) ──────────────────────────────────────────
+    // Classified deliberately, all nine new paths. Only `switch-workspace` is here, in its three
+    // namespaces. `…/workspace` and `…/handoff/redeem` are NOT: each redeems a one-time secret
+    // presented by an UNAUTHENTICATED caller (a ticket, a handoff code), which is exactly what the
+    // strict 20/IP counter bounds — so their absence from this list is the classification.
+    {
+        prefix: '/api/auth/switch-workspace',
+        reason:
+            'Behind `requireAuth`, like `auth-me`: the caller already holds a session and presents '
+            + 'no password. It re-issues a pair for another of the SAME person\'s workspaces (or a '
+            + '60-second handoff code), and Layer B bounds the person. A header switcher clicked '
+            + 'behind a NAT must not spend the login counter.',
+    },
+    {
+        prefix: '/api/auth/browser/switch-workspace',
+        reason:
+            'The browser-namespace twin of `/api/auth/switch-workspace` — same handler, same '
+            + 'reasoning. Named separately because the match is anchored on the full path.',
+    },
+    {
+        prefix: '/api/auth/mobile/switch-workspace',
+        reason:
+            'The bearer-namespace twin of `/api/auth/switch-workspace` — same handler, same '
+            + 'reasoning. Named separately because the match is anchored on the full path.',
+    },
+]);
+
+/**
+ * Credential endpoints OUTSIDE `/api/auth` that take the STRICT credential bucket
+ * (`authRateLimiter`, 20/IP) — mounted in front of their router in `api/index.ts`.
+ *
+ * Everything under `/api/auth` is strict by default (the allowlist above names the exceptions),
+ * so a credential endpoint mounted elsewhere would otherwise get only the global 600/IP backstop.
+ * Each entry here is a decision to treat a path exactly like password reset, with its reason.
+ * `test:team-api` asserts the mount in `api/index.ts` matches this list.
+ */
+export const STRICT_CREDENTIAL_MOUNTS: readonly AuthSessionPath[] = Object.freeze([
+    {
+        prefix: '/api/team-invitations',
+        reason:
+            'Team accounts (TEAM-ACCOUNTS-PLAN § WP-4). Every route here takes an invitation TOKEN as '
+            + 'its credential — the preview, decline and register-and-accept with no session at all, '
+            + 'accept with one — and register SETS A PASSWORD. Same shape as the reset-password link, '
+            + 'so the same strict counter: one source walking tokens or creating accounts is exactly '
+            + 'what the 20/IP bucket bounds.',
+    },
 ]);
 
 /** Prefix set, precomputed — this runs on every `/api/auth` request. */

@@ -44,6 +44,30 @@ Authorization: Bearer <access_token>
 > applies no transform. **Key on `id`**: it is the only identifier present on all of them. A
 > client that keys on `_id` reads `undefined` the first time it patches a ticket.
 
+## ⭐ Staff sessions (team accounts, 2026-11-29 — TEAM-ACCOUNTS-PLAN WP-9)
+
+Every route on this page needs `tickets.manage` for a staff session (the two reference lookups need
+`orders.read` / `catalog.read`). **The owner's behaviour is unchanged** — they see the tickets they
+follow, exactly as before. For a **staff** member holding `tickets.manage`:
+
+- **`GET /`** lists **the shop's tickets** — every ticket the shop is a party to (its owner follows
+  it as the vendor) — not only the ones the member follows. A ticket the owner follows as a
+  **customer** (their own shopping) is never shown.
+- **Location-limited members** see only tickets inside their locations:
+  an `ORDER` / `SHIPMENT` ticket when the order has a part at one of their locations; a `PRODUCT`
+  ticket when the product is at one of their locations; a `BOOKING` / `LISTING_LEAD` ticket when
+  they hold "online & services". General tickets (`OTHER`, the vendor itself) are visible to all.
+  A member ticked "all locations" sees every shop ticket.
+- **Detail, edit, status, priority, assign, close, notes and attachments** (`/:id…`, `/:ticketId…`)
+  apply the same rule. A ticket outside it answers **`404 TICKET_NOT_FOUND`** — never `403`, so a
+  member cannot learn that it exists. Notes and attachments a member writes are signed with their
+  own user (`authorUserId` / `uploadedBy`), not the owner's. Close keeps its rule: only the
+  ticket's creator (or an administrator).
+- **`POST /`** by a staff member: the referenced order / product must be inside their locations
+  (else that resource's `404`, `ORDER_NOT_FOUND` / `CATALOG_PRODUCT_NOT_FOUND`). The owner is added
+  as a follower (`source: business_party`, not counted toward the 5-follower limit), so the ticket
+  is the **shop's**: the owner and colleagues with `tickets.manage` see it.
+
 ## Endpoints
 
 ### POST /api/vendor/tickets

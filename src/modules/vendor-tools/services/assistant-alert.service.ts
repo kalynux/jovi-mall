@@ -92,9 +92,8 @@ export class AssistantAlertService {
 
         let pushed = 0;
         try {
-            // Reaches every device the account is signed in on, like every other push on this
-            // build. Push per app (`{ app: account.app }` as a third argument) arrives with team
-            // accounts (WP-9); even there, a device registered without an app receives everything.
+            // Push per app (team accounts WP-9): only the app the alert is addressed to — Wi-Vendor
+            // or the Wi-Mall customer app. A device registered without an app still receives it.
             pushed = await this.push.sendToUser(
                 account.user._id as mongoose.Types.ObjectId,
                 {
@@ -108,6 +107,7 @@ export class AssistantAlertService {
                         path: `assistant/alerts/${String(alert._id)}`,
                     },
                 },
+                { app: account.app },
             );
         } catch (error) {
             // The alert is stored and listed; a push is a best-effort companion to it.

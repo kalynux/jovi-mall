@@ -1,9 +1,14 @@
+import type { ClientSession } from 'mongoose';
 import { UserRepository } from './user.repository';
 import { IUser } from './user.model';
 import { ActorRef, actorStamp } from '../../core/types/actor-source.types';
 import { createAppError } from '../../core/errors';
 import { ERROR_CODES } from '../../core/error-codes';
 import { AdminUpdateUserContactInput } from './admin-user.validator';
+import { transactionManager } from '../../core/database/transaction.manager';
+import { DeliveryAgencyModel } from '../delivery/delivery-agency.model';
+import { TeamMemberModel } from '../team/models/team-member.model';
+import { emitViewerRevoked } from '../team/events/viewer-revoked.emitter';
 
 /**
  * Platform-user administration — the write half of wi-admin's user domain.
@@ -24,6 +29,13 @@ import { AdminUpdateUserContactInput } from './admin-user.validator';
  * person may sign in. Cascading would collapse two questions into one and make
  * reinstatement guess which of them was true before. The account lock is complete on its
  * own: a suspended user cannot authenticate at all, whatever their role entities say.
+ *
+ * ── …but it does reach the owner's STAFF (owner decision O-26) ──────────────────
+ * A suspended owner locks their team out until reinstated: `TeamSessionService.resolve` refuses
+ * every staff session of a business whose owner is not `active`, so nothing is written to the
+ * team rows and a restore needs no undo. The one push is the live map: an AGENCY owner's active
+ * staff get a `viewer.revoked` (reason `admin`) in the suspension's own transaction, because a
+ * map socket is checked at its handshake only and would otherwise keep streaming.
  */
 export class AdminUserService {
   private userRepo: UserRepository;
@@ -105,10 +117,14 @@ export class AdminUserService {
   async suspend(userId: string, reason: string, actor: ActorRef): Promise<IUser> {
     await this.getById(userId);
 
-    const suspended = await this.userRepo.applyStatusChangeIfCurrent(userId, 'active', 'suspended', {
-      suspended_at: new Date(),
-      suspended_reason: reason,
-      ...actorStamp('suspended_by', actor),
+    const suspended = await transactionManager.runInTransactionWithRetry(async (session) => {
+      const user = await this.userRepo.applyStatusChangeIfCurrent(userId, 'active', 'suspended', {
+        suspended_at: new Date(),
+        suspended_reason: reason,
+        ...actorStamp('suspended_by', actor),
+      }, session);
+      if (user) await this.revokeAgencyStaffMaps(userId, session);
+      return user;
     });
 
     if (!suspended) {
@@ -121,6 +137,31 @@ export class AdminUserService {
     }
 
     return suspended;
+  }
+
+  /**
+   * Cut the live map of every ACTIVE staff member of the agencies this person owns (O-26). A
+   * suspended seat has already been revoked; vendor staff have no map.
+   */
+  private async revokeAgencyStaffMaps(userId: string, session: ClientSession): Promise<void> {
+    const agencies = await DeliveryAgencyModel.find({ user_id: userId }).select('_id').session(session).lean().exec();
+    if (agencies.length === 0) return;
+    const seats = await TeamMemberModel.find({
+      business_type: 'agency',
+      business_id: { $in: agencies.map((agency) => agency._id) },
+      status: 'active',
+    }).select('_id business_id user_id').session(session).lean().exec();
+    for (const seat of seats) {
+      await emitViewerRevoked(
+        {
+          agencyId: String(seat.business_id),
+          viewerUserId: String(seat.user_id),
+          viewerTeamMemberId: String(seat._id),
+          reason: 'admin',
+        },
+        session,
+      );
+    }
   }
 
   /**

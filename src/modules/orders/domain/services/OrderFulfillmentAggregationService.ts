@@ -1,5 +1,6 @@
 import { ClientSession } from 'mongoose';
 import { OrderModel, FulfillmentStatus } from '../../order.model';
+import { confirmPendingPartsInPlace } from '../../../team/domain/team-scope';
 
 // Item delivery statuses that mean "has left the vendor/agency for delivery."
 // `handing_over` is included: the parcel was already picked up and is mid-transfer
@@ -73,6 +74,13 @@ export class OrderFulfillmentAggregationService {
     }
 
     if (next === order.fulfillment_status) return null;
+
+    // Leaving `pending` straight for a shipped status (a COD order nobody hand-confirmed whose
+    // parcel moved) passes `processing` without stopping: the goods are out, so every still
+    // pending LOCATION PART is confirmed by the system (WP-6) in the same save.
+    if (order.fulfillment_status === 'pending') {
+      confirmPendingPartsInPlace(order.location_parts as never, new Date(), null);
+    }
 
     order.fulfillment_status = next;
     await order.save({ session });

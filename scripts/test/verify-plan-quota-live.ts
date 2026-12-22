@@ -21,6 +21,15 @@
  *     rather than the literal string.
  *   - that an upgrade releases the SAME files, unchanged — that blocking is reversible in
  *     practice and not just in intent.
+ *   - § 7 (TEAM-ACCOUNTS-PLAN WP-3): that the TEAM-SEAT step really commits each transition
+ *     with its `team_member_events` row in one transaction, really unsets `is_member` on a
+ *     revoked invitation, leaves expired invitations and owner-suspended members alone, and
+ *     that an administrator editing `max_team_members` in place is seen as drift.
+ *
+ * ⚠ NEEDS A REPLICA SET since § 7: the seat step writes in transactions. A throwaway one:
+ *   mongod --replSet rs0 --port 27117 --dbpath <scratch dir>   then   rs.initiate()
+ *   MONGO_URI=mongodb://127.0.0.1:27117/verify-quota?directConnection=true npm run verify:plan-quota
+ * ⚠ REFUSES any non-localhost MONGO_URI — it writes and deletes fixtures.
  *
  * Run: npm run verify:plan-quota
  */
@@ -36,9 +45,20 @@ import { planQuotaEnforcementService } from '../../src/modules/plan-quota/domain
 import { registerPlanQuotaConsumer } from '../../src/modules/plan-quota/events/plan-quota.consumer';
 import { subscriberPlanService } from '../../src/modules/billing/services/subscriber-plan.service';
 import { ProductRepositoryMongo } from '../../src/modules/catalog/repositories/mongo/product.repository.mongo';
+import { TeamMemberModel } from '../../src/modules/team/models/team-member.model';
+import { TeamMemberEventModel } from '../../src/modules/team/models/team-member-event.model';
+import { planQuotaReconcileWorker } from '../../src/modules/plan-quota/workers/plan-quota-reconcile.worker';
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/jovi-mall';
 const TAG = 'verify-quota';
+
+/** Every host in the URI is this machine — this suite writes and deletes data. */
+function isLocalUri(uri: string): boolean {
+    if (!/^mongodb:\/\//.test(uri)) return false; // mongodb+srv is never local
+    const authority = uri.replace(/^mongodb:\/\//, '').split('/')[0].split('@').pop() ?? '';
+    const hosts = authority.split(',').map((h) => h.replace(/:\d+$/, '').toLowerCase());
+    return hosts.length > 0 && hosts.every((h) => h === 'localhost' || h === '127.0.0.1' || h === '[::1]');
+}
 
 let passed = 0;
 let failed = 0;
@@ -165,10 +185,70 @@ async function cleanup(): Promise<void> {
         SubscriberPlanModel.deleteMany({ owner_id: vendorId }),
         PlanQuotaStateModel.deleteMany({ owner_id: vendorId }),
         PricingPlanModel.deleteMany({ code: { $in: [`${TAG}-small`, `${TAG}-large`] } }),
+        TeamMemberModel.deleteMany({ business_id: vendorId }),
+        TeamMemberEventModel.deleteMany({ business_id: vendorId }),
     ]);
 }
 
+/**
+ * § 7 fixture: ten seated members of the verify vendor joined on days 1–10 (m02 suspended BY
+ * THE OWNER — pinned), one live invitation and one expired one.
+ */
+const memberIds: Types.ObjectId[] = [];
+let liveInviteId: Types.ObjectId;
+let expiredInviteId: Types.ObjectId;
+
+async function seedTeam(): Promise<void> {
+    const base = {
+        business_type: 'vendor' as const,
+        business_id: vendorId,
+        roles: [{ kind: 'preset' as const, key: 'manager' }],
+        scope: { all: true, locations: [], include_unlocated: false },
+    };
+    const invite = (address: string, expiresAt: Date, tokenHash: string | null) => ({
+        channel: 'email' as const,
+        address,
+        token_hash: tokenHash,
+        expires_at: expiresAt,
+        sent_at: at(0),
+        resend_count: 0,
+        invited_by_user_id: new Types.ObjectId(),
+    });
+    for (let n = 1; n <= 10; n++) {
+        const pinned = n === 2;
+        const [doc] = await TeamMemberModel.create([{
+            ...base,
+            user_id: new Types.ObjectId(),
+            status: pinned ? 'suspended' : 'active',
+            is_member: true,
+            invite: invite(`${TAG}-m${n}@example.test`, at(60), null),
+            joined_at: new Date(Date.UTC(2026, 0, n)),
+            ...(pinned ? { suspended_at: at(5), suspended_reason: 'owner' } : {}),
+        }]);
+        memberIds.push(doc._id);
+    }
+    const [live] = await TeamMemberModel.create([{
+        ...base, status: 'invited', invite: invite(`${TAG}-live@example.test`, new Date(Date.now() + 86_400_000), `${TAG}-hash-live`),
+    }]);
+    const [expired] = await TeamMemberModel.create([{
+        ...base, status: 'invited', invite: invite(`${TAG}-old@example.test`, new Date(Date.now() - 86_400_000), `${TAG}-hash-old`),
+    }]);
+    liveInviteId = live._id;
+    expiredInviteId = expired._id;
+}
+
+const memberRow = async (id: Types.ObjectId) =>
+    (await TeamMemberModel.findById(id).lean()) as unknown as {
+        status: string; is_member?: boolean; suspended_reason: string | null; ended_reason: string | null;
+        invite: { token_hash: string | null };
+    };
+const statusesOf = async () => Promise.all(memberIds.map(async (id) => (await memberRow(id)).status));
+
 async function main(): Promise<void> {
+    if (!isLocalUri(MONGO_URI)) {
+        console.error('verify:plan-quota refuses a non-localhost MONGO_URI — it writes and deletes fixtures.');
+        process.exit(1);
+    }
     await mongoose.connect(MONGO_URI);
     console.log(`Connected to ${MONGO_URI}`);
     const products = new ProductRepositoryMongo();
@@ -324,6 +404,76 @@ async function main(): Promise<void> {
         const stillSuspended = await statusOf(productIds[2]);
         assert('…so the product stays suspended until the paid term ends (NOT a quota bug)', () =>
             stillSuspended.status === 'suspended');
+
+        // ── Team seats (TEAM-ACCOUNTS-PLAN WP-3) ──────────────────────────────
+        console.log('\n▶ 7. Team seats: a downgrade 10 → 3, an in-place edit, an upgrade');
+        await PricingPlanModel.updateOne({ _id: smallPlanId }, { $set: { max_team_members: 3 } });
+        await PricingPlanModel.updateOne({ _id: largePlanId }, { $set: { max_team_members: 10 } });
+        await seedTeam();
+        await assignPlan(smallPlanId);
+        const seatDown = await planQuotaEnforcementService.reconcileOwner('vendor', vendorId.toString());
+
+        const s1 = await statusesOf();
+        assert('the 7 newest active members are suspended (m04–m10); m01 and m03 keep their seats', () =>
+            s1[0] === 'active' && s1[2] === 'active' && s1.slice(3).every((s) => s === 'suspended')
+            && seatDown.teamMembersSuspended === 7);
+        const m10 = await memberRow(memberIds[9]);
+        assert('…a quota-suspended member keeps is_member and carries plan_quota', () =>
+            m10.is_member === true && m10.suspended_reason === 'plan_quota');
+        const m02 = await memberRow(memberIds[1]);
+        assert('the OWNER-suspended member is pinned: still owner-suspended, still holding a seat', () =>
+            m02.status === 'suspended' && m02.suspended_reason === 'owner' && m02.is_member === true);
+        const live = await memberRow(liveInviteId);
+        assert('the live invitation was revoked: removed, invite_revoked_quota, token nulled, is_member ABSENT', () =>
+            live.status === 'removed' && live.ended_reason === 'invite_revoked_quota'
+            && live.invite.token_hash === null && live.is_member === undefined
+            && seatDown.teamInvitesRevoked === 1);
+        const old = await memberRow(expiredInviteId);
+        assert('the EXPIRED invitation was left alone (lazy expiry — never counted, never revoked)', () =>
+            old.status === 'invited' && old.invite.token_hash === `${TAG}-hash-old`);
+
+        const events = await TeamMemberEventModel.find({ business_id: vendorId }).lean();
+        assert('one team_member_events row per transition: 7 quota_suspended + 1 invite_revoked', () =>
+            events.filter((e) => e.type === 'quota_suspended').length === 7
+            && events.filter((e) => e.type === 'invite_revoked').length === 1 && events.length === 8);
+        assert('…every one by the SYSTEM actor (no user id)', () =>
+            events.every((e) => e.actor_source === 'system' && e.actor_user_id === null));
+        assert('…and the revoked invitation\'s row says why', () =>
+            (events.find((e) => e.type === 'invite_revoked')?.after as { reason?: string } | null)?.reason === 'invite_revoked_quota');
+
+        const seatState = await PlanQuotaStateModel.findOne({ owner_id: vendorId }).lean();
+        assert('the stamp records the team limit', () => seatState?.enforced_max_team_members === 3);
+
+        const seatAgain = await planQuotaEnforcementService.reconcileOwner('vendor', vendorId.toString());
+        const eventsAgain = await TeamMemberEventModel.countDocuments({ business_id: vendorId });
+        assert('a second pass changes nothing and writes no event — it converged', () =>
+            seatAgain.teamMembersSuspended === 0 && seatAgain.teamMembersRestored === 0
+            && seatAgain.teamInvitesRevoked === 0 && eventsAgain === 8);
+
+        // An administrator raises the limit IN PLACE: no plan id changes, no event fires.
+        await PricingPlanModel.updateOne({ _id: smallPlanId }, { $set: { max_team_members: 5 } });
+        const drifted = await (planQuotaReconcileWorker as unknown as {
+            hasDrifted(t: string, id: string, planId: string): Promise<boolean>;
+        }).hasDrifted('vendor', vendorId.toString(), smallPlanId.toString());
+        assert('an in-place edit of max_team_members is DRIFT to the reconcile worker', () => drifted);
+        const seatEdit = await planQuotaEnforcementService.reconcileOwner('vendor', vendorId.toString());
+        const s2 = await statusesOf();
+        assert('…and the recompute restores the two OLDEST suspended (m04, m05) and no more', () =>
+            seatEdit.teamMembersRestored === 2 && s2[3] === 'active' && s2[4] === 'active'
+            && s2.slice(5).every((s) => s === 'suspended'));
+        const m04 = await memberRow(memberIds[3]);
+        assert('…a restored member is active with the suspension cleared', () =>
+            m04.status === 'active' && m04.suspended_reason === null && m04.is_member === true);
+
+        await assignPlan(largePlanId);
+        const seatUp = await planQuotaEnforcementService.reconcileOwner('vendor', vendorId.toString());
+        const s3 = await statusesOf();
+        const m02After = await memberRow(memberIds[1]);
+        assert('an upgrade to 10 restores the remaining five; the owner-suspended one stays suspended', () =>
+            seatUp.teamMembersRestored === 5 && s3.filter((s) => s === 'active').length === 9
+            && m02After.status === 'suspended' && m02After.suspended_reason === 'owner');
+        const restoredRows = await TeamMemberEventModel.countDocuments({ business_id: vendorId, type: 'quota_restored' });
+        assert('…one quota_restored row per restore: 7 in all', () => restoredRows === 7);
     } finally {
         await cleanup();
         console.log('\nFixtures deleted.');

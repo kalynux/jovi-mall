@@ -13,6 +13,7 @@ import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
 import { sendSuccess, sendCreated } from '../../../core/responses';
 import { vendorKindForRole } from '../../vendors/domain/vendor-kind';
+import { chooseWorkspaceBody, handoffBody, teamClaimToCopy } from './workspace-response';
 
 /**
  * Bearer auth for clients that cannot hold a cookie — `/api/auth/mobile/*`.
@@ -51,7 +52,14 @@ export class MobileAuthController {
   /** POST /api/auth/mobile/login */
   static login = asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
     const input = LoginSchema.parse(req.body);
-    const { user, role, role_entity, accessToken, refreshToken } = await authService.login(input);
+    const result = await authService.login(input);
+    // Several workspaces: no pair yet — the ticket is redeemed at `POST /auth/mobile/workspace`.
+    if (result.step === 'choose_workspace') {
+      return sendSuccess(res, chooseWorkspaceBody(result));
+    }
+    // Another app's workspace (O-4): no tokens — the person is sent to that app.
+    if (result.step === 'handoff') return sendSuccess(res, handoffBody(result.handoff));
+    const { user, role, role_entity, accessToken, refreshToken } = result;
     sendSuccess(res, {
       user,
       role,
@@ -91,7 +99,11 @@ export class MobileAuthController {
       return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401));
     }
 
-    const input = AuthMeSchema.parse({ userId, role: req.params.role });
+    // `tm` copied from the VERIFIED session, only for its own role — see `AuthService.authMe`.
+    const input = {
+      ...AuthMeSchema.parse({ userId, role: req.params.role }),
+      tm: teamClaimToCopy(req, req.params.role),
+    };
     const {
       user, role: resolvedRole, role_entity, accessToken, refreshToken,
     } = await authService.authMe(input, authTime);

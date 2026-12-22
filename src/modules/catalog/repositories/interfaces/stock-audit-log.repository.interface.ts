@@ -30,6 +30,8 @@ export interface StockAuditLogFilters {
     startDate?: Date;
     endDate?: Date;
     operation?: string;
+    /** A location-limited team member's variants (TEAM-ACCOUNTS-PLAN WP-6); absent = all. */
+    variantIds?: string[];
 }
 
 export interface PaginationOptions {

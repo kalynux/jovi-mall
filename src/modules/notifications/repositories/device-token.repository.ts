@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { DeviceTokenModel, IDeviceToken, DevicePlatform } from '../models/device-token.model';
+import { PushApp, deviceTokenFilter } from '../domain/push-app';
 
 /** Plain device-token object (no Mongoose Document methods). */
 export type LeanDeviceToken = {
@@ -8,6 +9,7 @@ export type LeanDeviceToken = {
     token: string;
     platform: DevicePlatform;
     userAgent?: string;
+    app?: PushApp | null;
     lastUsedAt: Date;
     createdAt: Date;
 };
@@ -30,7 +32,7 @@ export class DeviceTokenRepository {
         userId: string | mongoose.Types.ObjectId,
         token: string,
         platform: DevicePlatform,
-        meta: { userAgent?: string } = {}
+        meta: { userAgent?: string; app?: PushApp | null } = {}
     ): Promise<IDeviceToken> {
         const result = await DeviceTokenModel.findOneAndUpdate(
             { token },
@@ -39,6 +41,9 @@ export class DeviceTokenRepository {
                     userId: new mongoose.Types.ObjectId(userId),
                     platform,
                     userAgent: meta.userAgent,
+                    // An FCM token is one app install, so the app that registers it last is the
+                    // app it belongs to. A client that does not say → null (receives everything).
+                    app: meta.app ?? null,
                     lastUsedAt: new Date()
                 }
             },
@@ -49,12 +54,14 @@ export class DeviceTokenRepository {
     }
 
     /**
-     * Return all tokens registered to a user.
+     * Return the tokens registered to a user — all of them, or (O-2) only those of one app plus
+     * the legacy tokens that never said which app they are (`deviceTokenFilter`).
      */
-    async findActiveByUser(userId: string | mongoose.Types.ObjectId): Promise<LeanDeviceToken[]> {
-        return DeviceTokenModel.find({
-            userId: new mongoose.Types.ObjectId(userId)
-        }).lean<LeanDeviceToken[]>();
+    async findActiveByUser(
+        userId: string | mongoose.Types.ObjectId,
+        app?: PushApp | null
+    ): Promise<LeanDeviceToken[]> {
+        return DeviceTokenModel.find(deviceTokenFilter(userId, app)).lean<LeanDeviceToken[]>();
     }
 
     /**

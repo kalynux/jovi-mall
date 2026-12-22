@@ -36,11 +36,18 @@ import { MODELS, COLLECTIONS } from '../../../core/database/collections';
  * Why a follower row exists. Rows written before 2026-10-09 carry no `source` and are treated
  * as counting toward the limit — which is what every one of them did when it was written.
  */
-export const TICKET_FOLLOWER_SOURCES = ['creator', 'assignee', 'order_party', 'admin'] as const;
+export const TICKET_FOLLOWER_SOURCES = ['creator', 'assignee', 'order_party', 'admin', 'business_party'] as const;
 export type TicketFollowerSource = typeof TICKET_FOLLOWER_SOURCES[number];
 
-/** The sources that never count toward the 5-non-admin-user limit. */
-export const CAP_EXEMPT_FOLLOWER_SOURCES: ReadonlyArray<TicketFollowerSource> = ['order_party', 'admin'];
+/**
+ * The sources that never count toward the 5-non-admin-user limit.
+ *
+ * `business_party` (TEAM-ACCOUNTS-PLAN WP-9): the business OWNER, added when one of their staff
+ * opens a ticket for the business — so the ticket is the business's (the owner and colleagues
+ * with `tickets.manage` see it). Exempt for the order-party reason: it is the party the ticket
+ * is about, and the limit must not refuse it.
+ */
+export const CAP_EXEMPT_FOLLOWER_SOURCES: ReadonlyArray<TicketFollowerSource> = ['order_party', 'admin', 'business_party'];
 
 export interface ITicketFollower extends Document {
     ticket_id: mongoose.Types.ObjectId;

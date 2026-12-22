@@ -111,6 +111,35 @@ administrator sees the answer.
 | 409 | `ROLE_CLOSURE_REQUEST_EXPIRED` | It expired, or was answered or cancelled, between the read and the write |
 | 422 | `ROLE_CLOSURE_BLOCKED` | Something live is attached. `details.blockers` is the list. Show it; do not retry |
 
+### Staff must go first (team accounts, D-8 / O-21)
+
+A vendor or agency that has team members cannot be closed. Staff are a **blocker** like every
+other: `{ "code": "team_members", "count": 2 }` in `blockers`, where `count` is the `active` and
+`suspended` team members plus the invitations that have not expired. So:
+
+- `GET /api/me/closure-request` lists it, and `canConfirm` stays `false` until the team is empty;
+- the administrator's request (`POST /api/internal/admin/users/:userId/roles/:role/closure`) is
+  refused with `422 ROLE_CLOSURE_BLOCKED` naming it;
+- the confirm is refused the same way. Staff could be invited between the request and the
+  confirm, so the confirm also re-counts inside its transaction and answers the same
+  `422 ROLE_CLOSURE_BLOCKED` with `details.blockers: [{ code: "team_members", count }]`.
+
+While a request is pending, new invitations and resends are refused with
+`409 ROLE_CLOSURE_ALREADY_PENDING` (`details.requestId`, `expiresAt`).
+
+An expired invitation does not count. Whatever team history the business has is kept: removed
+members, the history of who had access when, and custom roles. Expired invitations still on the
+list are closed with reason `business_closed` as part of the closure.
+
+> Changed 2026-11-30 (O-21): for a few days of development this refusal was
+> `409 TEAM_MEMBERS_REMAIN`, `details: { members }`, and staff were not in the blocker list. Role
+> closure no longer raises that code; **account closure still does** (it has no blocker list —
+> see [account-closure.md](./account-closure.md)).
+
+If this was the account's **last** role, the account closes too, and every seat the person holds
+as staff of **another** business ends with reason `account_closed` (see
+[account-closure.md](./account-closure.md#staff-seats-end-with-the-account)).
+
 ### After the closure
 
 | Status | Code | Raised by |
@@ -135,6 +164,7 @@ administrator sees the answer.
 | `storage_invoices_open` | vendor · agency | settling the storage statements |
 | `negotiations_open` | vendor | open haggles and unspent price locks expiring |
 | `stock_requests_pending` | vendor · agency | answering or withdrawing them |
+| `team_members` | vendor · agency | removing every team member (active or suspended) and withdrawing every invitation that has not expired, on the team screen. `count` is how many remain |
 | `shipments_unterminated` | agency | the shipments finishing (`failed` counts) |
 | `cod_cash_held` | agency · agent | remitting or depositing the cash (`amount`) |
 | `cod_remittances_declared` | agency | the platform confirming or rejecting them |

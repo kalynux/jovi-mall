@@ -6,6 +6,7 @@ import { VendorMoneyDailyModel } from '../../modules/vendors/models/vendor-money
 import { EarningsAllocationModel } from '../../modules/earnings/models/earnings-allocation.model';
 import { RefundTransactionModel } from '../../modules/payments/models/refund-transaction.model';
 import { addDays, daysOf, localDay, toAnalyticsPeriod } from '../../modules/vendors/analytics/net-revenue';
+import { locationSalesService } from '../../modules/vendors/analytics/location-sales.service';
 import { maintenanceBlocksWorkers } from '../../modules/system/services/maintenance.service';
 import { recordWorkerRun } from '../../modules/system/metrics/metrics';
 import { ObservableWorker, WorkerSchedule } from './worker-schedule';
@@ -133,6 +134,14 @@ class AnalyticsAggregationWorker implements ObservableWorker {
                 const result = await this.aggregateZone(timezone);
                 vendors += result.vendors;
                 failures += result.failures;
+            }
+
+            // TEAM-ACCOUNTS-PLAN WP-8: the per-location SALES rollup (`vendor_location_sales_daily`)
+            // — same pass, same lock, same schedule, after the money rollup and independent of it
+            // (its own coverage markers; it never reads or writes `vendor_money_daily`). Its vendors
+            // are a subset of the money pass's, so only its failures are added to the count.
+            for (const timezone of zones) {
+                failures += (await locationSalesService.aggregateZone(timezone)).failures;
             }
 
             /**

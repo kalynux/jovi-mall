@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 import { buildReviewController } from '../controllers/review.controller';
 
 const router = Router();
@@ -24,12 +25,12 @@ router.use(requireAuth);
 router.use(requireRole(['agency']));
 
 /** POST /api/agency/reviews — `subjectType` must be `delivery`, on this agency's own shipment. */
-router.post('/', controller.create);
+router.post('/', requirePermission('reviews.reply'), controller.create);
 
 /** GET /api/agency/reviews/eligibility?subjectType=delivery&subjectId=<shipmentId> */
-router.get('/eligibility', controller.eligibility);
+router.get('/eligibility', requirePermission('reviews.reply'), controller.eligibility);
 
 /** GET /api/agency/reviews — this agency's own reviews, every status. */
-router.get('/', controller.list);
+router.get('/', requirePermission('reviews.reply'), controller.list);
 
 export default router;

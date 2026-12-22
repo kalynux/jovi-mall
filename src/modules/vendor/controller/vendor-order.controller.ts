@@ -13,8 +13,15 @@ import {
     RestoreEntitlementSchema,
     CreateNoteSchema,
     TimelineQuerySchema,
-    RefundRequestSchema
+    RefundRequestSchema,
+    OrderPartParamsSchema,
+    CannotFulfilPartSchema
 } from '../validators/vendor-order.validator';
+import { createAppError } from '../../../core/errors';
+import { ERROR_CODES } from '../../../core/error-codes';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
+import { assertCoversAllParts, isAllLocations } from '../../team/domain/team-scope';
+import { loadOrderParts } from '../../team/services/team-scope-context.service';
 
 const vendorOrderService = new VendorOrderService();
 const vendorRefundService = new VendorRefundService();
@@ -77,7 +84,9 @@ export class VendorOrderController {
             sort: { [query.sortBy]: query.sortOrder === 'asc' ? 1 as const : -1 as const }
         };
 
-        const result = await vendorOrderService.listOrders(vendorId, filters, pagination);
+        // Location scope (TEAM-ACCOUNTS-PLAN WP-6): a limited member lists only orders with a
+        // part at their locations; the owner's list is unchanged.
+        const result = await vendorOrderService.listOrders(vendorId, filters, pagination, teamContextOf(req));
 
         res.json({
             success: true,
@@ -95,7 +104,7 @@ export class VendorOrderController {
         const vendorId = req.auth!.role_entity._id.toString();
         const orderId = req.params.id;
 
-        const order = await vendorOrderService.getOrderDetails(orderId, vendorId);
+        const order = await vendorOrderService.getOrderDetails(orderId, vendorId, teamContextOf(req));
 
         res.json({
             success: true,
@@ -120,7 +129,12 @@ export class VendorOrderController {
         // Validate request body
         const { status } = UpdateFulfillmentStatusSchema.parse(req.body);
 
-        const order = await vendorOrderService.updateFulfillmentStatus(orderId, vendorId, status);
+        // `processing` (confirm) and `cancelled` need EVERY location part for a limited member
+        // (403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS); confirming one's own part is the parts route.
+        const order = await vendorOrderService.updateFulfillmentStatus(orderId, vendorId, status, {
+            team: teamContextOf(req),
+            userId: req.auth!.user._id.toString(),
+        });
 
         res.json({
             success: true,
@@ -143,7 +157,10 @@ export class VendorOrderController {
 
         const { orderIds, status } = BulkUpdateFulfillmentStatusSchema.parse(req.body);
 
-        const result = await vendorOrderService.bulkUpdateFulfillmentStatus(orderIds, vendorId, status);
+        const result = await vendorOrderService.bulkUpdateFulfillmentStatus(orderIds, vendorId, status, {
+            team: teamContextOf(req),
+            userId: req.auth!.user._id.toString(),
+        });
 
         res.json({
             success: true,
@@ -168,6 +185,7 @@ export class VendorOrderController {
         const result = await vendorOrderService.bulkDispatchToAgency(orderIds, vendorId, {
             force: force === true,
             userId: req.auth!.user.id,
+            team: teamContextOf(req),
         });
 
         res.json({
@@ -195,6 +213,7 @@ export class VendorOrderController {
         const result = await vendorOrderService.dispatchToAgency(orderId, vendorId, {
             force: force === true,
             userId: req.auth!.user.id,
+            team: teamContextOf(req),
         });
 
         res.json({
@@ -266,6 +285,9 @@ export class VendorOrderController {
         const noteId = req.params.noteId;
 
         const note = await vendorOrderService.getNoteById(noteId, vendorId);
+        // The note must belong to THIS order: the location-scope guard checked `:id`, so a note
+        // of another order must not be readable through it (WP-6).
+        if (note.orderId !== req.params.id) throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
 
         res.json({
             success: true,
@@ -439,6 +461,16 @@ export class VendorOrderController {
 
         const input = RefundRequestSchema.parse(req.body);
 
+        // A refund is WHOLE-ORDER, like cancel (owner decision O-5): a limited member needs every
+        // location part — 403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS otherwise. (Visibility was the
+        // route guard's; an order with no part of theirs is already a 404.)
+        const team = teamContextOf(req);
+        if (!isAllLocations(team)) {
+            const loaded = await loadOrderParts(orderId, vendorId);
+            if (!loaded) throw createAppError(ERROR_CODES.ORDER_NOT_FOUND, 404);
+            assertCoversAllParts(loaded.parts, team, 'refund');
+        }
+
         const result = await vendorRefundService.refund(vendorId, orderId, input, initiatedBy);
 
         res.json({
@@ -446,5 +478,47 @@ export class VendorOrderController {
             data: result,
             message: REFUND_STATUS_MESSAGE[result.status] ?? 'Refund request recorded'
         });
+    });
+
+    /**
+     * POST /api/vendor/orders/:id/parts/:partId/confirm
+     *
+     * Confirm the caller's LOCATION PART of an order (TEAM-ACCOUNTS-PLAN WP-6, Q-1b). When it
+     * is the last part to be confirmed, the order moves to `processing` through the same
+     * transition the whole-order confirm uses (`data.advanced: true`).
+     */
+    static confirmPart = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+        const vendorId = req.auth!.role_entity._id.toString();
+        const { id: orderId, partId } = OrderPartParamsSchema.parse(req.params);
+
+        const order = await vendorOrderService.confirmPart(orderId, vendorId, partId, {
+            team: teamContextOf(req),
+            userId: req.auth!.user._id.toString(),
+        });
+
+        res.json({
+            success: true,
+            data: order,
+            message: order.advanced ? 'Part confirmed — the order is now processing' : 'Part confirmed'
+        });
+    });
+
+    /**
+     * POST /api/vendor/orders/:id/parts/:partId/cannot-fulfil  { reason }
+     *
+     * Mark the caller's part as one their location cannot supply. The order does not move;
+     * `order.part_cannot_fulfil` is published for the owner's and managers' alert.
+     */
+    static cannotFulfilPart = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+        const vendorId = req.auth!.role_entity._id.toString();
+        const { id: orderId, partId } = OrderPartParamsSchema.parse(req.params);
+        const { reason } = CannotFulfilPartSchema.parse(req.body ?? {});
+
+        const order = await vendorOrderService.cannotFulfilPart(orderId, vendorId, partId, reason, {
+            team: teamContextOf(req),
+            userId: req.auth!.user._id.toString(),
+        });
+
+        res.json({ success: true, data: order, message: 'Part marked as cannot be fulfilled' });
     });
 }

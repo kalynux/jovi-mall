@@ -673,6 +673,37 @@ router.use('/me/listing-consents', customerListingConsentRoutes);
 import meReferralRoutes from '../modules/referrals/routes/me-referral.routes';
 router.use('/me/referral', meReferralRoutes);
 
+// Team accounts (TEAM-ACCOUNTS-PLAN § WP-5): the person's workspaces and what the current
+// session may do inside its business. Above `/me`, like the routes before it.
+import { meWorkspacesRoutes, meTeamContextRoutes } from '../modules/auth/routes/me-workspace.routes';
+router.use('/me/workspaces', meWorkspacesRoutes);
+router.use('/me/team-context', meTeamContextRoutes);
+
+// Team accounts (TEAM-ACCOUNTS-PLAN § WP-4): the person's own seats and their personal settings
+// in the current one. Above `/me`, like the routes before it.
+import { meTeamMembershipsRoutes, meTeamSettingsRoutes } from '../modules/team/routes/me-team.routes';
+router.use('/me/team-memberships', meTeamMembershipsRoutes);
+router.use('/me/team-settings', meTeamSettingsRoutes);
+
+// Team accounts (TEAM-ACCOUNTS-PLAN § WP-4): the owner's team screen, each at its OWN prefix —
+// never at bare `/vendor` / `/agency`, so the router-level guards inside cannot leak onto any
+// other mount.
+import vendorTeamRoutes from '../modules/team/routes/vendor-team.routes';
+import agencyTeamRoutes from '../modules/team/routes/agency-team.routes';
+router.use('/vendor/team', vendorTeamRoutes);
+router.use('/agency/team', agencyTeamRoutes);
+
+// Team accounts (TEAM-ACCOUNTS-PLAN § WP-4): the invitee's side. The token is the credential, so
+// the STRICT credential bucket (password reset's) runs in front — classified in
+// `rate-limit/auth-paths.ts` (`STRICT_CREDENTIAL_MOUNTS`). The unauthenticated preview /
+// register / decline and the session-holding accept are two routers on one prefix.
+import { authRateLimiter } from './rate-limit/rate-limit.middleware';
+import teamInvitationPublicRoutes from '../modules/team/routes/team-invitation-public.routes';
+import teamInvitationRoutes from '../modules/team/routes/team-invitation.routes';
+router.use('/team-invitations', authRateLimiter);
+router.use('/team-invitations', teamInvitationRoutes);
+router.use('/team-invitations', teamInvitationPublicRoutes);
+
 // Account routes shared across all roles (password change), resolved from
 // req.auth — the password lives on the User model, not on any role entity.
 import userAccountRoutes from '../modules/users/user.routes';

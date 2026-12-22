@@ -207,6 +207,49 @@ export class TrackingOutboxEmitter {
   }
 
   /**
+   * One agency STAFF session lost tracking access (team accounts, D-10 / WP-11b).
+   *
+   * ── About a viewer, so it carries no verdict ──────────────────────────────
+   * Nothing about any agent or shipment changed: a person who could watch the live map can no
+   * longer. So the three shipment verdicts and `trackingAllowed` stay null, and the dispatcher
+   * sends this type with its own body (`eventId`, `type`, `viewerUserId`,
+   * `viewerTeamMemberId`, `occurredAt` — nothing else). `agencyId` and `reason` are stored for
+   * the operator reading the outbox; neither travels.
+   *
+   * ── The session is REQUIRED here, unlike every other method on this class ──
+   * The others accept none because the reconcile sweep re-emits without a transaction. This
+   * event has no sweep and no other recovery path: a revocation written outside the change it
+   * describes is one a crash can lose, leaving a removed person watching riders. Callers are
+   * the team verbs, the plan-quota seat step and the closure cascades, all transactional.
+   *
+   * Both ids empty-checked: geo-tracker answers 400 to a `viewer.revoked` missing either, so
+   * such a row could only retry and park. Refusing to write it keeps the outbox honest.
+   */
+  async emitViewerRevoked(
+    input: {
+      agencyId: string;
+      viewerUserId: string;
+      viewerTeamMemberId: string;
+      reason?: string | null;
+      occurredAt?: Date;
+    },
+    session: ClientSession
+  ): Promise<void> {
+    if (!input.viewerUserId || !input.viewerTeamMemberId) return;
+    await this.outbox.enqueue(
+      {
+        type: 'viewer.revoked',
+        agencyId: input.agencyId || null,
+        viewerUserId: input.viewerUserId,
+        viewerTeamMemberId: input.viewerTeamMemberId,
+        reason: input.reason ?? null,
+        occurredAt: input.occurredAt ?? new Date(),
+      },
+      session
+    );
+  }
+
+  /**
    * The agent's aggregate active-shipment verdict — geo-tracker's backstop against a lost
    * per-shipment terminal event. Computed from the same trackable-status policy that drives
    * agency visibility, so the rule lives once, in the source of truth. null when the event has

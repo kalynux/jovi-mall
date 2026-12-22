@@ -52,6 +52,19 @@ export const PublicReviewQuerySchema = z
   })
   .strict();
 
+/**
+ * `GET /api/vendor/product-reviews` — the seller's reviews of its products (TEAM-ACCOUNTS-PLAN
+ * WP-8, O-7). Published only, so no status filter; narrowed by product and by star.
+ */
+export const VendorProductReviewQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    productId: objectId.optional(),
+    rating: z.coerce.number().int().min(1).max(5).optional(),
+  })
+  .strict();
+
 /** The administrators' list: every live review, newest first, every status unless filtered. */
 export const AdminReviewQuerySchema = z
   .object({

@@ -34,6 +34,34 @@ import {
   issueTokenPair,
   nowAuthTime,
 } from '../../core/auth/token.issuer';
+import { teamSessionService } from '../team/services/team-session.service';
+import { staffRoleEntityView } from '../team/domain/team-session';
+import { becomesShopper, decideLogin } from './domain/workspace-decision';
+import { transactionManager } from '../../core/database/transaction.manager';
+import { UserModel } from '../users/user.model';
+import { CustomerModel } from '../customers/customer.model';
+import { TeamMemberModel } from '../team/models/team-member.model';
+import { SignedInSession, workspaceService, workspaceView } from './services/workspace.service';
+
+/**
+ * What `login` answers (TEAM-ACCOUNTS-PLAN § WP-5).
+ *
+ * `signed_in` carries exactly the fields it always did (plus the two the controllers keep to
+ * themselves: `tm`, `workspaceId`), so every existing client is unaffected. `choose_workspace`
+ * is the new answer for a person with several workspaces — it REPLACES `400 AUTH_ROLE_REQUIRED`.
+ */
+export type LoginResult =
+  // `role_entity` stays as loosely typed as it always was here (the own path returns whichever
+  // repository document the role resolved to), so existing callers keep compiling unchanged.
+  | ({ step: 'signed_in' } & Omit<SignedInSession, 'role' | 'role_entity'> & { role: string; role_entity: any })
+  | {
+    step: 'choose_workspace';
+    ticket: string;
+    ticketExpiresIn: number;
+    workspaces: Array<Record<string, unknown>>;
+  }
+  /** O-4: the chosen workspace belongs to another app than the calling one. */
+  | { step: 'handoff'; handoff: { app: string; url: string | null } };
 
 const EMAIL_VERIFY_EXPIRE = 86400; // 24 hours
 
@@ -85,8 +113,13 @@ export class AuthService {
    * `core/auth/token.issuer.ts`'s `issueTokenPair`. Every call in this class that is NOT a
    * credential proof passes one.
    */
-  issueTokenPair(user: IUser, role: string, authTime: number = nowAuthTime()): AuthTokens {
-    return issueTokenPair(String(user._id), role, authTime);
+  issueTokenPair(
+    user: IUser,
+    role: string,
+    authTime: number = nowAuthTime(),
+    tm?: string | null,
+  ): AuthTokens {
+    return issueTokenPair(String(user._id), role, authTime, tm);
   }
 
   /**
@@ -110,8 +143,8 @@ export class AuthService {
    */
   async rotateRefreshToken(
     refreshToken: string,
-  ): Promise<{ accessToken: string; refreshToken: string; user: IUser; role: string }> {
-    let payload: { userId: string; role: string; type: string; iat?: number; auth_time?: number };
+  ): Promise<{ accessToken: string; refreshToken: string; user: IUser; role: string; tm: string | null }> {
+    let payload: { userId: string; role: string; type: string; iat?: number; auth_time?: number; tm?: unknown };
 
     try {
       payload = jwt.verify(
@@ -216,13 +249,50 @@ export class AuthService {
      * The user row is already loaded, so this is a comparison, not a query; `requireAuth` closes
      * the 15-minute access tail from the entity's `closed_at`.
      */
-    if (!user.roles.includes(payload.role as any)) {
+    /**
+     * A STAFF refresh token (TEAM-ACCOUNTS-PLAN § WP-5) carries `tm`, and the person holds no
+     * `vendor` / `agency` role of their own — so the `users.roles` test below does not apply to
+     * it. The TEAM ROW is its equivalent, and this is the 30-day eviction point for it: without
+     * the check a removed member's refresh cookie would go on minting access tokens that
+     * `requireAuth` then refuses one by one. Same codes as `requireAuth` (`401
+     * AUTH_TEAM_SESSION_INVALID`, `403 AUTH_TEAM_MEMBER_SUSPENDED` / `_REMOVED`); a business that
+     * was closed or deleted ends the session like a closed role ends its owner's.
+     */
+    let tm: string | null = null;
+    if (payload.tm !== undefined) {
+      const staff = await teamSessionService.resolve(String(user._id), payload.role, payload.tm);
+      const business = staff.business as { closed_at?: Date | null; status?: string } | null;
+      if (!business || business.closed_at) {
+        throw createAppError(ERROR_CODES.AUTH_ROLE_CLOSED, 403, undefined, { role: payload.role });
+      }
+      // A platform-suspended VENDOR refuses its staff here too, with the owner's code.
+      if (payload.role === 'vendor' && business.status === 'inactive') {
+        throw createAppError(ERROR_CODES.AUTH_VENDOR_SUSPENDED, 403, 'This vendor account is suspended');
+      }
+      tm = staff.context.memberId;
+    } else if (!user.roles.includes(payload.role as any)) {
       throw createAppError(ERROR_CODES.AUTH_ROLE_CLOSED, 403, undefined, { role: payload.role });
+    } else if (payload.role === 'vendor') {
+      /**
+       * A platform-suspended VENDOR owner is refused at the refresh too — the same narrow
+       * `=== 'inactive'` test as `requireAuth` and `login` (never `!== 'active'`:
+       * `pending_verification` is the registration default). Without it the 30-day cookie went
+       * on minting pairs that `requireAuth` then refused one request at a time. One read, vendor
+       * refreshes only.
+       */
+      const vendor = await this.vendorRepo.findByUserId(String(user._id)) as { status?: string } | null;
+      if (vendor?.status === 'inactive') {
+        throw createAppError(ERROR_CODES.AUTH_VENDOR_SUSPENDED, 403, 'This vendor account is suspended');
+      }
     }
 
     const authTime = resolveAuthTime(payload)!;
-    const tokens = this.issueTokenPair(user, payload.role, authTime);
-    return { ...tokens, user, role: payload.role };
+    // `tm` is COPIED exactly as `auth_time` is. Two literal calls rather than one with a possibly
+    // undefined fourth argument, so the owner call stays the exact text `test:mobile-auth` pins.
+    const tokens = tm
+      ? this.issueTokenPair(user, payload.role, authTime, tm)
+      : this.issueTokenPair(user, payload.role, authTime);
+    return { ...tokens, user, role: payload.role, tm };
   }
 
   // ─── Auth Flows ─────────────────────────────────────────────────────────────
@@ -327,7 +397,7 @@ export class AuthService {
     return { user, role, role_entity: roleEntity, ...tokens };
   }
 
-  async login(input: LoginInput) {
+  async login(input: LoginInput): Promise<LoginResult> {
     let user: IUser | null;
     const isEmail = input.identifier.includes('@');
 
@@ -380,26 +450,81 @@ export class AuthService {
       throw createAppError(ERROR_CODES.AUTH_ACCOUNT_SUSPENDED, 403, 'This account is suspended');
     }
 
-    let role = input.role;
-    if (!role) {
-      /**
-       * Filtered, not indexed. `roles` is typed by the Mongoose model, which still
-       * permits 'admin' on a legacy row — so `user.roles[0]` on an account holding it
-       * would resolve a role the schema above deliberately refuses to accept, and
-       * issue a token for it without the request ever having named it. The body's
-       * `role` is checked against `roles` below and cannot reach it either way.
-       */
-      const selectable = user.roles.filter(isAuthenticatableRole);
-      if (selectable.length === 1) {
-        role = selectable[0];
-      } else {
-        throw createAppError(ERROR_CODES.AUTH_ROLE_REQUIRED, 400);
-      }
-    } else {
-      if (!user.roles.includes(role)) {
-        throw createAppError(ERROR_CODES.AUTH_ROLE_NOT_FOUND, 403, undefined, { role });
-      }
+    /**
+     * Which workspace — TEAM-ACCOUNTS-PLAN § WP-5, D-2 ("sign in, then choose a workspace").
+     * The whole matrix is the pure `decideLogin` (`domain/workspace-decision.ts`, driven by
+     * `test:team`); in short:
+     *
+     *   - a legacy `role` the account HOLDS → this function's own-profile path below, exactly as
+     *     before (the list is not even read);
+     *   - one workspace → it, so a single-workspace person signs in exactly as today;
+     *   - several → `{ step: 'choose_workspace', ticket, workspaces }`. This REPLACES the old
+     *     `400 AUTH_ROLE_REQUIRED`, which told a person with two roles to go and pick one
+     *     without saying from what.
+     *
+     * Roles are FILTERED, not indexed (`isAuthenticatableRole`): `roles` is typed by the
+     * Mongoose model, which still permits 'admin' on a legacy row, and nothing here may resolve
+     * a role the schema refuses to accept.
+     *
+     * All of it runs AFTER the password comparison and the account checks above, so neither the
+     * list nor any refusal below is an oracle for someone who has not proved the account.
+     */
+    const heldRoles = user.roles.filter(isAuthenticatableRole);
+    const legacyHeldRole = input.workspaceId === undefined && input.app === undefined
+      && input.role !== undefined && heldRoles.includes(input.role);
+    let decision = decideLogin({
+      workspaces: legacyHeldRole ? [] : await workspaceService.listFor(user),
+      heldRoles,
+      role: input.role,
+      workspaceId: input.workspaceId,
+      // O-4: the calling app filters the counts and turns another app's workspace into a handoff.
+      app: input.app,
+    });
+
+    // O-24: someone who joined only as staff and has no team left becomes a shopper, and the
+    // decision is taken again on their new list — so the calling app routes them exactly as it
+    // would any customer (the website signs them in, a business app points them at the website).
+    if (becomesShopper(decision, heldRoles, input)) {
+      user = await this.provisionShopper(user);
+      decision = decideLogin({
+        workspaces: await workspaceService.listFor(user),
+        heldRoles: user.roles.filter(isAuthenticatableRole),
+        role: input.role,
+        workspaceId: input.workspaceId,
+        app: input.app,
+      });
     }
+
+    if (decision.kind === 'choose') {
+      // FRESH `auth_time` rides the ticket: the password was compared above. Redeeming it later
+      // copies this value — the choice itself proves nothing. The calling app rides it too, so
+      // `POST …/workspace` hands off exactly as this login would have.
+      const { ticket, expiresIn } = await workspaceService.issueTicket(user, nowAuthTime(), input.app);
+      return {
+        step: 'choose_workspace',
+        ticket,
+        ticketExpiresIn: expiresIn,
+        workspaces: decision.workspaces.map((workspace) => workspaceView(workspace)),
+      };
+    }
+    if (decision.kind === 'handoff') {
+      // Another app's workspace (O-4): NO pair and no cookie here — a 60-second code carrying this
+      // fresh sign-in's `auth_time`, redeemed by that app.
+      return { step: 'handoff', handoff: await workspaceService.handoffTo(user, decision, nowAuthTime()) };
+    }
+    if (decision.kind === 'refuse') {
+      if (decision.refusal === 'role_not_found') {
+        // Today's answer for a `role` the person does not hold — and, now, does not work in either.
+        throw createAppError(ERROR_CODES.AUTH_ROLE_NOT_FOUND, 403, undefined, { role: input.role });
+      }
+      workspaceService.refuse(decision);
+    }
+    if (decision.kind === 'team') {
+      // FRESH `auth_time` — this IS the credential proof, the same as the own path below.
+      return { step: 'signed_in', ...(await workspaceService.signIn(user, decision, nowAuthTime())) };
+    }
+
+    const role: string = (decision as { kind: 'own'; role: string }).role;
 
     // No 'admin' branch, deliberately — see the note in register(). It resolved an
     // `admins` role entity for a role that can no longer be authenticated as.
@@ -431,7 +556,15 @@ export class AuthService {
     // FRESH `auth_time` (the default) — `bcrypt.compare` ran above, so this is THE
     // credential-proving event and the 90-day clock starts here. ADR-A03 / D-8.
     const tokens = this.issueTokenPair(user, role);
-    return { user, role, role_entity: entity, ...tokens };
+    return {
+      step: 'signed_in',
+      user,
+      role,
+      role_entity: entity,
+      ...tokens,
+      tm: null,
+      workspaceId: `own:${role}`,
+    };
   }
 
   /**
@@ -449,9 +582,65 @@ export class AuthService {
    * life of the account and `now − auth_time` would never approach 90 days. Required rather
    * than defaulted so a caller cannot omit it and quietly get "now".
    */
+  /**
+   * Give a person with no own role the customer role and a profile (owner decision O-24, see
+   * `becomesShopper`). Role and profile are written in ONE transaction, so neither exists without
+   * the other. The name is the one their last business knew them by. A closed customer profile is
+   * refused (ADR-A10: a closed role never comes back). A concurrent sign-in that created the
+   * profile first wins the unique index; this one then reads the result.
+   */
+  private async provisionShopper(user: IUser): Promise<IUser> {
+    const existing = await CustomerModel.findOne({ user_id: user._id }).select('closed_at').lean<{ closed_at?: Date | null }>().exec();
+    if (existing?.closed_at) throw createAppError(ERROR_CODES.ROLE_CLOSED, 409, undefined, { role: 'customer' });
+    const seat = await TeamMemberModel.findOne({ user_id: user._id }).sort({ updated_at: -1 }).select('display_name')
+      .lean<{ display_name?: string | null }>().exec();
+    try {
+      await transactionManager.runInTransactionWithRetry(async (session) => {
+        await UserModel.updateOne({ _id: user._id }, { $addToSet: { roles: 'customer' } }, { session }).exec();
+        if (existing) return;
+        await CustomerModel.create(
+          [{
+            user_id: user._id,
+            name: seat?.display_name ?? '',
+            email: user.login_email,
+            phone: user.login_phone,
+            email_verified: false,
+            phone_verified: false,
+          }],
+          { session },
+        );
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 11000) throw error;
+    }
+    const reloaded = await this.userRepo.findById(String(user._id));
+    if (!reloaded) throw createAppError(ERROR_CODES.AUTH_INVALID_CREDENTIALS, 401);
+    return reloaded;
+  }
+
   async authMe(input: AuthMeInput, authTime: number) {
     const user = await this.userRepo.findById(input.userId);
     if (!user) throw createAppError(ERROR_CODES.AUTH_ACCOUNT_NOT_FOUND, 401);
+
+    /**
+     * A STAFF session re-issuing itself (TEAM-ACCOUNTS-PLAN § WP-5). The controller passes the
+     * VERIFIED `tm` only when the requested role is the session's own, so this is "the same
+     * session again" and `tm` is COPIED, exactly like `authTime`. Dropping it here would turn a
+     * staff member's app launch into a request for an own `vendor` / `agency` role they do not
+     * hold. The row is re-judged (a suspension since the access token was minted ends it here),
+     * and the business must still be open. Any other role requested from a staff session is the
+     * legacy role switcher below — the person's OWN profile, with no `tm`.
+     */
+    if (input.tm) {
+      const staff = await teamSessionService.resolve(String(user._id), input.role, input.tm);
+      const business = staff.business as { closed_at?: Date | null } | null;
+      if (!business) throw createAppError(ERROR_CODES.AUTH_ROLE_PROFILE_NOT_FOUND, 401);
+      if (business.closed_at) {
+        throw createAppError(ERROR_CODES.AUTH_ROLE_CLOSED, 403, undefined, { role: input.role });
+      }
+      const staffTokens = this.issueTokenPair(user, input.role, authTime, input.tm);
+      return { user, role: input.role, role_entity: staffRoleEntityView(business), ...staffTokens };
+    }
 
     let role = input.role;
     if (!role) {

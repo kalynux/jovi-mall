@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import type { AndroidConfig, ApnsConfig } from 'firebase-admin/messaging';
 import { getFcmMessaging } from '../providers/fcm.client';
 import { DeviceTokenRepository } from '../repositories/device-token.repository';
+import { PushApp } from '../domain/push-app';
 import { recordIntegrationCall } from '../../system/domain/integration-observations';
 
 /**
@@ -127,18 +128,21 @@ export class FcmPushService {
     }
 
     /**
-     * Send a push to every device registered to the given user.
+     * Send a push to every device registered to the given user — or, with `options.app`
+     * (owner decision O-2), only to that app's devices plus the legacy devices that never said
+     * which app they are. Every notification stack names its app; see `domain/push-app.ts`.
      *
      * @returns count of tokens the push was attempted against (0 if skipped)
      */
     async sendToUser(
         userId: string | mongoose.Types.ObjectId,
-        payload: PushPayload
+        payload: PushPayload,
+        options: { app?: PushApp | null } = {}
     ): Promise<number> {
         const messaging = getFcmMessaging();
         if (!messaging) return 0; // Push disabled / not configured
 
-        const devices = await this.deviceTokenRepo.findActiveByUser(userId);
+        const devices = await this.deviceTokenRepo.findActiveByUser(userId, options.app ?? null);
         if (devices.length === 0) return 0;
 
         const tokens = devices.map(d => d.token);

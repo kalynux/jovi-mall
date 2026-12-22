@@ -17,6 +17,7 @@ import { BillingOwnerType, BILLING_OWNER_TYPES } from '../billing.types';
  *   - agent → `max_cod_pool` (the COD cash ceiling; ⚠ `null` means ZERO, not unlimited)
  *   - `max_storage_bytes` → media-storage cap, applies to vendor/agency/agent
  *   - `live_tracking_enabled` applies to agency/agent (see below), universal today
+ *   - `max_team_members` → staff seats, vendor + agency (⚠ `0` = no staff, never null)
  *
  * Seeded via `npm run seed:plans` (idempotent upsert by `role + code`) and
  * editable through the admin API.
@@ -94,6 +95,20 @@ export interface IPricingPlan extends Document {
    */
   live_tracking_enabled: boolean;
 
+  // ── Team seats (vendor + agency; TEAM-ACCOUNTS-PLAN WP-3, D-4/Q-7) ──────────
+  /**
+   * How many STAFF the owner may have: active + suspended team members plus invitations that
+   * have not expired (the owner is not counted). Enforced by the plan-quota sweep on every plan
+   * transition — the newest are suspended (`plan_quota`) on a downgrade and come back
+   * oldest-first on an upgrade.
+   *
+   * ⚠ **`0` means NO STAFF and `null` is NOT USED** — the opposite of `max_cod_pool`, where
+   * `null` means zero, and of every capacity limit above, where `null` means unlimited. A plan
+   * missing the field reads as 0 (the default), so a plan created without naming it grants no
+   * staff rather than unlimited staff. Agent plans carry 0: riders have no team.
+   */
+  max_team_members: number;
+
   is_active: boolean;
   sort_order: number;
   deletedAt: Date | null;
@@ -120,6 +135,8 @@ const PricingPlanSchema = new Schema<IPricingPlan>(
     max_unterminated_shipments: { type: Number, default: null, min: 0 },
     max_cod_pool: { type: Number, default: null, min: 0 },
     live_tracking_enabled: { type: Boolean, default: true },
+    // 0 = no staff; never null (see the interface). Integer seats only.
+    max_team_members: { type: Number, default: 0, min: 0 },
     is_active: { type: Boolean, default: true },
     sort_order: { type: Number, default: 0 },
     deletedAt: { type: Date, default: null },

@@ -45,6 +45,42 @@ An agency's notification settings are made up of three parts, same as vendor:
 
 ---
 
+## ⭐ Team accounts — staff inboxes (2026-11-29, TEAM-ACCOUNTS-PLAN WP-9)
+
+An agency can have **staff** (see [team.md](./team.md)). Nothing changes for the **owner**. Every
+notification still goes to the owner, and is then **copied** to each **active** staff member who
+holds its **topic** (covered by their roles, or given by the owner by name — see
+`GET /api/me/team-context` → `topics`):
+
+| Topic | Covered by | Which members |
+|---|---|---|
+| `shipmentAssigned` (new delivery, offer accepted, nobody accepted, the agent's pickup / delivered / failed / returned) | `shipments.read` | every member with the topic — deliveries are never location-limited (Q-3) |
+| `deliveryFeeProposals` (fee proposals and answers, combined-delivery requests) | `shipments.dispatch` | every member with the topic |
+| `connectionUpdated` | `vendors.manage` | every member with the topic |
+| `contractUpdated` (agent contracts, terms, status requests) | `agents.manage` | every member with the topic |
+| `stockRequestUpdates` | `inventory.manage` | members whose depots hold a shelf of the product (a depot-limited warehouse clerk hears only their depots) |
+| `codDepositUpdates`, `codLimitUpdates` (incl. "COD limit forced / blocked", a vendor's COD terms, an admin pin) | `cod.manage` | every member with the topic — **financial, never in a preset** |
+| `storageAlert` (media quota) | `magazin.edit` | every member with the topic |
+| `payoutUpdates`, `planUpdates` (incl. the shipment soft cap) | `payouts.request` / `billing.manage` | every member with the topic — **financial, never in a preset** |
+
+**Owner-only, never copied:** the role-closure request (`account.closure_requested`), team events,
+identity-verification results, account/security messages.
+
+**The owner's toggles mute the owner's copy only** — staff whose roles cover the topic still get
+theirs (D-3).
+
+**A staff member's inbox is their own.** `GET /notifications`, `PATCH /notifications/:id/read` and
+`POST /notifications/read-all` read and mark **only the caller's own copies** for a staff session
+— never the owner's, never a colleague's (another recipient's row → `404
+DELIVERY_AGENCY_NOTIFICATION_NOT_FOUND`). Copies are in the member's language.
+
+**Push**: register staff devices with `POST /api/agency/devices` and **`app: "agency"`**.
+**Secondary channel**: only for a member who opted in (`PATCH /api/me/team-settings`
+`notificationOptIn`), on the agency's chosen channel, at the member's **own** Telegram / WhatsApp /
+login email. `PATCH /notification-preferences` stays **owner-only**; staff may read it.
+
+---
+
 ## Endpoints
 
 - [`GET /api/agency/notification-preferences`](#get-preferences)
@@ -218,12 +254,16 @@ for the full client-side integration guide; everything there applies unchanged, 
 
 **Request Body**:
 ```json
-{ "token": "fcm-registration-token", "platform": "web", "userAgent": "optional" }
+{ "token": "fcm-registration-token", "platform": "web", "userAgent": "optional", "app": "agency" }
 ```
+
+`app` (**optional — send `"agency"`**, added 2026-11-29, owner decision O-2): `vendor` \| `agency` \|
+`agent` \| `customer`. Agency alerts go only to devices registered as `agency`, plus legacy tokens
+registered without `app` (which keep receiving everything). Any other value → `400`.
 
 **Success Response** — `200 OK`:
 ```json
-{ "success": true, "data": { "id": "string", "platform": "web", "lastUsedAt": "2026-07-14T10:00:00.000Z" }, "message": "Device registered for push notifications" }
+{ "success": true, "data": { "id": "string", "platform": "web", "app": "agency", "lastUsedAt": "2026-07-14T10:00:00.000Z" }, "message": "Device registered for push notifications" }
 ```
 
 ---

@@ -20,6 +20,8 @@ import { VariantRepositoryMongo } from '../repositories/mongo/variant.repository
 import { InventoryAvailabilityCalculator } from '../domain/services/inventory/InventoryAvailabilityCalculator';
 import { TransactionManager } from '../../../core/database/transaction.manager';
 import * as csv from 'csv-parse/sync';
+import { teamContextOf } from '../../../api/middlewares/team-permission.middleware';
+import { inScopeProductIds, inScopeVariantIds } from '../../team/services/team-scope-context.service';
 
 // Repository instances
 const auditLogRepository = new StockAuditLogRepositoryMongo();
@@ -61,7 +63,9 @@ export class VendorInventoryController {
         const vendorId = req.auth!.role_entity._id.toString();
         const query = AlertsQuerySchema.parse(req.query);
 
-        const result = await alertService.getAlerts(vendorId, query.page, query.limit);
+        // Location scope (TEAM-ACCOUNTS-PLAN WP-6): a limited member's products only.
+        const scopeProductIds = await inScopeProductIds(vendorId, teamContextOf(req));
+        const result = await alertService.getAlerts(vendorId, query.page, query.limit, scopeProductIds);
 
         sendSuccess(res, result);
     });
@@ -121,6 +125,17 @@ export class VendorInventoryController {
             updates = body.updates;
         }
 
+        // Location scope (WP-6): every row must name a variant of a product at one of a limited
+        // member's locations — one outside is answered like a variant that does not exist.
+        const scopeVariantIds = await inScopeVariantIds(vendorId, teamContextOf(req));
+        if (scopeVariantIds !== null) {
+            const allowed = new Set(scopeVariantIds);
+            const outside = (updates as Array<{ variantId: string }>).find((u) => !allowed.has(String(u.variantId)));
+            if (outside) {
+                throw createAppError(ERROR_CODES.CATALOG_VARIANT_NOT_FOUND, 404, undefined, { variantId: outside.variantId });
+            }
+        }
+
         // Execute bulk update. Rows on agency-warehoused products are NOT written —
         // they come back under `requested` as pending approvals.
         const result = await bulkUpdateService.execute(vendorId, updates, req.auth!.user._id.toString());
@@ -143,6 +158,16 @@ export class VendorInventoryController {
         const filters: any = {};
         if (query.startDate) filters.startDate = new Date(query.startDate);
         if (query.endDate) filters.endDate = new Date(query.endDate);
+
+        // Location scope (WP-6): a limited member reads only their variants' history; naming
+        // a variant outside it is a not-found.
+        const scopeVariantIds = await inScopeVariantIds(vendorId, teamContextOf(req));
+        if (scopeVariantIds !== null) {
+            if (query.variantId && !scopeVariantIds.includes(query.variantId)) {
+                throw createAppError(ERROR_CODES.CATALOG_VARIANT_NOT_FOUND, 404);
+            }
+            filters.variantIds = scopeVariantIds;
+        }
 
         const pagination = {
             page: query.page,
@@ -210,6 +235,15 @@ export class VendorInventoryController {
         const filters: any = {
             status: query.status
         };
+
+        // Location scope (WP-6), as for the history above.
+        const scopeVariantIds = await inScopeVariantIds(vendorId, teamContextOf(req));
+        if (scopeVariantIds !== null) {
+            if (query.variantId && !scopeVariantIds.includes(query.variantId)) {
+                throw createAppError(ERROR_CODES.CATALOG_VARIANT_NOT_FOUND, 404);
+            }
+            filters.variantIds = scopeVariantIds;
+        }
 
         if (query.variantId) {
             filters.variantId = query.variantId;

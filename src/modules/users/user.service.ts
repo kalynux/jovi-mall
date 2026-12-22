@@ -56,7 +56,8 @@ export class UserService {
     userId: string,
     oldPassword: string,
     newPassword: string,
-    context: { role: string; roleEntityId: string }
+    // `roleEntityId`: the person's own profile, or null for a staff member who holds none (WP-4).
+    context: { role: string; roleEntityId: string | null }
   ): Promise<{ passwordChangedAt: Date }> {
     // 1. Load user
     const user = await this.userRepo.findById(userId);

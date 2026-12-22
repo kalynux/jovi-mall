@@ -30,6 +30,8 @@ export type TimelineEventType =
     | 'entitlement.restored'         // NEW: Phase 2 - Digital entitlement restored
     | 'earnings.paused'              // The order's money was paused (EarningsPauseService)
     | 'earnings.resumed'             // ... and resumed; its hold continues where it stopped
+    | 'fulfillment.part_confirmed'   // A location confirmed its part (TEAM-ACCOUNTS-PLAN WP-6)
+    | 'fulfillment.part_cannot_fulfil' // ... or said it cannot supply it (WP-6)
     | 'system.action';
 
 export type TimelineActorType = 'vendor' | 'customer' | 'system' | 'admin';
@@ -78,6 +80,8 @@ const OrderTimelineSchema = new Schema<IOrderTimeline>({
             'entitlement.restored',
             'earnings.paused',
             'earnings.resumed',
+            'fulfillment.part_confirmed',
+            'fulfillment.part_cannot_fulfil',
             'system.action'
         ],
         required: true

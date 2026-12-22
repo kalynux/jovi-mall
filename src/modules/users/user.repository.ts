@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose';
 import { UserModel, IUser, UserStatus } from './user.model';
 import { normalizeEmailAddress } from '../../core/validation/email';
 import { normalizePhoneNumber } from '../../core/validation/phone';
@@ -39,17 +40,21 @@ export class UserRepository {
    *
    * `fields` carries the whole suspension stamp (reason, actor, timestamp) or the whole
    * clearing of it — never a fragment, so a reason cannot outlive its suspension.
+   *
+   * `session` (optional): write inside the caller's transaction — the suspension does, so the
+   * staff live-map revocations it causes commit with it (O-26).
    */
   async applyStatusChangeIfCurrent(
     userId: string,
     fromStatus: UserStatus,
     toStatus: UserStatus,
-    fields: Record<string, unknown>
+    fields: Record<string, unknown>,
+    session?: ClientSession
   ): Promise<IUser | null> {
     return await UserModel.findOneAndUpdate(
       { _id: userId, status: fromStatus },
       { $set: { status: toStatus, ...fields } },
-      { new: true }
+      { new: true, ...(session ? { session } : {}) }
     );
   }
 

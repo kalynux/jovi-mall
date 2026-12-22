@@ -65,6 +65,8 @@ function previousProposedFeeOf(p: any): number | null {
 
 import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
+import { EventLocationSpec, memberContacts, teamAudienceFor } from '../team/team-notification-fanout.service';
+import { AudienceRecipient, memberCopyKey, memberSecondaryChannel, recipientLanguage } from '../team/team-notification-audience';
 
 /**
  * Agent-driven shipment status → the agency notification situation it renders.
@@ -92,6 +94,28 @@ interface DispatchParams {
     aggregateId: string;
     idempotencyKey: string;
     context: RenderContext;
+    /**
+     * TEAM-ACCOUNTS-PLAN WP-9 (§ 3.4): the team topic — which staff members ALSO receive this —
+     * or `null` for an owner-only situation. REQUIRED at every call site (`test:team-notify`).
+     */
+    topic: AgencyTeamTopic | null;
+    /** Where the event happened, for the `depot` topic (see the fan-out service). */
+    locations?: EventLocationSpec;
+    /** The OWNER muted this situation: their copy is skipped, staff copies are not (D-3). */
+    ownerMuted?: boolean;
+}
+
+/** The agency topics (`team/domain/team-notification-topics.ts`). */
+type AgencyTeamTopic =
+    | 'shipmentAssigned' | 'deliveryFeeProposals' | 'connectionUpdated' | 'contractUpdated'
+    | 'stockRequestUpdates' | 'codDepositUpdates' | 'codLimitUpdates' | 'storageAlert'
+    | 'payoutUpdates' | 'planUpdates';
+
+/** Who one copy is delivered to — the owner, or one staff member (WP-9). */
+interface AgencyRecipient {
+    userId: string;
+    /** A verified address to email, or null (no email delivery). */
+    email: string | null;
 }
 
 /**
@@ -140,12 +164,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.request_received',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.request_received:${connectionId}:agency`,
@@ -163,12 +188,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.approved',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.approved:${connectionId}:agency:${event.occurredAt.toISOString()}`,
@@ -186,12 +212,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.rejected',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.rejected:${connectionId}:agency:${event.occurredAt.toISOString()}`,
@@ -209,12 +236,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.connectionUpdated) return;
 
             await this.dispatch({
                 situation: 'connection.reapproval_needed',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.connectionUpdated,
+                topic: 'connectionUpdated',
                 aggregateType: 'connection',
                 aggregateId: connectionId,
                 idempotencyKey: `connection.reapproval_needed:${connectionId}:agency:${event.occurredAt.toISOString()}`,
@@ -238,12 +266,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             await this.dispatch({
                 situation: 'agent_contract.request_received',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 idempotencyKey: `agent_contract.request_received:${contractId}:agency`,
@@ -261,12 +290,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             await this.dispatch({
                 situation: 'agent_contract.approved',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 idempotencyKey: `agent_contract.approved:${contractId}:agency:${event.occurredAt.toISOString()}`,
@@ -284,12 +314,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             await this.dispatch({
                 situation: 'agent_contract.rejected',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 idempotencyKey: `agent_contract.rejected:${contractId}:agency:${event.occurredAt.toISOString()}`,
@@ -316,7 +347,6 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             const lang = await this.resolveAgencyLanguage(agencyId);
 
@@ -324,6 +354,8 @@ export class AgencyNotificationEventHandler {
                 situation: 'agent_contract.status_request_raised',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 // Keyed on the REQUEST, not the contract: one contract can be
@@ -352,7 +384,6 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             const lang = await this.resolveAgencyLanguage(agencyId);
 
@@ -360,6 +391,8 @@ export class AgencyNotificationEventHandler {
                 situation: 'agent_contract.status_request_resolved',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 // A request resolves exactly once (the repository compare-and-set
@@ -395,12 +428,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             await this.dispatch({
                 situation: 'agent_contract.terms_countered',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 // Keyed on emission time: a negotiation is a sequence of counters
@@ -424,12 +458,13 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             await this.dispatch({
                 situation: 'agent_contract.terms_proposed',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 idempotencyKey: `agent_contract.terms_proposed:${proposalId}`,
@@ -451,7 +486,6 @@ export class AgencyNotificationEventHandler {
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.contractUpdated) return;
 
             const lang = await this.resolveAgencyLanguage(agencyId);
 
@@ -459,6 +493,8 @@ export class AgencyNotificationEventHandler {
                 situation: 'agent_contract.terms_resolved',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.contractUpdated,
+                topic: 'contractUpdated',
                 aggregateType: 'contract',
                 aggregateId: contractId,
                 // A proposal resolves exactly once (repository compare-and-set on
@@ -502,12 +538,13 @@ export class AgencyNotificationEventHandler {
             }
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.shipmentAssigned) return;
 
             await this.dispatch({
                 situation: 'shipment.assigned',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.shipmentAssigned,
+                topic: 'shipmentAssigned',
                 aggregateType: 'shipment',
                 aggregateId: shipmentId,
                 idempotencyKey: `shipment.assigned:${shipmentId}`,
@@ -524,12 +561,13 @@ export class AgencyNotificationEventHandler {
             const { shipmentId, agencyId, orderNumber, agentName } = event.payload;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.shipmentAssigned) return;
 
             await this.dispatch({
                 situation: 'shipment.offer.accepted',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.shipmentAssigned,
+                topic: 'shipmentAssigned',
                 aggregateType: 'shipment',
                 aggregateId: shipmentId,
                 idempotencyKey: `shipment.offer.accepted:${shipmentId}`,
@@ -556,11 +594,12 @@ export class AgencyNotificationEventHandler {
             // shipment still blocked for the same reason must not spam the agency.
             if (reason === 'cod_exposure_exceeded') {
                 const codPrefs = await this.preferenceRepo.getByAgency(agencyId);
-                if (codPrefs.preferences.codLimitUpdates === false) return;
                 await this.dispatch({
                     situation: 'shipment.assignment.cod_limit_blocked',
                     prefs: codPrefs,
                     agencyId,
+                    ownerMuted: codPrefs.preferences.codLimitUpdates === false,
+                    topic: 'codLimitUpdates',
                     aggregateType: 'shipment',
                     aggregateId: shipmentId,
                     idempotencyKey: `shipment.assignment.cod_limit_blocked:${shipmentId}`,
@@ -575,13 +614,14 @@ export class AgencyNotificationEventHandler {
             }
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.shipmentAssigned) return;
 
             const at = new Date(event.occurredAt ?? Date.now()).getTime();
             await this.dispatch({
                 situation: 'shipment.assignment.unfilled',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.shipmentAssigned,
+                topic: 'shipmentAssigned',
                 aggregateType: 'shipment',
                 aggregateId: shipmentId,
                 idempotencyKey: `shipment.assignment.unfilled:${shipmentId}:${at}`,
@@ -613,7 +653,6 @@ export class AgencyNotificationEventHandler {
             if (!situation) return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.shipmentAssigned) return;
 
             // The agent's own words, appended after a dash rather than woven into
             // the sentence: it is raw agent text and is NOT localized, so it must
@@ -626,6 +665,8 @@ export class AgencyNotificationEventHandler {
                 situation,
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.shipmentAssigned,
+                topic: 'shipmentAssigned',
                 aggregateType: 'shipment',
                 aggregateId: shipmentId,
                 idempotencyKey: `${situation}:${shipmentId}:${at}`,
@@ -648,12 +689,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.requested',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 idempotencyKey: `payout.requested:${payoutRequestId}`,
@@ -671,12 +713,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.paid',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 idempotencyKey: `payout.paid:${payoutRequestId}`,
@@ -694,12 +737,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.rejected',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 idempotencyKey: `payout.rejected:${payoutRequestId}`,
@@ -731,12 +775,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (!prefs.preferences.payoutUpdates) return;
 
             await this.dispatch({
                 situation: 'payout.transfer_failed',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: !prefs.preferences.payoutUpdates,
+                topic: 'payoutUpdates',
                 aggregateType: 'payout',
                 aggregateId: payoutRequestId,
                 /**
@@ -768,12 +813,13 @@ export class AgencyNotificationEventHandler {
             if (recipient !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.codDepositUpdates) return;
 
             await this.dispatch({
                 situation: 'cod.deposit.declared',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.codDepositUpdates,
+                topic: 'codDepositUpdates',
                 aggregateType: 'deposit',
                 aggregateId: depositId,
                 idempotencyKey: `cod.deposit.declared:${depositId}`,
@@ -807,12 +853,13 @@ export class AgencyNotificationEventHandler {
             if (recipient !== 'platform') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (!prefs.preferences.codDepositUpdates) return;
 
             await this.dispatch({
                 situation: 'cod.deposit.direct_to_platform',
                 prefs,
                 agencyId,
+                ownerMuted: !prefs.preferences.codDepositUpdates,
+                topic: 'codDepositUpdates',
                 aggregateType: 'deposit',
                 aggregateId: depositId,
                 idempotencyKey: `cod.deposit.direct_to_platform:${depositId}`,
@@ -839,12 +886,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (prefs.preferences.planUpdates === false) return; // opted out (default on)
 
             await this.dispatch({
                 situation: 'plan.expiring',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: prefs.preferences.planUpdates === false, // opted out (default on)
+                topic: 'planUpdates',
                 aggregateType: 'plan',
                 aggregateId: ownerId,
                 idempotencyKey: `plan.expiring:${ownerId}:${new Date(expiresAt).toISOString()}`,
@@ -866,12 +914,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (prefs.preferences.planUpdates === false) return;
 
             await this.dispatch({
                 situation: 'plan.expired',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: prefs.preferences.planUpdates === false,
+                topic: 'planUpdates',
                 aggregateType: 'plan',
                 aggregateId: ownerId,
                 idempotencyKey: `plan.expired:${ownerId}:${expiredPlanCode}:${event.occurredAt.toISOString().slice(0, 10)}`,
@@ -893,12 +942,13 @@ export class AgencyNotificationEventHandler {
             const { agencyId, planCode, cap, current } = event.payload;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (prefs.preferences.planUpdates === false) return;
 
             await this.dispatch({
                 situation: 'shipment.cap.exceeded',
                 prefs,
                 agencyId,
+                ownerMuted: prefs.preferences.planUpdates === false,
+                topic: 'planUpdates',
                 aggregateType: 'plan',
                 aggregateId: agencyId,
                 idempotencyKey: `shipment.cap.exceeded:${agencyId}:${event.occurredAt.toISOString().slice(0, 10)}`,
@@ -920,12 +970,13 @@ export class AgencyNotificationEventHandler {
             if (ownerType !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(ownerId);
-            if (prefs.preferences.storageAlert === false) return; // opted out (default on)
 
             await this.dispatch({
                 situation: 'storage.alert',
                 prefs,
                 agencyId: ownerId,
+                ownerMuted: prefs.preferences.storageAlert === false, // opted out (default on)
+                topic: 'storageAlert',
                 aggregateType: 'storage',
                 aggregateId: ownerId,
                 idempotencyKey: idempotencyKey ?? `agency.storage.alert:${ownerId}:${threshold}`,
@@ -964,17 +1015,20 @@ export class AgencyNotificationEventHandler {
         try {
             const {
                 requestId, recipientRole, agencyId, vendorName,
-                productTitle, sku, quantityBefore, requestedQuantity,
+                productTitle, sku, quantityBefore, requestedQuantity, productId,
             } = event.payload;
             if (recipientRole !== 'agency') return;
 
             const prefs = await this.preferenceRepo.getByAgency(agencyId);
-            if (prefs.preferences.stockRequestUpdates === false) return;
 
             await this.dispatch({
                 situation,
                 prefs,
                 agencyId,
+                ownerMuted: prefs.preferences.stockRequestUpdates === false,
+                topic: 'stockRequestUpdates',
+                // The depots holding a shelf of this product (a warehouse clerk's scope, Q-3).
+                locations: { agencyProduct: productId },
                 aggregateType: 'stock_request',
                 aggregateId: requestId,
                 idempotencyKey: `${situation}:${requestId}:agency`,
@@ -1068,12 +1122,13 @@ export class AgencyNotificationEventHandler {
         idempotencyKey: string;
     }): Promise<void> {
         const prefs = await this.preferenceRepo.getByAgency(args.agencyId);
-        if (prefs.preferences.codLimitUpdates === false) return;
         const lang = await this.resolveAgencyLanguage(args.agencyId);
         await this.dispatch({
             situation: 'shipment.cod_limit.forced',
             prefs,
             agencyId: args.agencyId,
+            ownerMuted: prefs.preferences.codLimitUpdates === false,
+            topic: 'codLimitUpdates',
             aggregateType: 'shipment',
             aggregateId: args.shipmentId,
             idempotencyKey: args.idempotencyKey,
@@ -1094,7 +1149,6 @@ export class AgencyNotificationEventHandler {
             const p = event.payload;
             if (!p?.agencyId || !p?.connectionId) return;
             const prefs = await this.preferenceRepo.getByAgency(p.agencyId);
-            if (prefs.preferences.codLimitUpdates === false) return;
             const lang = await this.resolveAgencyLanguage(p.agencyId);
             const line = p.codEnabled === false
                 ? AGENCY_VENDOR_COD_TERMS_LINE.disabled[lang]
@@ -1108,6 +1162,8 @@ export class AgencyNotificationEventHandler {
                 situation: 'connection.cod_terms_changed',
                 prefs,
                 agencyId: p.agencyId,
+                ownerMuted: prefs.preferences.codLimitUpdates === false,
+                topic: 'codLimitUpdates',
                 aggregateType: 'connection',
                 aggregateId: p.connectionId,
                 idempotencyKey: `connection.cod_terms_changed:${p.connectionId}:${new Date(event.occurredAt ?? Date.now()).getTime()}`,
@@ -1128,12 +1184,13 @@ export class AgencyNotificationEventHandler {
             const p = event.payload;
             if (!p?.agencyId) return;
             const prefs = await this.preferenceRepo.getByAgency(p.agencyId);
-            if (prefs.preferences.codLimitUpdates === false) return;
             const situation = p.pinned ? 'cod.limit.pinned' : 'cod.limit.released';
             await this.dispatch({
                 situation,
                 prefs,
                 agencyId: p.agencyId,
+                ownerMuted: prefs.preferences.codLimitUpdates === false,
+                topic: 'codLimitUpdates',
                 aggregateType: 'cod_limit',
                 aggregateId: p.agencyId,
                 idempotencyKey: `${situation}:${p.agencyId}:${new Date(event.occurredAt ?? Date.now()).getTime()}`,
@@ -1209,11 +1266,12 @@ export class AgencyNotificationEventHandler {
             const p = event.payload;
             if (!p?.agencyId || !p?.firstShipmentId) return;
             const prefs = await this.preferenceRepo.getByAgency(p.agencyId);
-            if (prefs.preferences.deliveryFeeProposals === false) return;
             await this.dispatch({
                 situation: 'combined_delivery_request.received',
                 prefs,
                 agencyId: p.agencyId,
+                ownerMuted: prefs.preferences.deliveryFeeProposals === false,
+                topic: 'deliveryFeeProposals',
                 aggregateType: 'shipment',
                 aggregateId: p.firstShipmentId,
                 idempotencyKey: `combined_delivery_request.received:${p.requestId}`,
@@ -1245,13 +1303,14 @@ export class AgencyNotificationEventHandler {
             const p = event.payload;
             if (!p?.agencyId || !p?.shipmentId) return;
             const prefs = await this.preferenceRepo.getByAgency(p.agencyId);
-            if (prefs.preferences.deliveryFeeProposals === false) return;
             const lang = await this.resolveAgencyLanguage(p.agencyId);
             const at = new Date(event.occurredAt ?? Date.now()).getTime();
             await this.dispatch({
                 situation,
                 prefs,
                 agencyId: p.agencyId,
+                ownerMuted: prefs.preferences.deliveryFeeProposals === false,
+                topic: 'deliveryFeeProposals',
                 aggregateType: 'shipment',
                 aggregateId: p.shipmentId,
                 idempotencyKey: situation === 'delivery_fee_proposal.agent_edited' || situation === 'delivery_fee_proposal.payer_edited'
@@ -1324,6 +1383,8 @@ export class AgencyNotificationEventHandler {
                 situation: 'account.closure_requested',
                 prefs,
                 agencyId: p.roleEntityId,
+                // OWNER-ONLY (§ 3.4): an account message — only the owner can confirm a closure.
+                topic: null,
                 aggregateType: 'account',
                 aggregateId: p.requestId,
                 idempotencyKey: `account.closure_requested:${p.requestId}:${occurredAtIso(event.occurredAt)}`,
@@ -1353,13 +1414,14 @@ export class AgencyNotificationEventHandler {
                     try {
                         if (!c?.agencyId || !c.contractId) continue;
                         const prefs = await this.preferenceRepo.getByAgency(c.agencyId);
-                        if (!prefs.preferences.contractUpdated) continue;
                         const lang = await this.resolveAgencyLanguage(c.agencyId);
 
                         await this.dispatch({
                             situation: 'agent_contract.ended_by_closure',
                             prefs,
                             agencyId: c.agencyId,
+                            ownerMuted: !prefs.preferences.contractUpdated,
+                            topic: 'contractUpdated',
                             aggregateType: 'contract',
                             aggregateId: c.contractId,
                             idempotencyKey: `agent_contract.ended_by_closure:${c.contractId}:${at}`,
@@ -1378,13 +1440,14 @@ export class AgencyNotificationEventHandler {
                     try {
                         if (!c?.agencyId || !c.connectionId) continue;
                         const prefs = await this.preferenceRepo.getByAgency(c.agencyId);
-                        if (!prefs.preferences.connectionUpdated) continue;
                         const lang = await this.resolveAgencyLanguage(c.agencyId);
 
                         await this.dispatch({
                             situation: 'connection.ended_by_closure',
                             prefs,
                             agencyId: c.agencyId,
+                            ownerMuted: !prefs.preferences.connectionUpdated,
+                            topic: 'connectionUpdated',
                             aggregateType: 'connection',
                             aggregateId: c.connectionId,
                             idempotencyKey: `connection.ended_by_closure:${c.connectionId}:${at}`,
@@ -1405,10 +1468,98 @@ export class AgencyNotificationEventHandler {
 
     // ─── Dispatch + delivery ─────────────────────────────────────────────────
 
+    /**
+     * TEAM-ACCOUNTS-PLAN WP-9: the OWNER's delivery is unchanged (skipped only when the owner
+     * muted the situation, exactly as the early returns used to); then the team copies.
+     */
     private async dispatch(params: DispatchParams): Promise<void> {
         const agency = await this.agencyRepo.findById(params.agencyId);
         const lang = resolveLanguage(agency);
 
+        if (!params.ownerMuted) {
+            await this.deliverToOwner(params, agency, lang);
+        }
+
+        if (agency) {
+            await this.fanOutToTeam(params, agency, lang);
+        }
+    }
+
+    /**
+     * Copy one notification to every staff member of the agency who receives its topic (§ 3.4;
+     * rules in `team/team-notification-audience.ts`). Never throws; one member's failure costs
+     * the others nothing. Same three deliveries as the vendor stack: an in-app copy
+     * (`recipientMemberId`), a push to the member's AGENCY-app devices, and — if they opted in —
+     * the agency's secondary channel at their own address, in their own language.
+     */
+    private async fanOutToTeam(params: DispatchParams, agency: IDeliveryAgency, businessLang: Language): Promise<void> {
+        if (params.topic === null) return;
+        let recipients: AudienceRecipient[];
+        try {
+            recipients = await teamAudienceFor({
+                businessType: 'agency',
+                businessId: params.agencyId,
+                topic: params.topic,
+                locations: params.locations,
+                excludeUserIds: [agency.user_id?.toString()],
+            });
+        } catch (error) {
+            console.error('[AgencyNotificationHandler] team audience lookup failed:', error);
+            return;
+        }
+
+        for (const member of recipients) {
+            try {
+                await this.deliverToMember(params, agency, businessLang, member);
+            } catch (error) {
+                console.error(`[AgencyNotificationHandler] team copy for member ${member.memberId} failed:`, error);
+            }
+        }
+    }
+
+    private async deliverToMember(
+        params: DispatchParams,
+        agency: IDeliveryAgency,
+        businessLang: Language,
+        member: AudienceRecipient
+    ): Promise<void> {
+        const lang = recipientLanguage(member.language, businessLang);
+        const contacts = member.optIn ? await memberContacts(member.userId) : null;
+        // Q-6 / § 7: the AGENCY's channel (the owner's preference row, read only), at the
+        // member's own address, and only when they opted in.
+        const channel = contacts ? memberSecondaryChannel(member.optIn, params.prefs, contacts.channels) : null;
+        const deliveredVia: AgencyDeliveryChannel[] = channel ? ['in-app', channel] : ['in-app'];
+
+        const inApp = renderAgencyInApp(params.situation, lang, params.context);
+        const action = this.resolveAction(params.situation, lang, params.context);
+
+        const copy = await this.notificationRepo.createIfNotExists({
+            agencyId: params.agencyId,
+            recipientMemberId: member.memberId,
+            type: params.situation,
+            title: inApp.title,
+            message: inApp.message,
+            aggregateType: params.aggregateType,
+            aggregateId: params.aggregateId,
+            action: action ?? undefined,
+            deliveredVia,
+            idempotencyKey: memberCopyKey(params.idempotencyKey, member.memberId)
+        });
+
+        await this.deliverPush(copy, params.situation, inApp, action, member.userId);
+        await this.deliverToSecondaryChannels(
+            copy,
+            deliveredVia,
+            params.situation,
+            lang,
+            agency,
+            params.context,
+            { userId: member.userId, email: channel === 'email' ? contacts?.email ?? null : null }
+        );
+    }
+
+    /** The owner's copy — today's delivery, byte for byte. */
+    private async deliverToOwner(params: DispatchParams, agency: IDeliveryAgency | null, lang: Language): Promise<void> {
         const deliveredVia: AgencyDeliveryChannel[] = agency
             ? await this.determineDeliveryChannels(agency, params.prefs)
             : ['in-app'];
@@ -1429,8 +1580,12 @@ export class AgencyNotificationEventHandler {
         });
 
         if (agency) {
-            await this.deliverPush(notification, params.situation, inApp, action, agency);
-            await this.deliverToSecondaryChannels(notification, deliveredVia, params.situation, lang, agency, params.context);
+            await this.deliverPush(notification, params.situation, inApp, action, agency.user_id.toString());
+            await this.deliverToSecondaryChannels(
+                notification, deliveredVia, params.situation, lang, agency, params.context,
+                // The owner: their own user, and the agency profile's email when verified.
+                { userId: agency.user_id.toString(), email: agency.email_verified && agency.email ? agency.email : null }
+            );
         }
     }
 
@@ -1439,10 +1594,10 @@ export class AgencyNotificationEventHandler {
         situation: AgencyNotificationType,
         inApp: { title: string; message: string },
         action: AgencyNotificationAction | null,
-        agency: IDeliveryAgency
+        userId: string
     ): Promise<void> {
         try {
-            const targeted = await this.fcmPushService.sendToUser(agency.user_id.toString(), {
+            const targeted = await this.fcmPushService.sendToUser(userId, {
                 title: inApp.title,
                 body: inApp.message,
                 data: {
@@ -1452,7 +1607,9 @@ export class AgencyNotificationEventHandler {
                     path: action?.path,
                     url: action?.url
                 }
-            });
+            // O-2: a business alert rings in the AGENCY app only (plus legacy devices that never
+            // named their app).
+            }, { app: 'agency' });
 
             if (targeted > 0) {
                 await this.notificationRepo.addDeliveredChannel(notification._id as any, 'push');
@@ -1508,27 +1665,29 @@ export class AgencyNotificationEventHandler {
         situation: AgencyNotificationType,
         lang: Language,
         agency: IDeliveryAgency,
-        context: RenderContext
+        context: RenderContext,
+        /** WHO receives it — the owner, or one staff member at their own address (WP-9). */
+        recipient: AgencyRecipient
     ): Promise<void> {
         const button = this.resolveButton(situation, lang, context);
 
         if (channels.includes('telegram')) {
             const content = renderAgencyChannelText(situation, 'telegram', lang, context);
             await this.attemptDelivery(notification, 'telegram', () =>
-                this.sendTelegram(agency, content, button)
+                this.sendTelegram(recipient, content, button)
             );
         }
 
         if (channels.includes('email')) {
             const content = renderAgencyChannelText(situation, 'email', lang, context);
             await this.attemptDelivery(notification, 'email', () =>
-                this.sendEmail(agency, content, button, context)
+                this.sendEmail(recipient, agency, content, button, context)
             );
         }
 
         if (channels.includes('whatsapp')) {
             await this.attemptDelivery(notification, 'whatsapp', () =>
-                this.sendWhatsApp(agency, notification, situation, lang, context)
+                this.sendWhatsApp(recipient, notification, situation, lang, context)
             );
         }
     }
@@ -1581,18 +1740,21 @@ export class AgencyNotificationEventHandler {
 
     /** Send a preformatted email notification with an optional CTA button. */
     private async sendEmail(
+        recipient: AgencyRecipient,
         agency: IDeliveryAgency,
         content: ChannelText,
         button: { label: string; url: string } | null,
         context: RenderContext
     ): Promise<void> {
-        if (!agency.email_verified || !agency.email) return;
+        // The owner's address is the agency profile's VERIFIED email; a member's is their own
+        // login email. `null` = nothing to send to (the owner's unverified case, as before).
+        if (!recipient.email) return;
 
         // Business name lives on the Magazin (source of truth).
         const agencyName = (await this.magazinRepo.findNameByAgencyId(agency._id.toString())) ?? agency.display_name ?? '';
 
         await this.mailService.send({
-            to: agency.email,
+            to: recipient.email,
             subject: content.subject,
             template: 'agency-notification',
             type: 'SYSTEM',
@@ -1609,7 +1771,7 @@ export class AgencyNotificationEventHandler {
 
     /** Send a preformatted Telegram notification with an optional inline URL button. */
     private async sendTelegram(
-        agency: IDeliveryAgency,
+        recipient: AgencyRecipient,
         content: ChannelText,
         button: { label: string; url: string } | null
     ): Promise<void> {
@@ -1618,7 +1780,7 @@ export class AgencyNotificationEventHandler {
         const message = toTelegramNotificationBody(content.subject, content.body);
 
         const result = await this.telegramService.send({
-            userId: agency.user_id.toString(),
+            userId: recipient.userId,
             message,
             button: button ?? undefined,
             parseMode: 'HTML'
@@ -1638,7 +1800,7 @@ export class AgencyNotificationEventHandler {
      * inside-window/outside-window logic as VendorNotificationEventHandler.sendWhatsApp.
      */
     private async sendWhatsApp(
-        agency: IDeliveryAgency,
+        recipient: AgencyRecipient,
         notification: IAgencyNotification,
         situation: AgencyNotificationType,
         lang: Language,
@@ -1652,7 +1814,7 @@ export class AgencyNotificationEventHandler {
         // The address comes from the connections store now, not from a `wa`
         // sub-document on the role entity. One person, one WhatsApp number,
         // whichever role this notification is for.
-        const connection = await connectionService.getConnection(agency.user_id, 'whatsapp');
+        const connection = await connectionService.getConnection(recipient.userId, 'whatsapp');
         if (!connection) return;
 
         const waPhoneId = connection.external_id;

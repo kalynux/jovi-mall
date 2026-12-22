@@ -27,7 +27,7 @@ export class DeviceTokenController {
                 userId as any,
                 body.token,
                 body.platform,
-                { userAgent: body.userAgent }
+                { userAgent: body.userAgent, app: body.app ?? null }
             );
 
             res.json({
@@ -35,6 +35,7 @@ export class DeviceTokenController {
                 data: {
                     id: device._id.toString(),
                     platform: device.platform,
+                    app: device.app ?? null,
                     lastUsedAt: device.lastUsedAt.toISOString()
                 },
                 message: 'Device registered for push notifications'

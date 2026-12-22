@@ -222,6 +222,15 @@ ReviewSchema.index({ subject_type: 1, subject_id: 1, status: 1, createdAt: -1 },
  */
 ReviewSchema.index({ status: 1, createdAt: 1 }, { name: 'review_moderation_queue' });
 
+/**
+ * The seller's list of reviews of its products (TEAM-ACCOUNTS-PLAN WP-8): one vendor's published
+ * product reviews, newest first. Built by `migrate:team-insights-indexes` under this name.
+ */
+ReviewSchema.index(
+  { target_vendor_id: 1, subject_type: 1, status: 1, createdAt: -1 },
+  { name: 'review_by_vendor_product' },
+);
+
 /** "My reviews", for every author role. */
 ReviewSchema.index({ author_user_id: 1, createdAt: -1 }, { name: 'review_by_author' });
 

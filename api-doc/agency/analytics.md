@@ -66,6 +66,30 @@ collection for cash on delivery.
 A cash-on-delivery shipment that comes back **earns nothing**. No cash was collected, so nothing
 is credited. See [earnings.md](./earnings.md).
 
+## Team members: money parts need `money.read` (team accounts, 2026-11-28)
+
+The route needs the team permission **`analytics.read`** (the owner always has it). The money
+parts are returned only to a session that also holds **`money.read`** — the owner always does.
+`meta.view` says which you got:
+
+- **`"view": "full"`** — the response above.
+- **`"view": "activity"`** — no `cod`, no `payouts`, `earnings` reduced to `deliveriesCredited`,
+  and each `perAgent` row reduced to `{ agentId, name, deliveriesCredited }`:
+
+```json
+{
+  "success": true,
+  "data": {
+    "earnings": { "deliveriesCredited": 84 },
+    "deliveries": { "delivered": 80, "returned": 3, "failed": 5 },
+    "perAgent": [{ "agentId": "…", "name": "Paul N.", "deliveriesCredited": 31 }]
+  },
+  "meta": { "from": "2026-09-01", "to": "2026-09-30", "timezone": "Africa/Douala", "computedAt": "…", "currency": "XAF", "view": "activity" }
+}
+```
+
+Deliveries are never limited by depot, so a depot-limited member sees every delivery here.
+
 ## Errors
 
 `400 ANALYTICS_INVALID_DATE_RANGE`, `400 ANALYTICS_DATE_RANGE_EXCEEDED` and `400 ANALYTICS_UNSUPPORTED_TIMEZONE`, the same as the vendor analytics.

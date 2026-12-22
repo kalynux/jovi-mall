@@ -224,6 +224,41 @@ Administrative staff keep full visibility:
 There is deliberately **no admin un-suspend** for this reason. The admin remedy is to assign a
 bigger plan.
 
+## 6. Team seats (2026-11, TEAM-ACCOUNTS-PLAN WP-3) — a third axis
+
+**Applies to:** vendor dashboard · agency dashboard · admin dashboard. **Wire change:** one new
+plan field, additive (`max_team_members` on the admin plan API, `maxTeamMembers` on the public
+plan DTO — `public/README.md`).
+
+Every plan now carries **`max_team_members`**: how many staff the owner may have. A seat is held
+by every **active or suspended** team member and by every invitation that has **not expired**; the
+owner holds none. ⚠ **`0` means no staff, and the value is never `null`** — there is no
+"unlimited", unlike `max_active_products`. Seeded: sellers and agencies **3 / 10 / 50**, providers
+**1 / 3 / 10** (free → middle → top tier), agents 0.
+
+On every plan change — and when an administrator edits the limit in place — the same recount runs
+for seats, with the same rules as products:
+
+- **pending invitations go first**, newest first: an invitation over the limit is cancelled
+  (status `removed`, end reason `invite_revoked_quota`). It does **not** come back on an
+  upgrade — the owner invites again;
+- then members, **oldest `joined_at` first**, keep their seats up to the limit; every other
+  **active** member is **suspended** with suspension reason `plan_quota` — never removed, and
+  they keep their roles, scope and history;
+- members suspended **by the owner or by an administrator are never touched**, but they still
+  occupy a seat (so they push a newer member out instead);
+- an **upgrade** (or a seat freed by removing someone) brings `plan_quota` suspensions back,
+  **oldest first**, while there is room — automatically, with no button to press.
+
+Every one of these writes a row to the member's history (`quota_suspended`, `quota_restored`, or
+`invite_revoked` with `reason: "invite_revoked_quota"`), attributed to the **system**, not a
+person.
+
+**What to show an owner whose staff were suspended this way:** *"Your plan allows N staff.
+Upgrade to bring them back."* Removing another member also frees a seat (the next-oldest
+`plan_quota` suspension returns, at the latest on the nightly sweep). The exact team-member wire
+names are the team API's (WP-4, `vendor/` and `agency/` team docs), not this file's.
+
 ## What has NOT changed
 
 - No endpoint changed its path, method, or response envelope.

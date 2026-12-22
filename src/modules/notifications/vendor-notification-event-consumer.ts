@@ -31,6 +31,8 @@ export function initializeVendorNotificationEventConsumers(): void {
     eventBus.subscribe('order.created', handler.handleOrderCreated.bind(handler));
     eventBus.subscribe('order.prepayment.received', handler.handleOrderPrepaymentReceived.bind(handler));
     eventBus.subscribe('order.cancelled', handler.handleOrderCancelled.bind(handler));
+    // TEAM-ACCOUNTS-PLAN WP-9: a location of a mixed order cannot fulfil its part (WP-6 publishes it).
+    eventBus.subscribe('order.part_cannot_fulfil', handler.handleOrderPartCannotFulfil.bind(handler));
     eventBus.subscribe('booking.created', handler.handleBookingCreated.bind(handler));
     eventBus.subscribe('booking.cancelled', handler.handleBookingCancelled.bind(handler));
     // Appointment moves (2026-10-26, D-8/D-9): each handler filters to the moves the SHOP did not make.

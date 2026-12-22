@@ -67,6 +67,16 @@ export const MODELS = Object.freeze({
   // An administrator's request to close ONE role of a user, awaiting that user's
   // confirmation — ADR-A10, modules/role-closure.
   ROLE_CLOSURE_REQUEST: 'RoleClosureRequest',
+  // Team accounts (modules/team): the people working inside one vendor or agency
+  // business, the business's own custom roles, the append-only record of who had
+  // access when (kept), and who did what (12-month TTL).
+  TEAM_MEMBER: 'TeamMember',
+  TEAM_ROLE: 'TeamRole',
+  TEAM_MEMBER_EVENT: 'TeamMemberEvent',
+  TEAM_ACTIVITY: 'TeamActivity',
+  // Single-use sign-in secrets (modules/auth): the workspace ticket and the cross-app
+  // handoff code. Stored hashed, minutes-long, redeemed by an atomic find-and-delete.
+  AUTH_ONE_TIME_CODE: 'AuthOneTimeCode',
   FILE: 'File',
   FILE_REFERENCE: 'FileReference',
   FILE_CLEANUP_AUDIT: 'FileCleanupAudit',
@@ -197,6 +207,8 @@ export const MODELS = Object.freeze({
   // deleted (their collections are kept in COLLECTIONS below — wi-admin copies that map and the
   // old rows are not dropped). Finished days of vendor MONEY, read from the earnings allocations.
   VENDOR_MONEY_DAILY: 'VendorMoneyDaily',
+  // TEAM-ACCOUNTS-PLAN WP-8: finished days of SALES per location, for location-limited staff.
+  VENDOR_LOCATION_SALES_DAILY: 'VendorLocationSalesDaily',
 
   // Notifications
   VENDOR_NOTIFICATION: 'VendorNotification',
@@ -351,6 +363,11 @@ export const COLLECTIONS = Object.freeze({
   COMBINED_DELIVERY_REQUEST: 'combined_delivery_requests',
   DELIVERY_FEE_REFUND: 'delivery_fee_refunds',
   ROLE_CLOSURE_REQUEST: 'role_closure_requests',
+  TEAM_MEMBER: 'team_members',
+  TEAM_ROLE: 'team_roles',
+  TEAM_MEMBER_EVENT: 'team_member_events',
+  TEAM_ACTIVITY: 'team_activity',
+  AUTH_ONE_TIME_CODE: 'auth_one_time_codes',
   FILE: 'files',
   FILE_REFERENCE: 'file_references',
   FILE_CLEANUP_AUDIT: 'file_cleanup_audit',
@@ -430,6 +447,7 @@ export const COLLECTIONS = Object.freeze({
   VENDOR_DAILY_METRICS: 'vendor_daily_metrics',
   VENDOR_VARIANT_DAILY_METRICS: 'vendor_variant_daily_metrics',
   VENDOR_MONEY_DAILY: 'vendor_money_daily',
+  VENDOR_LOCATION_SALES_DAILY: 'vendor_location_sales_daily',
 
   // Notifications
   VENDOR_NOTIFICATION: 'vendor_notifications',

@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { MobileAuthController } from '../controllers/mobile-auth.controller';
 import { requireAuth } from '../../../api/middlewares/auth.middleware';
+import { buildWorkspaceAuthHandlers } from '../controllers/workspace-auth.controller';
+import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
 
 /**
  * Mobile auth routes, mounted at `/api/auth/mobile/*`.
@@ -44,5 +46,17 @@ router.post('/refresh', MobileAuthController.refresh);
 // ─── Authenticated ───────────────────────────────────────────────────────────
 router.get('/auth-me/:role', requireAuth, MobileAuthController.authMe);
 router.post('/add-role', requireAuth, MobileAuthController.addRole);
+
+/**
+ * Workspaces (TEAM-ACCOUNTS-PLAN § WP-5), delivered as `/mobile/login` delivers: the pair in
+ * `data.tokens`, NO cookie. The handlers live in `workspace-auth.controller.ts` with a `'mobile'`
+ * delivery, so `mobile-auth.controller.ts` still contains no cookie code at all.
+ * `workspace` / `handoff/redeem` are public (the secret is the credential, strict bucket).
+ * `switch-workspace` declares `requirePermission.personal()` (sign-in plumbing is personal).
+ */
+const workspaceHandlers = buildWorkspaceAuthHandlers('mobile');
+router.post('/workspace', workspaceHandlers.redeemTicket);
+router.post('/handoff/redeem', workspaceHandlers.redeemHandoff);
+router.post('/switch-workspace', requireAuth, requirePermission.personal(), workspaceHandlers.switchWorkspace);
 
 export const mobileAuthRoutes = router;

@@ -186,6 +186,12 @@ export interface IAgencyNotification extends Document {
     isRead: boolean;
     readAt: Date | null;
     idempotencyKey: string;
+    /**
+     * Whose copy this is (TEAM-ACCOUNTS-PLAN WP-9): `null` = the agency OWNER's (every row
+     * written before team accounts, where the field is absent, reads the same); otherwise the
+     * `team_members._id` of the staff member it was fanned out to. See `team/inbox-recipient.ts`.
+     */
+    recipientMemberId: mongoose.Types.ObjectId | null;
     createdAt: Date;
 }
 
@@ -308,7 +314,9 @@ const AgencyNotificationSchema = new Schema<IAgencyNotification>(
         },
         isRead: { type: Boolean, default: false, required: true },
         readAt: { type: Date, default: null },
-        idempotencyKey: { type: String, required: true, unique: true, index: true }
+        idempotencyKey: { type: String, required: true, unique: true, index: true },
+        // No backfill: an absent field matches `recipientMemberId: null` (the owner).
+        recipientMemberId: { type: Schema.Types.ObjectId, ref: MODELS.TEAM_MEMBER, default: null }
     },
     {
         timestamps: { createdAt: true, updatedAt: false }
@@ -325,6 +333,12 @@ AgencyNotificationSchema.pre('save', function (next) {
 
 AgencyNotificationSchema.index({ agencyId: 1, createdAt: -1 });
 AgencyNotificationSchema.index({ agencyId: 1, isRead: 1 });
+// Each recipient's inbox (the owner's is `recipientMemberId: null`). Built by
+// `migrate:team-scope-indexes` (autoIndex is off in production) — the name is mirrored there.
+AgencyNotificationSchema.index(
+    { agencyId: 1, recipientMemberId: 1, isRead: 1 },
+    { name: 'agency_notification_recipient_inbox' }
+);
 
 export const AgencyNotificationModel =
     (mongoose.models.AgencyNotification as mongoose.Model<IAgencyNotification>) ||

@@ -1,6 +1,7 @@
 import { Types, PipelineStage } from 'mongoose';
 import { VendorCustomerModel, IVendorCustomer } from '../models/vendor-customer.model';
 import { COLLECTIONS } from '../../../core/database/collections';
+import { buildSearchRegex } from '../../../core/utils/regex.util';
 
 function escapeRegex(input: string): string {
     return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -100,6 +101,46 @@ export class VendorCustomerRepository {
             rows: (facet.data ?? []) as VendorCustomerListRow[],
             total: facet.totalCount?.[0]?.count ?? 0
         };
+    }
+
+    /**
+     * TEAM-ACCOUNTS-PLAN WP-8: the relation rows (+ joined profile) of exactly these customers,
+     * with the same search / flag filters as {@link paginateForList} — for a location-limited
+     * member, whose figures are computed from in-scope orders and sorted in memory. Unpaginated:
+     * the id list is already that member's customers.
+     */
+    async listForCustomers(
+        vendorId: string,
+        customerIds: string[],
+        opts: { search?: string; flagId?: string }
+    ): Promise<VendorCustomerListRow[]> {
+        const ids = customerIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+        if (ids.length === 0) return [];
+        const match: Record<string, unknown> = {
+            vendor_id: new Types.ObjectId(vendorId),
+            customer_id: { $in: ids },
+            deletedAt: null
+        };
+        if (opts.flagId && Types.ObjectId.isValid(opts.flagId)) {
+            match.flag_ids = new Types.ObjectId(opts.flagId);
+        }
+        const pipeline: PipelineStage[] = [
+            { $match: match },
+            {
+                $lookup: {
+                    from: COLLECTIONS.CUSTOMER,
+                    localField: 'customer_id',
+                    foreignField: '_id',
+                    as: 'customer'
+                }
+            },
+            { $unwind: { path: '$customer', preserveNullAndEmptyArrays: true } }
+        ];
+        if (opts.search) {
+            const rx = buildSearchRegex(opts.search);
+            pipeline.push({ $match: { $or: [{ 'customer.name': rx }, { 'customer.email': rx }] } });
+        }
+        return (await VendorCustomerModel.aggregate(pipeline)) as VendorCustomerListRow[];
     }
 
     /**

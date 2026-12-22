@@ -29,7 +29,17 @@ export type TrackingEventType =
   // revoked went on streaming their position and go on being broadcast. Nothing else
   // closed that gap: `visible-agents` does not consult the flag either, so even
   // geo-tracker's revocation sweep kept every watcher.
-  | 'agent.tracking_allow_changed';
+  | 'agent.tracking_allow_changed'
+  // Team accounts (TEAM-ACCOUNTS-PLAN D-10, WP-11b): one agency STAFF session lost tracking
+  // access — removed, suspended (owner, administrator, plan quota), left, lost `tracking.view`,
+  // or the account closed. About a VIEWER, not an agent or a shipment: it carries
+  // `viewer_user_id` + `viewer_team_member_id` and none of the shipment verdicts, and the
+  // dispatcher sends it with its own five-key body. geo-tracker drops every watcher of that
+  // (user, tm) pair with `authorization_expired` and clears its permission cache.
+  //
+  // ⚠ geo-tracker accepts an UNKNOWN type with a 204 and marks it processed, so this producer
+  // must never reach a geo-tracker older than its consumer (geo-tracker `afe5497`, WP-11a).
+  | 'viewer.revoked';
 
 /** Agent shipment action kind (Phase 6). */
 export type AgentActionKind = 'pickup' | 'delivery' | 'return' | 'cancel';
@@ -94,6 +104,18 @@ export interface ITrackingOutbox extends Document {
   // outcome: jovi-mall owns whether the shipment is over, and this event does not say.
   tracking_allowed: boolean | null;
 
+  // ─── the viewer whose staff session lost access (team accounts, WP-11b) ─
+  //
+  // Populated only for `viewer.revoked`; null everywhere else. BOTH are required by geo-tracker
+  // for that type (a missing one is a 400, so the row retries and then parks as `failed`). The
+  // pair, never the user alone: the same person keeps every socket opened as an owner, a
+  // customer or another business's staff, and those carry no `tm` or a different one.
+  //
+  // `viewer_user_id`        the person's `users._id`.
+  // `viewer_team_member_id` the `team_members._id` — the `tm` claim of the revoked session.
+  viewer_user_id: string | null;
+  viewer_team_member_id: string | null;
+
   // Agent-action audit fields (Phase 6). Populated only for `agent.action`
   // events; null otherwise.
   action: AgentActionKind | null;
@@ -132,6 +154,9 @@ const TrackingOutboxSchema = new Schema<ITrackingOutbox>(
     shipment_terminal: { type: String, default: null },
     agent_has_active_shipment: { type: Boolean, default: null },
     tracking_allowed: { type: Boolean, default: null },
+    // `viewer.revoked` only (WP-11b). Additive and unindexed, like `request_id`.
+    viewer_user_id: { type: String, default: null },
+    viewer_team_member_id: { type: String, default: null },
     action: { type: String, default: null },
     outcome: { type: String, default: null },
     actor_role: { type: String, default: null },

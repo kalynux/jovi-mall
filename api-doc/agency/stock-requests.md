@@ -344,3 +344,12 @@ There is no notification for `withdrawn`.
   activation gate rejects. See [Inventory](./inventory.md).
 - **A pending request shows on the inventory row** as
   `catalogStock.pendingRequest`, so the SKU list is a viable entry point to this flow.
+
+---
+
+## Team members limited to depots (2026-11-27, TEAM-ACCOUNTS-PLAN WP-6)
+
+A member limited to some depots sees and answers only requests on products this agency stores at
+those depots: `GET /` lists only those; `GET|POST /:id…` on another → `404 STOCK_REQUEST_NOT_FOUND`;
+`POST /` for a product stored elsewhere → `404 INVENTORY_PRODUCT_NOT_STORED_HERE`. See
+[Inventory](./inventory.md) § Team members limited to depots.

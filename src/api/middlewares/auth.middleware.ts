@@ -14,6 +14,10 @@ import { identityRateLimiter } from '../rate-limit/rate-limit.middleware';
 import { getJwtSecret } from '../../config/secrets.config';
 import { isTokenPredatingPasswordChange } from '../../core/auth/password-epoch';
 import { isSessionCapReached, resolveAuthTime } from '../../core/auth/session-cap';
+import { logger } from '../../core/logging';
+// Direct file imports, never the team barrel's services: this module sits under every route.
+import { TeamContext, ownerTeamContext } from '../../modules/team/domain/team-context.types';
+import { teamSessionService } from '../../modules/team/services/team-session.service';
 
 // Module-level singletons
 const userRepo = new UserRepository();
@@ -50,6 +54,12 @@ export interface AuthUserPayload {
    * their own `iat`.
    */
   auth_time?: number;
+  /**
+   * The team-member id of a STAFF session (TEAM-ACCOUNTS-PLAN § 3.6) — absent on every owner
+   * session. Read only after the signature is verified; `teamSessionService.resolve` then
+   * proves the row belongs to this user and this role before anything trusts it.
+   */
+  tm?: string;
 }
 
 declare global {
@@ -70,6 +80,15 @@ declare global {
          * read it and COPY it — see `AuthService.authMe`.
          */
         auth_time?: number;
+        /**
+         * Who this session acts as inside the business (TEAM-ACCOUNTS-PLAN § 3.6). `requireAuth`
+         * ALWAYS sets it: the owner context for a token with no `tm` claim (every permission of
+         * the business type — today's behaviour), the member's resolved context otherwise.
+         *
+         * Optional in the type only because `requireAdminCaller` synthesises a `req.auth` with no
+         * team behind it. Readers treat absent as the owner — `ownerTeamContext(req.auth.role)`.
+         */
+        team?: import('../../modules/team/domain/team-context.types').TeamContext;
       };
       // Deprecated aliases kept for backward compatibility
       user?: import('../../modules/users/user.model').IUser;
@@ -283,8 +302,31 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
    */
   let entity = null;
   const role = payload.role;
+  let team: TeamContext = ownerTeamContext(role);
 
-  if (role === 'customer') entity = await customerRepo.findByUserId(user.id);
+  /**
+   * A STAFF session (TEAM-ACCOUNTS-PLAN § WP-5): the token carries `tm`, a `team_members._id`.
+   *
+   * The row is loaded on every request — that is what makes suspension and removal effective on
+   * the member's NEXT request with no token blacklist. `resolve` refuses a row that does not
+   * exist, belongs to someone else, or is of the other business type than `payload.role`
+   * (`401 AUTH_TEAM_SESSION_INVALID`), and a suspended / removed one (`403`). It loads the
+   * business BY ID — the member holds no vendor / agency profile of their own — and the entity
+   * checks below then run UNCHANGED, so a closed role or a suspended vendor refuses its staff
+   * exactly as it refuses its owner. `role_entity` is the business, so every
+   * `req.auth.role_entity._id` scoping in the service keeps working for staff.
+   *
+   * No `tm` → the owner path below, byte-for-byte today's, with the owner context attached.
+   */
+  if (payload.tm !== undefined) {
+    try {
+      const staff = await teamSessionService.resolve(String(user._id), role, payload.tm);
+      entity = staff.business as any;
+      team = staff.context;
+    } catch (error) {
+      return next(error);
+    }
+  } else if (role === 'customer') entity = await customerRepo.findByUserId(user.id);
   else if (role === 'vendor') entity = await vendorRepo.findByUserId(user.id);
   else if (role === 'agency') entity = await agencyRepo.findByUserId(user.id);
   else if (role === 'agent') entity = await agentRepo.findByUserId(user.id);
@@ -342,7 +384,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   // `auth_time` carries D-9's fallback already applied, so the two re-issue routes behind
   // this middleware copy one number and never repeat the fallback logic. Non-null by
   // construction: `isSessionCapReached` above refuses any payload it cannot date.
-  req.auth = { user, role, role_entity: entity, auth_time: resolveAuthTime(payload)! };
+  req.auth = { user, role, role_entity: entity, auth_time: resolveAuthTime(payload)!, team };
 
   // Backward compatibility aliases
   req.user = user;
@@ -361,11 +403,21 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
    * `'platform'` distinguishes this id's namespace from an administrator's — see
    * `core/types/actor-source.types.ts` for why a cross-database join cannot exist.
    */
+  /**
+   * For a STAFF session the actor is the staff member (`user._id` is theirs) and `profileId` is
+   * the business they act for. The name is left out rather than taken from the entity: the
+   * entity is the business, whose `display_name` is the OWNER, and a log line naming the owner
+   * for a staff member's write is exactly the misattribution the actor stamp exists to prevent.
+   * `actorFromRequest` reads `req.auth.user` too, so every `*_by_user_id` written behind this
+   * middleware names the staff member without any caller changing.
+   */
   stampContextActor(String(user._id), 'platform', {
     role,
-    name: logNameOf(role, entity),
+    name: team.isOwner ? logNameOf(role, entity) : null,
     profileId: entity?._id ? String(entity._id) : null,
   });
+
+  if (!team.isOwner) installUndeclaredWriteDetector(req, res, team);
 
   /**
    * Layer B — the per-role rate limit.
@@ -383,6 +435,42 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
    */
   return identityRateLimiter(req, res, next);
 };
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * The runtime belt-and-braces behind WP-1's route declarations (TEAM-ACCOUNTS-PLAN § WP-1).
+ *
+ * `requirePermission(…)` / `.ownerOnly()` / `.personal()` set `res.locals.teamDeclared = true`.
+ * A STAFF write that finished 2xx without one reached a handler nobody decided a permission for —
+ * the source scan in `test:team` should have caught it, and this is what says so in production
+ * when it did not. It refuses nothing: the response has already been sent, and turning an
+ * undeclared route into a refusal at runtime would be a behaviour change nobody reviewed.
+ *
+ * A logged warning only, deliberately not a Prometheus counter: the metrics registry
+ * (`modules/system/metrics/metrics.ts`) is guarded by `test:system`'s cardinality rules and is
+ * not this package's file. `teamUndeclaredWrite: true` is the field to search the log sink for.
+ * Owner sessions never install it — they pass every declaration by construction.
+ */
+function installUndeclaredWriteDetector(req: Request, res: Response, team: TeamContext): void {
+  res.on('finish', () => {
+    if (READ_METHODS.has(req.method.toUpperCase())) return;
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    if (res.locals?.teamDeclared === true) return;
+    logger().warn(
+      {
+        teamUndeclaredWrite: true,
+        method: req.method,
+        // `originalUrl`, not `baseUrl + path`: by `finish` Express has already restored the
+        // router-relative fields. The query string is cut — it is not part of the route.
+        path: req.originalUrl.split('?')[0],
+        statusCode: res.statusCode,
+        memberId: team.memberId,
+      },
+      'A staff session completed a write on a route with no team permission declaration',
+    );
+  });
+}
 
 export const requireRole = (allowedRoles: string[]) => {
   return (req: Request, res: Response, next: NextFunction) => {

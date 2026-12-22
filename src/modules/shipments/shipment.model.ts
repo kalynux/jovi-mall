@@ -534,6 +534,23 @@ export interface IShipment extends Document {
    * no limit was ever overridden.
    */
   cod_limit_force?: IShipmentCodLimitForce | null;
+  /**
+   * Where this shipment goes and where it is collected, as FILTER fields for the agency's
+   * list (TEAM-ACCOUNTS-PLAN WP-7): the customer's region, the region of every pickup, and
+   * the agency depots it is collected from. Canonical region KEYS (`centre`, `far_north`)
+   * and real depot ids — a null `agency_address_id` on the order item is resolved to the
+   * primary depot before it is written.
+   *
+   * Computed in ONE place, `domain/shipment-regions.ts`, at creation (checkout, the change
+   * of agency) and again whenever the shipment's items change. A snapshot for filtering,
+   * never an address: the agent is routed from the order and the live depot record.
+   *
+   * Absent on shipments created before 2026-11-16 — there is no backfill, so those match
+   * no region or depot filter. Readers treat absent as null / empty.
+   */
+  dropoff_region?: string | null;
+  pickup_regions?: string[];
+  pickup_depot_ids?: mongoose.Types.ObjectId[];
   items: IShipmentItem[];
   created_at: Date;
   updated_at: Date;
@@ -779,6 +796,11 @@ const ShipmentSchema = new Schema<IShipment>({
     ),
     default: null,
   },
+  // The agency's region / depot filters (WP-7) — see IShipment.dropoff_region. Written by
+  // `domain/shipment-regions.ts` only; indexed below.
+  dropoff_region: { type: String, default: null, trim: true, lowercase: true },
+  pickup_regions: { type: [String], default: [] },
+  pickup_depot_ids: { type: [Schema.Types.ObjectId], default: [] },
   items: [{
     order_item_id: { type: Schema.Types.ObjectId, required: true },
     product_id: { type: Schema.Types.ObjectId, ref: MODELS.PRODUCT, required: true },
@@ -821,6 +843,18 @@ ShipmentSchema.index({ created_at: -1 });                 // the unfiltered admi
 ShipmentSchema.index({ status: 1, created_at: -1 });      // status filter + default sort
 ShipmentSchema.index({ agency_id: 1, created_at: -1 });   // one agency's, newest first
 ShipmentSchema.index({ agent_id: 1, created_at: -1 });    // one agent's, newest first
+
+// ── The agency's region filters (TEAM-ACCOUNTS-PLAN WP-7) ───────────────────
+// `GET /api/agency/shipments?dropoffRegion=` / `?pickupRegion=`: one agency's shipments in a
+// region, newest first. The second is MULTIKEY (`pickup_regions` is an array) — a shipment
+// is found under each of its pickups' regions, which is the "any pickup matches" rule.
+// Built in production by `npm run migrate:shipment-region-indexes` (autoIndex is off there).
+//
+// No index for `?depot=`: it narrows the `{ agency_id, created_at }` scan above, and an
+// agency has a handful of depots — a third multikey B-tree here would cost every write to
+// save a filter over one agency's rows.
+ShipmentSchema.index({ agency_id: 1, dropoff_region: 1, created_at: -1 });
+ShipmentSchema.index({ agency_id: 1, pickup_regions: 1, created_at: -1 });
 
 // No index is added for the tracking-number search: wi-admin anchors that regex (`^`) and
 // leaves it case-SENSITIVE precisely so the partial-unique index above serves it. An

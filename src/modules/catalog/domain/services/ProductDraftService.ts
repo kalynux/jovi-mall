@@ -6,6 +6,7 @@ import { Product } from '../../repositories/mappers/product.mapper';
 import { SlugService } from './SlugService';
 import { FileReferenceService } from './media/FileReferenceService';
 import { assertProductImageLimit } from './media/image-limits';
+import { DeliveryConfigPatch, mergeDeliveryConfig } from './delivery-config.merge';
 import {
   categoryResolutionService,
   CategoryResolutionService,
@@ -30,6 +31,12 @@ export interface CreateProductInput {
   seoTitle?: string;
   seoDescription?: string;
   fileIds?: string[];
+  /**
+   * Where a PHYSICAL draft starts (owner decision O-9, TEAM-ACCOUNTS-PLAN WP-6): set only for a
+   * location-limited team member, from their first location (`draftPickupForScope`). Absent =
+   * today's behaviour — no pickup until the vendor chooses one. Ignored on other types.
+   */
+  delivery?: DeliveryConfigPatch;
 }
 
 /**
@@ -93,6 +100,10 @@ export class ProductDraftService {
       vectorisationEnabled: false,
       vectorisationStatus: 'not_started',
       vectorisedDataId: null,
+      // Persisted (snake_case) shape, as the simple editor writes it; physical only.
+      ...(input.delivery && input.type === 'physical'
+        ? { delivery: mergeDeliveryConfig(undefined, input.delivery) as unknown as Product['delivery'] }
+        : {}),
     };
 
     const product = await this.productRepository.create(productData);

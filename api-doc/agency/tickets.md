@@ -40,6 +40,16 @@ Authorization: Bearer <access_token>
 > applies no transform. **Key on `id`**: it is the only identifier present on all of them. A
 > client that keys on `_id` reads `undefined` the first time it patches a ticket.
 
+## ⭐ Staff sessions (team accounts, 2026-11-29 — TEAM-ACCOUNTS-PLAN WP-9)
+
+Same rule as [vendor tickets](../vendor/tickets.md#-staff-sessions-team-accounts-2026-11-29--team-accounts-plan-wp-9),
+for the agency. A staff member with `tickets.manage` lists **the agency's tickets** (its owner
+follows them as the agency), not only those they follow; the owner's list is unchanged.
+Deliveries are never location-limited for agency staff (Q-3), so `ORDER` / `SHIPMENT` tickets are
+visible to every such member; a `PRODUCT` ticket is visible to a depot-limited member only when the
+product has a shelf at one of their depots. A miss on any `/:id…` / `/:ticketId…` route is `404
+TICKET_NOT_FOUND`. A staff member's new ticket adds the owner as a follower (`business_party`).
+
 ## Endpoints
 
 ### POST /api/agency/tickets

@@ -105,6 +105,25 @@ export interface StockLevelFilters {
   vendorId?: string;
   /** Free-text over variant SKU and product title. */
   search?: string;
+  /**
+   * A location-limited team member's depots (TEAM-ACCOUNTS-PLAN WP-6). `null` / absent = every
+   * depot. Otherwise only rows at these depots — never `unassigned` ones, whose depot is gone.
+   */
+  scopeLocationIds?: string[] | null;
+}
+
+/** Apply `locationId` and the team scope to a `$match` (WP-6). Pure. */
+export function applyLocationFilters(match: Record<string, unknown>, filters: StockLevelFilters): void {
+  const scope = filters.scopeLocationIds;
+  if (filters.locationId === 'unassigned') {
+    match.location_id = scope ? { $in: [] } : null;
+  } else if (filters.locationId) {
+    match.location_id = scope && !scope.includes(filters.locationId)
+      ? { $in: [] }
+      : new Types.ObjectId(filters.locationId);
+  } else if (scope) {
+    match.location_id = { $in: scope.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id)) };
+  }
 }
 
 export interface StockLevelPage {
@@ -135,11 +154,7 @@ export class AgencyStockLevelRepository {
       agency_id: new Types.ObjectId(agencyId),
       deletedAt: null,
     };
-    if (filters.locationId === 'unassigned') {
-      match.location_id = null;
-    } else if (filters.locationId) {
-      match.location_id = new Types.ObjectId(filters.locationId);
-    }
+    applyLocationFilters(match, filters);
     if (filters.vendorId) match.vendor_id = new Types.ObjectId(filters.vendorId);
 
     const pipeline: PipelineStage[] = [{ $match: match }, ...CATALOG_JOIN_STAGES];
@@ -303,11 +318,7 @@ export class AgencyStockLevelRepository {
       agency_id: new Types.ObjectId(agencyId),
       deletedAt: null,
     };
-    if (filters.locationId === 'unassigned') {
-      match.location_id = null;
-    } else if (filters.locationId) {
-      match.location_id = new Types.ObjectId(filters.locationId);
-    }
+    applyLocationFilters(match, filters);
     if (filters.vendorId) match.vendor_id = new Types.ObjectId(filters.vendorId);
 
     const pipeline: PipelineStage[] = [{ $match: match }, ...CATALOG_JOIN_STAGES];

@@ -15,6 +15,20 @@ import {
 import { FileRepositoryMongo } from '../../catalog/repositories/mongo/file.repository.mongo';
 import { getStorageProvider, IStorageProvider } from '../../../core/storage';
 import { resolveFileDetails, resolveFileDetail } from '../../catalog/read-models/file-detail.resolver';
+import { TeamContext, ownerTeamContext } from '../../team/domain/team-context.types';
+import { depotResolverFromIds, isAllLocations, orderFilter } from '../../team/domain/team-scope';
+import { loadVendorScopeFacts } from '../../team/services/team-scope-context.service';
+import {
+    CustomerFromOrders,
+    InsightOrderSource,
+    customersFromOrders,
+    scopeLocationKeys,
+    sortCustomers,
+} from '../../vendors/analytics/team-insights';
+import { INSIGHT_ORDER_FIELDS } from '../../vendors/analytics/location-sales.service';
+
+/** The owner's context — what every caller that passes no team gets (unchanged behaviour). */
+const OWNER: TeamContext = ownerTeamContext('vendor');
 
 /**
  * VendorCustomerService
@@ -101,8 +115,12 @@ export class VendorCustomerService {
             limit: number;
             sortBy: 'lastOrderAt' | 'totalSpent' | 'orderCount';
             sortOrder: 'asc' | 'desc';
-        }
+        },
+        team: TeamContext = OWNER
     ): Promise<Page<VendorCustomerListItemDto>> {
+        // TEAM-ACCOUNTS-PLAN WP-8: a location-limited member's list is computed from the orders
+        // whose items are at their locations. Owners and all-locations members keep the summary.
+        if (!isAllLocations(team)) return this.listScopedCustomers(vendorId, query, team);
         const { page, limit, sortBy, sortOrder } = query;
         const skip = (page - 1) * limit;
         const sortDir: 1 | -1 = sortOrder === 'asc' ? 1 : -1;
@@ -155,7 +173,7 @@ export class VendorCustomerService {
         };
     }
 
-    async getCustomerDetail(vendorId: string, customerId: string): Promise<VendorCustomerDetailDto> {
+    async getCustomerDetail(vendorId: string, customerId: string, team: TeamContext = OWNER): Promise<VendorCustomerDetailDto> {
         if (!Types.ObjectId.isValid(customerId)) {
             throw createAppError(ERROR_CODES.VENDOR_CUSTOMER_NOT_FOUND, 404, 'Customer not found');
         }
@@ -166,13 +184,21 @@ export class VendorCustomerService {
             throw createAppError(ERROR_CODES.VENDOR_CUSTOMER_NOT_FOUND, 404, 'Customer not found');
         }
 
+        // WP-8: a location-limited member sees a customer only through an order at their
+        // locations (404 otherwise — never a 403), and only those items' figures.
+        const scoped = isAllLocations(team) ? null : await this.scopedCustomerFigures(vendorId, team, customerId);
+        if (scoped && !scoped.has(customerId)) {
+            throw createAppError(ERROR_CODES.VENDOR_CUSTOMER_NOT_FOUND, 404, 'Customer not found');
+        }
+
         const [customer, statsAgg, flagMap] = await Promise.all([
             CustomerModel.findById(customerId)
                 .select('name email phone avatar_file_id avatar_url saved_addresses')
                 .lean()
                 .exec() as Promise<any>,
-            // Live order stats (source of truth for displayed detail numbers).
-            OrderModel.aggregate([
+            // Live order stats (source of truth for displayed detail numbers). A limited
+            // member's come from the in-scope reduction above instead.
+            scoped ? Promise.resolve([]) : OrderModel.aggregate([
                 {
                     $match: {
                         customer_id: new Types.ObjectId(customerId),
@@ -195,7 +221,7 @@ export class VendorCustomerService {
             this.buildFlagMap(vendorId)
         ]);
 
-        const stats = statsAgg[0] ?? { orderCount: 0, totalSpent: 0, lastOrderAt: null };
+        const stats = scoped?.get(customerId) ?? statsAgg[0] ?? { orderCount: 0, totalSpent: 0, lastOrderAt: null };
 
         const realName = customer?.name ?? 'Unknown';
         const override = relation.display_name_override ?? null;
@@ -235,20 +261,22 @@ export class VendorCustomerService {
     async updateCustomerName(
         vendorId: string,
         customerId: string,
-        displayName: string | null
+        displayName: string | null,
+        team: TeamContext = OWNER
     ): Promise<VendorCustomerDetailDto> {
-        await this.assertCustomerOfVendor(vendorId, customerId);
+        await this.assertCustomerOfVendor(vendorId, customerId, team);
         const normalized = displayName && displayName.trim().length > 0 ? displayName.trim() : null;
         await this.relationRepo.upsertOverride(vendorId, customerId, normalized);
-        return this.getCustomerDetail(vendorId, customerId);
+        return this.getCustomerDetail(vendorId, customerId, team);
     }
 
     async setCustomerFlags(
         vendorId: string,
         customerId: string,
-        flagIds: string[]
+        flagIds: string[],
+        team: TeamContext = OWNER
     ): Promise<VendorCustomerDetailDto> {
-        await this.assertCustomerOfVendor(vendorId, customerId);
+        await this.assertCustomerOfVendor(vendorId, customerId, team);
 
         // De-duplicate, then validate every flag belongs to this vendor.
         const unique = [...new Set(flagIds)];
@@ -264,7 +292,7 @@ export class VendorCustomerService {
         }
 
         await this.relationRepo.setFlags(vendorId, customerId, unique);
-        return this.getCustomerDetail(vendorId, customerId);
+        return this.getCustomerDetail(vendorId, customerId, team);
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -273,7 +301,7 @@ export class VendorCustomerService {
      * Ensure a relation exists for this customer before allowing vendor-local
      * annotations. Guards against annotating arbitrary customer ids.
      */
-    private async assertCustomerOfVendor(vendorId: string, customerId: string): Promise<void> {
+    private async assertCustomerOfVendor(vendorId: string, customerId: string, team: TeamContext = OWNER): Promise<void> {
         if (!Types.ObjectId.isValid(customerId)) {
             throw createAppError(ERROR_CODES.VENDOR_CUSTOMER_NOT_FOUND, 404, 'Customer not found');
         }
@@ -281,6 +309,89 @@ export class VendorCustomerService {
         if (!relation) {
             throw createAppError(ERROR_CODES.VENDOR_CUSTOMER_NOT_FOUND, 404, 'Customer not found');
         }
+        // WP-8: a `customers.manage` member limited to some locations may tag / rename only a
+        // customer who ordered from one of them — the same 404 as an unknown customer.
+        if (!isAllLocations(team) && !(await this.scopedCustomerFigures(vendorId, team, customerId)).has(customerId)) {
+            throw createAppError(ERROR_CODES.VENDOR_CUSTOMER_NOT_FOUND, 404, 'Customer not found');
+        }
+    }
+
+    // ─── Location scope (TEAM-ACCOUNTS-PLAN WP-8) ───────────────────────────────
+
+    /**
+     * The customers a location-limited member may see, with figures computed from the items at
+     * their locations only (`customersFromOrders`), optionally for one customer. Orders are
+     * narrowed in the query by WP-6's `orderFilter` (any part in scope), then per item.
+     */
+    private async scopedCustomerFigures(vendorId: string, team: TeamContext, customerId?: string): Promise<Map<string, CustomerFromOrders>> {
+        const facts = await loadVendorScopeFacts(vendorId, team);
+        const orders = await OrderModel.find({
+            vendor_id: new Types.ObjectId(vendorId),
+            ...(customerId ? { customer_id: new Types.ObjectId(customerId) } : {}),
+            ...orderFilter(team, facts),
+        })
+            .select(INSIGHT_ORDER_FIELDS)
+            .lean<InsightOrderSource[]>()
+            .exec();
+        return customersFromOrders(orders, scopeLocationKeys(team), depotResolverFromIds(facts.depotIdsByAgency));
+    }
+
+    /** The list for a location-limited member: their customers, their figures, sorted and paged in memory. */
+    private async listScopedCustomers(
+        vendorId: string,
+        query: {
+            search?: string;
+            flagId?: string;
+            page: number;
+            limit: number;
+            sortBy: 'lastOrderAt' | 'totalSpent' | 'orderCount';
+            sortOrder: 'asc' | 'desc';
+        },
+        team: TeamContext
+    ): Promise<Page<VendorCustomerListItemDto>> {
+        const { page, limit } = query;
+        const figures = await this.scopedCustomerFigures(vendorId, team);
+        const [relations, flagMap] = await Promise.all([
+            this.relationRepo.listForCustomers(vendorId, [...figures.keys()], { search: query.search, flagId: query.flagId }),
+            this.buildFlagMap(vendorId),
+        ]);
+        const relationOf = new Map(relations.map((r) => [r.customer_id.toString(), r]));
+        const sorted = sortCustomers(
+            [...figures.values()].filter((f) => relationOf.has(f.customerId)),
+            query.sortBy,
+            query.sortOrder,
+        );
+        const pageRows = sorted.slice((page - 1) * limit, page * limit);
+
+        const avatarByFileId = await resolveFileDetails(
+            pageRows.map((f) => relationOf.get(f.customerId)?.customer?.avatar_file_id?.toString() ?? null),
+            this.fileRepository,
+            this.storageProvider,
+        );
+
+        const data: VendorCustomerListItemDto[] = pageRows.map((f) => {
+            const row = relationOf.get(f.customerId)!;
+            const realName = row.customer?.name ?? 'Unknown';
+            const override = row.display_name_override ?? null;
+            const avatarFid = row.customer?.avatar_file_id?.toString();
+            return {
+                customerId: f.customerId,
+                displayName: override ?? realName,
+                realName,
+                hasNameOverride: !!override,
+                email: row.customer?.email ?? null,
+                avatar: avatarFid ? avatarByFileId.get(avatarFid) ?? null : null,
+                orderCount: f.orderCount,
+                totalSpent: f.totalSpent,
+                lastOrderAt: f.lastOrderAt,
+                flags: this.resolveFlags(row.flag_ids, flagMap)
+            };
+        });
+
+        return {
+            data,
+            meta: { total: sorted.length, page, limit, pages: Math.ceil(sorted.length / limit) }
+        };
     }
 
     /**

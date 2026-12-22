@@ -700,7 +700,9 @@ function main(): void {
 
   assert('…and it sits behind the provider-only listings router', () => {
     const routes = stripComments(read('modules/listings/routes/vendor-listing.routes.ts'));
-    return /requireVendorKind\('provider'\)/.test(routes) && /router\.get\('\/:id\/reviews', PublicReviewController\.listForOwnListing\)/.test(routes);
+    // `requirePermission('reviews.reply'), ` is the team-permission declaration (TEAM-ACCOUNTS-PLAN WP-1).
+    return /requireVendorKind\('provider'\)/.test(routes)
+      && /router\.get\('\/:id\/reviews', requirePermission\('reviews\.reply'\), PublicReviewController\.listForOwnListing\)/.test(routes);
   });
 
   assert('both listing reads return the anonymous public row — no author identity reaches a provider', () =>

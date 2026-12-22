@@ -149,6 +149,8 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     'agent-notification': { agentName: 'Paul', title: 'New delivery offer', message: 'A delivery is waiting for you.', actionLabel: 'Accept', actionUrl: LINK },
     'referral-status': { title: 'Your partnership is suspended', message: 'You will not earn new rewards while it is suspended. Reason: under review.', link: LINK, buttonLabel: 'Open my referral page' },
     'account-statement': { title: 'Your account statement', recipientName: 'Chez Ada', from: '2026-09-01', to: '2026-09-30', fileName: 'statement-2026-09.pdf' },
+    // TEAM-ACCOUNTS-PLAN WP-4 — the variables `team-invitation-delivery.ts` sends.
+    'team-invitation': { heading: 'You are invited to join Chez Ada', message: 'Ada invited you to work in Chez Ada on Wi-Mall as Order handler.', expiry: 'The invitation is valid for 7 days and can be used once.', ignore: 'If you did not expect this, you can ignore this message.', link: 'https://vendor.wi-mall.com/team-invitation?token=abc', buttonLabel: 'View the invitation' },
 };
 
 const brand = mailBrand();

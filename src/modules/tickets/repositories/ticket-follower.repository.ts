@@ -5,6 +5,7 @@ import {
     CAP_EXEMPT_FOLLOWER_SOURCES,
 } from '../models/ticket-follower.model';
 import { ActorRole } from '../types/ticket.types';
+import { isDelegatedFollower } from '../services/ticket-delegation.context';
 import mongoose from 'mongoose';
 
 /**
@@ -73,6 +74,10 @@ export class TicketFollowerRepository {
      * Check if user is following a ticket
      */
     async isFollower(ticketId: string, userId: string): Promise<boolean> {
+        // TEAM-ACCOUNTS-PLAN WP-9: a staff member whose access to THIS ticket was verified by
+        // `staffTicketParam` for this request acts as the business follower it works for. No
+        // row is written; outside that request scope this is false.
+        if (isDelegatedFollower(ticketId, userId)) return true;
         const follower = await TicketFollowerModel.findOne({
             ticket_id: ticketId,
             user_id: userId

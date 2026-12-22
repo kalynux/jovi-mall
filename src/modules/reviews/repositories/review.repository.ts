@@ -107,6 +107,30 @@ export class ReviewRepository {
   }
 
   /**
+   * The SELLER's list of reviews of its products (TEAM-ACCOUNTS-PLAN WP-8, owner decision O-7):
+   * PUBLISHED, live rows whose `target_vendor_id` is this vendor, newest first. There is no
+   * vendor-visible moderation state — `unpublished` is an administrator's take-down and stays
+   * out, exactly as on the storefront.
+   *
+   * `productIds` narrows to those products (`null` = every product): a location-limited member
+   * passes the products currently at their locations, intersected with a `productId` filter.
+   */
+  async listPublishedForVendorProducts(
+    vendorId: string,
+    opts: { productIds: string[] | null; rating?: number; page: number; limit: number },
+  ): Promise<ReviewPage> {
+    const filter: Record<string, unknown> = {
+      subject_type: 'product' as ReviewSubjectType,
+      target_vendor_id: new Types.ObjectId(vendorId),
+      status: 'published' as ReviewStatus,
+      deletedAt: null,
+      ...(opts.productIds !== null ? { target_product_id: { $in: opts.productIds.map((id) => new Types.ObjectId(id)) } } : {}),
+      ...(opts.rating !== undefined ? { rating: opts.rating } : {}),
+    };
+    return await this.paginate(filter, opts.page, opts.limit, { createdAt: -1 });
+  }
+
+  /**
    * "My reviews", for any author role. Every status — an author sees their own review
    * marked `unpublished` when an administrator took it down (owner decision: shown as
    * hidden, with no reason given). A DELETED review is gone from this list too.

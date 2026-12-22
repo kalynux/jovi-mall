@@ -24,7 +24,7 @@
 
 ## Blocker codes this role can receive
 
-`vendor_orders_in_flight` · `vendor_bookings_open` · `cod_collections_pending` · `payout_request_held` · `earnings_balance` · `earnings_allocations_held` · `agency_stock_held` · `storage_invoices_open` · `negotiations_open` · `stock_requests_pending`
+`vendor_orders_in_flight` · `vendor_bookings_open` · `cod_collections_pending` · `payout_request_held` · `earnings_balance` · `earnings_allocations_held` · `agency_stock_held` · `storage_invoices_open` · `negotiations_open` · `stock_requests_pending` · `team_members` *(team accounts, O-21 — staff and live invitations; settle on the team screen)*
 
 After closure the shop is offline and every product is suspended. Nothing the dashboard does can bring it back, so no reinstate UI is needed.
 

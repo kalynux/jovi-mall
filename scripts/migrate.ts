@@ -371,6 +371,51 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: 'A CUSTOMER CAN BE CHARGED TWICE FOR ONE CONTACT — the unique (lead_id, field) on listing_reveals is the reveal\'s only idempotency guard under a double tap, and listing search has no text index without it',
     },
+    // TEAM-ACCOUNTS-PLAN WP-7 (2026-11-16). Two non-unique indexes and no data — there is no
+    // backfill, so nothing above has to run first. Named, above the catch-all, so the pair
+    // behind the agency's region filters is visible in `migrate:status` by name.
+    {
+        name: 'migrate:shipment-region-indexes',
+        file: 'scripts/migrate-shipment-region-indexes.ts',
+        dryRun: true,
+        note: "AN AGENCY'S REGION FILTER READS EVERY SHIPMENT IT EVER CARRIED — `?dropoffRegion=` and `?pickupRegion=` on the shipment list have no index, so each filtered page scans the agency's whole history and sorts it in memory",
+    },
+    // TEAM-ACCOUNTS-PLAN WP-0 (2026-11-16). Four new collections, no data. Named, above the
+    // catch-all, because four of its indexes are uniqueness guards a pre-check cannot replace
+    // and one is the activity log's retention.
+    {
+        name: 'migrate:team-indexes',
+        file: 'scripts/migrate-team-indexes.ts',
+        dryRun: true,
+        note: 'ONE PERSON CAN HOLD TWO SEATS IN ONE BUSINESS — two acceptances of one invitation both pass the pre-check, and the partial unique team_one_seat_per_user is the only thing that stops it; and without team_activity_ttl the activity log is never trimmed to the 12 months the owner chose',
+    },
+    // TEAM-ACCOUNTS-PLAN WP-6 (2026-11-27). Five non-unique indexes and no data — order parts
+    // have no backfill. Named, above the catch-all, so the indexes behind a location-limited
+    // member's product and order lists are visible in `migrate:status` by name.
+    {
+        name: 'migrate:team-scope-indexes',
+        file: 'scripts/migrate-team-scope-indexes.ts',
+        dryRun: true,
+        note: "A CLERK'S PRODUCT AND ORDER LISTS READ THE WHOLE SHOP — the location filters on products and orders have no index, so every page a location-limited member opens scans the vendor's whole catalogue and order history",
+    },
+    // TEAM-ACCOUNTS-PLAN WP-8 (2026-11-28). One UNIQUE index on the new per-location sales
+    // rollup and one non-unique on reviews; no data (the nightly pass fills the rollup). Named,
+    // above the catch-all, because the unique one is the nightly upsert's only duplicate guard.
+    {
+        name: 'migrate:team-insights-indexes',
+        file: 'scripts/migrate-team-insights-indexes.ts',
+        dryRun: true,
+        note: "A LOCATION'S SALES CAN DOUBLE — the nightly per-location rollup upserts on (vendor, location, day) and vendor_location_sales_day_unique is the only thing stopping two racing passes writing two rows; and the seller's product-review list scans every review on the platform without review_by_vendor_product",
+    },
+    // TEAM-ACCOUNTS-PLAN WP-9 (2026-11-29). Two non-unique indexes and no data — an owner row
+    // with no `recipientMemberId` reads as null. Named, above the catch-all, so the indexes
+    // behind each recipient's notification inbox are visible in `migrate:status` by name.
+    {
+        name: 'migrate:team-notify-indexes',
+        file: 'scripts/migrate-team-notify-indexes.ts',
+        dryRun: true,
+        note: "EVERY INBOX READS THE WHOLE BUSINESS'S HISTORY — once staff copies sit beside the owner's rows, the list, the unread count and mark-all-read filter on recipientMemberId with no index",
+    },
     // ── The catch-all, and it must stay LAST of all ──────────────────────────
     // Every row above builds a named handful somebody reasoned about. This one builds
     // everything the SCHEMAS declare that the database does not have — ~350 indexes on a

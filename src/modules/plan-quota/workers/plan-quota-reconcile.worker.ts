@@ -13,6 +13,7 @@ import { PlanQuotaStateModel } from '../models/plan-quota-state.model';
 import { PlanQuotaEnforcementService, planQuotaEnforcementService } from '../domain/services/plan-quota-enforcement.service';
 import { PLAN_QUOTA_CONFIG } from '../config/plan-quota.config';
 import { ListingQuotaRepository, listingQuotaRepository } from '../repositories/listing-quota.repository';
+import { TeamMemberRepository, teamMemberRepository } from '../../team/repositories/team-member.repository';
 
 /**
  * PlanQuotaReconcileWorker — the durability guarantee behind plan-quota enforcement.
@@ -81,6 +82,7 @@ export class PlanQuotaReconcileWorker implements ObservableWorker {
         private readonly planRepo: SubscriberPlanRepository = new SubscriberPlanRepository(),
         private readonly pricingRepo: PricingPlanRepository = new PricingPlanRepository(),
         private readonly listingRepo: ListingQuotaRepository = listingQuotaRepository,
+        private readonly teamRepo: TeamMemberRepository = teamMemberRepository,
     ) { }
 
     start(): void {
@@ -194,6 +196,12 @@ export class PlanQuotaReconcileWorker implements ObservableWorker {
         // ("archive an older one and the next comes back") needs the same pickup.
         for (const id of await this.listingRepo.vendorsHoldingQuotaSuspensions()) holding.add(`vendor:${id}`);
 
+        // A business holding a TEAM MEMBER back (TEAM-ACCOUNTS-PLAN WP-3): a seat freed without
+        // a plan change — the owner removes someone, a member leaves — must bring the
+        // next-oldest back. The keys are already `<business_type>:<id>`, and the two business
+        // types are billing owner types.
+        for (const key of await this.teamRepo.businessesHoldingQuotaSuspensions()) holding.add(key);
+
         const blocked = await FileModel.aggregate<{ _id: { ownerType: string; ownerId: Types.ObjectId } }>([
             { $match: { quotaBlockedAt: { $ne: null }, deletedAt: null } },
             { $group: { _id: { ownerType: '$ownerType', ownerId: '$ownerId' } } },
@@ -209,8 +217,9 @@ export class PlanQuotaReconcileWorker implements ObservableWorker {
     /**
      * Has this owner's enforced state fallen behind their actual plan?
      *
-     * Compares the plan id AND both limit values. The values are what catch a live plan
-     * edit, where the id cannot change by construction.
+     * Compares the plan id AND every stamped limit value (products, storage, listings, team
+     * seats). The values are what catch a live plan edit, where the id cannot change by
+     * construction.
      */
     private async hasDrifted(ownerType: BillingOwnerType, ownerId: string, activePlanId: string): Promise<boolean> {
         if (!Types.ObjectId.isValid(ownerId)) return false;
@@ -231,13 +240,19 @@ export class PlanQuotaReconcileWorker implements ObservableWorker {
         // The listing slots (SERVICE-LISTINGS-PLAN O-16) — the third stamped value, so an
         // administrator editing `max_active_listings` on a live provider plan is caught too.
         const expectedMaxListings = ownerType === 'vendor' ? (plan.max_active_listings ?? null) : null;
+        // Team seats (TEAM-ACCOUNTS-PLAN WP-3) — the fourth stamped value, so an administrator
+        // editing `max_team_members` in place re-runs the seat step. A number (0 = no staff,
+        // never null) for vendors and agencies, null for agents — computed exactly as the
+        // enforcement service stamps it.
+        const expectedMaxTeamMembers = ownerType === 'agent' ? null : (plan.max_team_members ?? 0);
 
         // `??` normalises undefined to null so a legacy row without the field compares
         // equal to an unlimited plan rather than drifting on every single sweep.
         return (
             (state.enforced_max_products ?? null) !== expectedMaxProducts ||
             (state.enforced_max_storage_bytes ?? null) !== (plan.max_storage_bytes ?? null) ||
-            (state.enforced_max_listings ?? null) !== expectedMaxListings
+            (state.enforced_max_listings ?? null) !== expectedMaxListings ||
+            (state.enforced_max_team_members ?? null) !== expectedMaxTeamMembers
         );
     }
 }

@@ -235,9 +235,16 @@ export class TicketRepository {
         userId: string,
         role: ActorRole,
         filters: TicketFilters,
-        pagination: PaginationOptions
+        pagination: PaginationOptions,
+        /**
+         * TEAM-ACCOUNTS-PLAN WP-9: a STAFF session's list is "these ticket ids" (the business's
+         * tickets inside the member's locations — `ticket-team-access.service.ts`), not "the
+         * tickets I follow". Absent for everyone else: the follower match below, unchanged.
+         */
+        options: { ticketIds?: mongoose.Types.ObjectId[] } = {}
     ): Promise<PaginatedResult<ITicket>> {
         const matchStage: any = { deletedAt: null };
+        if (options.ticketIds) matchStage._id = { $in: options.ticketIds };
 
         // Apply filters
         if (filters.type) matchStage.type = filters.type;
@@ -262,7 +269,7 @@ export class TicketRepository {
             },
             // Match tickets where user is follower (or admin sees all)
             {
-                $match: role === ActorRole.ADMIN
+                $match: role === ActorRole.ADMIN || options.ticketIds
                     ? matchStage
                     : {
                         ...matchStage,

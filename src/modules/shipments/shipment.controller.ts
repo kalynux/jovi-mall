@@ -3,8 +3,9 @@ import { asyncHandler } from '../../api/middlewares/async-handler';
 import { ShipmentService } from './shipment.service';
 import { ShipmentStatus } from './shipment.model';
 import { roleActorFromRequest } from '../../core/types/actor-source.types';
+import { listCountryRegions } from '../../core/constants/locations.helper';
 import {
-    ListShipmentsQuerySchema,
+    AgencyListShipmentsQuerySchema,
     AgentListShipmentsQuerySchema,
     UpdateShipmentStatusSchema,
     AgentUpdateShipmentStatusSchema,
@@ -39,11 +40,43 @@ export class ShipmentController {
      */
     static listForAgency = asyncHandler(async (req: Request, res: Response): Promise<void> => {
         const agencyId = req.auth!.role_entity._id.toString();
-        const { status, q, page, limit } = ListShipmentsQuerySchema.parse(req.query);
+        const { status, q, dropoffRegion, pickupRegion, depot, page, limit } =
+            AgencyListShipmentsQuerySchema.parse(req.query);
 
-        const result = await shipmentService.listForAgency(agencyId, { status, q }, { page, limit });
+        const result = await shipmentService.listForAgency(
+            agencyId,
+            { status, q, dropoffRegion, pickupRegion, depot },
+            { page, limit }
+        );
 
         res.json({ success: true, data: result.data, meta: result.meta });
+    });
+
+    /**
+     * GET /api/agency/regions
+     *
+     * The regions of the agency's registered country — the values the shipment list's
+     * `dropoffRegion` / `pickupRegion` filters take. `key` is what to send; `label` is the
+     * canonical (English) name addresses are stored with; `name` carries each locale.
+     *
+     * An agency with no country yet (mid-onboarding), or one the dataset has no regions
+     * for, gets an empty list rather than an error: there is nothing to filter by, and a
+     * filter bar must not break the page it sits on.
+     */
+    static listRegionsForAgency = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+        const country: string | null = req.auth!.role_entity.country ?? null;
+
+        res.json({
+            success: true,
+            data: {
+                country,
+                regions: listCountryRegions(country).map((region) => ({
+                    key: region.key,
+                    label: region.name.en ?? region.key,
+                    name: region.name,
+                })),
+            },
+        });
     });
 
     /**

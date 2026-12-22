@@ -4,6 +4,9 @@ import { asyncHandler } from '../../api/middlewares/async-handler';
 import { sendSuccess } from '../../core/responses';
 import { phoneVerificationService } from './services/phone-verification.service';
 import { phoneVerificationCoordinator } from './services/phone-verification.coordinator';
+// A staff session's `role_entity` is the BUSINESS (TEAM-ACCOUNTS-PLAN WP-5); the person's own
+// profile is resolved instead, and is null when they hold none (WP-4 personal-route audit).
+import { personalRoleEntityId } from '../team/services/personal-actor';
 
 /**
  * WhatsApp phone verification — the HTTP surface.
@@ -40,7 +43,7 @@ export class PhoneVerificationController {
         const result = await phoneVerificationCoordinator.request({
             userId: req.auth!.user._id.toString(),
             role: req.auth!.role,
-            roleEntityId: req.auth!.role_entity._id.toString(),
+            roleEntityId: await personalRoleEntityId(req),
         });
 
         sendSuccess(res, result, {
@@ -56,7 +59,7 @@ export class PhoneVerificationController {
             {
                 userId: req.auth!.user._id.toString(),
                 role: req.auth!.role,
-                roleEntityId: req.auth!.role_entity._id.toString(),
+                roleEntityId: await personalRoleEntityId(req),
             },
             code,
         );
@@ -73,7 +76,7 @@ export class PhoneVerificationController {
         const state = await phoneVerificationCoordinator.describe({
             userId: req.auth!.user._id.toString(),
             role: req.auth!.role,
-            roleEntityId: req.auth!.role_entity._id.toString(),
+            roleEntityId: await personalRoleEntityId(req),
         });
         sendSuccess(res, state);
     });

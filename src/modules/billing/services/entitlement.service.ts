@@ -145,6 +145,28 @@ export class EntitlementService {
     }
   }
 
+  // ── Team seats (vendor + agency — TEAM-ACCOUNTS-PLAN WP-3, D-4/Q-7) ─────────
+
+  /**
+   * How many staff the owner's plan allows: active + suspended members plus live invitations
+   * (the owner is not counted). The seat check on invite / reinstate (WP-4) compares
+   * `teamMemberRepository.countSeats(...).used` against this.
+   *
+   * ⚠ `0` means NO STAFF and the value is never null — there is no "unlimited" seat count. A
+   * plan without the field reads as 0. An agent has no team: always 0, whatever the plan says.
+   *
+   * Like the other owner-facing reads, this resolves the plan with `getActivePlan` (which may
+   * lazily create the free tier). The plan-quota sweep does NOT call this — it must never
+   * create a plan — and reads the field from the plan it already resolved.
+   */
+  async getMaxTeamMembers(
+    ownerType: BillingOwnerType,
+    ownerId: string,
+  ): Promise<{ planCode: string; maxTeamMembers: number }> {
+    const plan = await this.getActivePricingPlan(ownerType, ownerId);
+    return { planCode: plan.code, maxTeamMembers: ownerType === 'agent' ? 0 : (plan.max_team_members ?? 0) };
+  }
+
   // ── Agency / agent (shipment-cap + live tracking) ────────────────────────────
 
   async getShipmentEntitlements(

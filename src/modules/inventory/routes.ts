@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../api/middlewares/auth.middleware';
+import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { AgencyInventoryController } from './controllers/agency-inventory.controller';
 
 const router = Router();
@@ -24,7 +25,7 @@ router.use(requireRole(['agency']));
  * Query: page, limit, locationId (a depot id or the literal `unassigned`),
  * vendorId, search (SKU or product title), sortBy, sortDir.
  */
-router.get('/', AgencyInventoryController.list);
+router.get('/', requirePermission('inventory.manage'), AgencyInventoryController.list);
 
 /**
  * GET /api/agency/inventory/summary
@@ -32,7 +33,7 @@ router.get('/', AgencyInventoryController.list);
  * Whole-magazine roll-up for the screen header, over the same filters as the list.
  * MUST be declared before `/:id`, or Express matches `summary` as a row id.
  */
-router.get('/summary', AgencyInventoryController.summary);
+router.get('/summary', requirePermission('inventory.manage'), AgencyInventoryController.summary);
 
 /**
  * The three product-level write actions.
@@ -51,7 +52,7 @@ router.get('/summary', AgencyInventoryController.summary);
  * checkout snapshots only the depot CHOICE for `agency_storage` and resolves the
  * address live). The vendor is notified.
  */
-router.patch('/products/:productId/depot', AgencyInventoryController.changeDepot);
+router.patch('/products/:productId/depot', requirePermission('inventory.manage'), AgencyInventoryController.changeDepot);
 
 /**
  * POST /api/agency/inventory/products/:productId/suspend
@@ -61,7 +62,7 @@ router.patch('/products/:productId/depot', AgencyInventoryController.changeDepot
  * for suspended products STAY on this screen; only the agency that suspended may
  * lift it.
  */
-router.post('/products/:productId/suspend', AgencyInventoryController.suspend);
+router.post('/products/:productId/suspend', requirePermission('inventory.manage'), AgencyInventoryController.suspend);
 
 /**
  * POST /api/agency/inventory/products/:productId/unsuspend
@@ -69,7 +70,7 @@ router.post('/products/:productId/suspend', AgencyInventoryController.suspend);
  * Re-runs the activation gate; a still-blocked product comes back as
  * `422 INVENTORY_PRODUCT_UNSUSPEND_BLOCKED` with `details.blockers`.
  */
-router.post('/products/:productId/unsuspend', AgencyInventoryController.unsuspend);
+router.post('/products/:productId/unsuspend', requirePermission('inventory.manage'), AgencyInventoryController.unsuspend);
 
 /**
  * The counted-stock verbs (Step 14, D-6). Keyed on the ROW, unlike the three product-level
@@ -93,10 +94,10 @@ router.post('/products/:productId/unsuspend', AgencyInventoryController.unsuspen
  * `derived` to `counted`, after which order movements are projected onto it and the
  * storage invoice bills against it.
  */
-router.post('/:id/receipts', AgencyInventoryController.recordReceipt);
+router.post('/:id/receipts', requirePermission('inventory.manage'), AgencyInventoryController.recordReceipt);
 
 /** POST /api/agency/inventory/:id/returns — `{ quantity, reason? }`, goods back to the vendor. */
-router.post('/:id/returns', AgencyInventoryController.recordReturnToVendor);
+router.post('/:id/returns', requirePermission('inventory.manage'), AgencyInventoryController.recordReturnToVendor);
 
 /**
  * POST /api/agency/inventory/:id/count
@@ -104,7 +105,7 @@ router.post('/:id/returns', AgencyInventoryController.recordReturnToVendor);
  * Body: `{ countedQuantity, reason }` — what you COUNTED, not a difference. The reason is
  * required because this is the one verb that moves stock with no physical event behind it.
  */
-router.post('/:id/count', AgencyInventoryController.recordCount);
+router.post('/:id/count', requirePermission('inventory.manage'), AgencyInventoryController.recordCount);
 
 /**
  * POST /api/agency/inventory/:id/transfers
@@ -113,16 +114,16 @@ router.post('/:id/count', AgencyInventoryController.recordCount);
  * in one transaction, so units are never in both buildings or neither. Moves STOCK, not the
  * arrangement: the product still names the depot its vendor chose.
  */
-router.post('/:id/transfers', AgencyInventoryController.transfer);
+router.post('/:id/transfers', requirePermission('inventory.manage'), AgencyInventoryController.transfer);
 
 /** GET /api/agency/inventory/:id/movements — the shelf's ledger, newest first. */
-router.get('/:id/movements', AgencyInventoryController.listMovements);
+router.get('/:id/movements', requirePermission('inventory.manage'), AgencyInventoryController.listMovements);
 /**
  * GET /api/agency/inventory/:id
  *
  * `:id` is the stock-level ROW id, not a variant — the same SKU at two depots is
  * two rows. Adds the depot's full address and the full image gallery.
  */
-router.get('/:id', AgencyInventoryController.getById);
+router.get('/:id', requirePermission('inventory.manage'), AgencyInventoryController.getById);
 
 export default router;

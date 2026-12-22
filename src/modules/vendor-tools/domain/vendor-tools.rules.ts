@@ -5,12 +5,10 @@
  * words: which app an alert goes to, what a phone looks like on each side, how a storefront
  * row becomes an assistant product, and what Vendor Tools' answer to a tapped button means.
  */
-/**
- * The two apps an alert can go to. On the `team-accounts` branch this is
- * `Extract<PushApp, 'vendor' | 'customer'>` from `notifications/domain/push-app` (push per app,
- * WP-9); that module is not on this build, so the union is spelled out. Same two values.
- */
-type AlertAppName = 'vendor' | 'customer';
+import type { PushApp } from '../../notifications/domain/push-app';
+
+/** The two apps an alert can go to (push per app, team accounts WP-9). */
+type AlertAppName = Extract<PushApp, 'vendor' | 'customer'>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Phones

@@ -123,7 +123,7 @@ export class StockReservationRepositoryMongo extends BaseRepository<IStockReserv
 
   async findByVendor(
     vendorId: string,
-    filters: { variantId?: string; status?: string },
+    filters: { variantId?: string; status?: string; variantIds?: string[] },
     pagination: { page: number; limit: number },
     options?: RepositoryOptions
   ): Promise<StockReservation[]> {
@@ -134,6 +134,9 @@ export class StockReservationRepositoryMongo extends BaseRepository<IStockReserv
 
     if (filters.variantId) {
       query.variantId = new Types.ObjectId(filters.variantId);
+    } else if (filters.variantIds) {
+      // Team location scope (WP-6): only these variants' reservations.
+      query.variantId = { $in: filters.variantIds.map((id) => new Types.ObjectId(id)) };
     }
 
     if (filters.status) {
@@ -158,7 +161,7 @@ export class StockReservationRepositoryMongo extends BaseRepository<IStockReserv
 
   async countByVendor(
     vendorId: string,
-    filters: { variantId?: string; status?: string },
+    filters: { variantId?: string; status?: string; variantIds?: string[] },
     options?: RepositoryOptions
   ): Promise<number> {
     const query: any = {
@@ -168,6 +171,8 @@ export class StockReservationRepositoryMongo extends BaseRepository<IStockReserv
 
     if (filters.variantId) {
       query.variantId = new Types.ObjectId(filters.variantId);
+    } else if (filters.variantIds) {
+      query.variantId = { $in: filters.variantIds.map((id) => new Types.ObjectId(id)) };
     }
 
     if (filters.status) {

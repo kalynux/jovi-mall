@@ -20,6 +20,8 @@ import { sendSuccess, sendCreated, sendMessage } from '../../core/responses';
 // (SERVICE-LISTINGS-PLAN § C-1): the dashboards branch on it, and a cookie client cannot read
 // the token. `null` for every role but vendor.
 import { vendorKindForRole } from '../vendors/domain/vendor-kind';
+import { staffRoleEntityView } from '../team/domain/team-session';
+import { chooseWorkspaceBody, handoffBody, teamClaimToCopy } from './controllers/workspace-response';
 
 const authService = new AuthService();
 
@@ -40,7 +42,15 @@ export class AuthController {
 
   static login = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const input = LoginSchema.parse(req.body);
-    const { user, role, role_entity, accessToken, refreshToken } = await authService.login(input);
+    const result = await authService.login(input);
+    // Several workspaces: no session yet, so no cookie — the ticket is redeemed at
+    // `POST /auth/workspace` (TEAM-ACCOUNTS-PLAN § WP-5). This replaces `400 AUTH_ROLE_REQUIRED`.
+    if (result.step === 'choose_workspace') {
+      return sendSuccess(res, chooseWorkspaceBody(result));
+    }
+    // Another app's workspace (O-4): no cookie — the person is sent to that app.
+    if (result.step === 'handoff') return sendSuccess(res, handoffBody(result.handoff));
+    const { user, role, role_entity, accessToken, refreshToken } = result;
     setAuthCookies(res, accessToken, refreshToken);
     sendSuccess(res, { user, role, role_entity, vendorKind: vendorKindForRole(role, role_entity) });
   });
@@ -92,7 +102,10 @@ export class AuthController {
   static me = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const user = req.auth?.user;
     const role = req.auth?.role;
-    const role_entity = req.auth?.role_entity;
+    // A staff session is shown the business without the owner-only fields (`staffRoleEntityView`).
+    const role_entity = req.auth?.team && !req.auth.team.isOwner
+      ? staffRoleEntityView(req.auth.role_entity)
+      : req.auth?.role_entity;
     if (!user) {
       return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401));
     }
@@ -109,7 +122,8 @@ export class AuthController {
       return next(createAppError(ERROR_CODES.AUTH_MISSING_TOKEN, 401));
     }
     const { role } = req.params;
-    const input = AuthMeSchema.parse({ userId, role });
+    // `tm` copied from the VERIFIED session, and only for the session's own role — see `AuthService.authMe`.
+    const input = { ...AuthMeSchema.parse({ userId, role }), tm: teamClaimToCopy(req, role) };
     const { user, role: resolvedRole, role_entity, accessToken, refreshToken } = await authService.authMe(input, authTime);
     setAuthCookies(res, accessToken, refreshToken);
     sendSuccess(res, { user, role: resolvedRole, role_entity, vendorKind: vendorKindForRole(resolvedRole, role_entity) });
