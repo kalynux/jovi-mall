@@ -27,13 +27,18 @@ const router = Router();
 router.use(requireAuth);
 
 /*
- * Team permission (TEAM-ACCOUNTS-PLAN WP-1): every route is `personal()`. Files are the plumbing
- * of many editors (product media, store logo, ticket attachments, avatars) with different keys,
- * and one declaration cannot name them all — so the permission is checked where a file is
- * ATTACHED (the product / store / ticket write), never here. What is left is safe for any
- * session: an upload only spends quota, a rename touches `originalName` only, and a delete
- * refuses a file that still has a live reference.
+ * Team permission (TEAM-ACCOUNTS-PLAN WP-1, owner decision O-25):
+ *
+ *   - UPLOAD and the storage summary are `personal()`. Files are the plumbing of many editors
+ *     (product media, store logo, ticket attachments, avatars) with different keys, so the
+ *     permission is checked where a file is ATTACHED (the product / store / ticket write). An
+ *     upload only spends quota, and a member answering a ticket must be able to attach a photo.
+ *   - The LIBRARY — list, read, rename, delete — needs one of the editor keys of the member's
+ *     business type (`FILE_LIBRARY_KEYS`). The library lists every file of the business, so a
+ *     member with no editing permission would otherwise browse, rename and delete files they
+ *     have nothing to do with. Owners, customers and agents are unaffected.
  */
+const FILE_LIBRARY_KEYS = ['catalog.manage', 'store.edit', 'listings.manage', 'magazin.edit'] as const;
 
 // === UPLOAD ===
 
@@ -89,25 +94,25 @@ router.get('/storage', requirePermission.personal(), FileManagementController.ge
  * filtering (mimeType/category, provider, ownerType, size & date ranges) and
  * sorting. See ListFilesQuerySchema for the supported query parameters.
  */
-router.get('/', requirePermission.personal(), FileManagementController.listFiles);
+router.get('/', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.listFiles);
 
 /**
  * GET /api/files/:id
  * Get single file metadata by ID
  */
-router.get('/:id', requirePermission.personal(), FileManagementController.getFile);
+router.get('/:id', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.getFile);
 
 /**
  * PATCH /api/files/:id
  * Update file metadata (originalName only)
  */
-router.patch('/:id', requirePermission.personal(), FileManagementController.updateFile);
+router.patch('/:id', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.updateFile);
 
 /**
  * DELETE /api/files/:id
  * Soft delete file (mark for garbage collection)
  * Only works if the file has no live references
  */
-router.delete('/:id', requirePermission.personal(), FileManagementController.deleteFile);
+router.delete('/:id', requirePermission.anyOf(FILE_LIBRARY_KEYS), FileManagementController.deleteFile);
 
 export default router;

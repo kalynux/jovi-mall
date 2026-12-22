@@ -485,7 +485,7 @@ async function main(): Promise<void> {
 
   await assert('every declaration form passes markDeclared, and markDeclared installs the hook', () =>
     /installActivityHook\(req, res\)/.test(marked)
-    && (middleware.match(/markDeclared\(req, res, /g) ?? []).length === 3);
+    && (middleware.match(/markDeclared\(req, res, /g) ?? []).length === 4);
   await assert('⛔ the record is NOT awaited: the hook calls recordTeamActivity(record) bare, inside res.on(\'finish\')', () =>
     /res\.on\('finish'/.test(hook) && /if \(record\) recordTeamActivity\(record\);/.test(hook)
     && !/await/.test(hook) && !/async/.test(hook));

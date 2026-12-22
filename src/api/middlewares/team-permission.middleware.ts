@@ -35,6 +35,10 @@ import { logger } from '../../core/logging';
  *                                        owner's channel choice …
  *   requirePermission.personal()         about the PERSON, not the business: `/me/*`, their own
  *                                        inbox and devices, sign-in plumbing. Any session passes.
+ *   requirePermission.anyOf([...])       ONE declaration naming several keys: any held key of the
+ *                                        session's business type passes. For a shared surface
+ *                                        several editors use — the file library (owner decision
+ *                                        O-25: product, listing and store/storefront editors).
  *
  * ── Who is constrained ──────────────────────────────────────────────────────────
  *   - The OWNER (no `tm` claim → `team.isOwner`) passes every form. Owners see no change at all.
@@ -253,6 +257,28 @@ function permissionGuard(key: TeamPermissionKey, options: RequirePermissionOptio
   };
 }
 
+/**
+ * Pass a staff session holding ANY of these keys of its own business type. The list may mix vendor
+ * and agency keys — a route both reach names what each needs — and a key of the other type never
+ * counts (fail closed, as for one key). The declaration stamped is the key that let the member in,
+ * or on a refusal the first key of the session's type, so the activity log names a real catalog key.
+ * Refusal: `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required` = that type's keys, joined by `|`.
+ */
+function anyOfGuard(keys: readonly TeamPermissionKey[]): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const businessType = staffBusinessType(req);
+    // The keys of the session's business type — for an owner too, so the owner's row in the
+    // activity log names a key of their own catalog.
+    const role = authOf(req)?.role;
+    const own = isTeamBusinessType(role) ? keys.filter((key) => findPermission(role, key) !== undefined) : [];
+    const team = teamContextOf(req);
+    const held = own.find((key) => team.permissions.has(key));
+    markDeclared(req, res, held ?? own[0] ?? keys[0]);
+    if (businessType === null || held) return next();
+    return next(refuse(own.join('|') || 'owner'));
+  };
+}
+
 function ownerOnlyGuard(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     markDeclared(req, res, 'owner_only');
@@ -274,9 +300,11 @@ export interface RequirePermission {
   ownerOnly(): RequestHandler;
   /** The person's own things. Every session passes; this only declares. */
   personal(): RequestHandler;
+  /** Staff pass with ANY of these keys of their business type (see {@link anyOfGuard}). */
+  anyOf(keys: readonly TeamPermissionKey[]): RequestHandler;
 }
 
 export const requirePermission: RequirePermission = Object.assign(
   (key: TeamPermissionKey, options?: RequirePermissionOptions) => permissionGuard(key, options),
-  { ownerOnly: ownerOnlyGuard, personal: personalGuard },
+  { ownerOnly: ownerOnlyGuard, personal: personalGuard, anyOf: anyOfGuard },
 );

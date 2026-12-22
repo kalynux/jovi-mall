@@ -195,6 +195,32 @@ assert('onRefused: an owner, a staff member holding the key, and a customer all 
         && handled === 0;
 });
 
+// anyOf — one declaration, several keys (owner decision O-25, the file library).
+const LIB = ['catalog.manage', 'store.edit', 'listings.manage', 'magazin.edit'] as const;
+assert('anyOf: staff holding ANY key of their own type passes, stamped with the key that let them in', () => {
+    const v = run(requirePermission.anyOf(LIB), { role: 'vendor', team: staff(['store.edit']) });
+    const a = run(requirePermission.anyOf(LIB), { role: 'agency', team: staff(['magazin.edit']) });
+    return passedClean(v) && v.locals.teamPermission === 'store.edit'
+        && passedClean(a) && a.locals.teamPermission === 'magazin.edit';
+});
+assert('⛔ anyOf: staff with none of them → 403, details.required = their type\'s keys joined by |', () => {
+    const v = run(requirePermission.anyOf(LIB), { role: 'vendor', team: staff(['orders.read', 'tickets.manage']) });
+    const a = run(requirePermission.anyOf(LIB), { role: 'agency', team: staff(['shipments.read']) });
+    return codeOf(v.error) === ERROR_CODES.AUTH_TEAM_PERMISSION_FORBIDDEN && statusOf(v.error) === 403
+        && requiredOf(v.error) === 'catalog.manage|store.edit|listings.manage'
+        && requiredOf(a.error) === 'magazin.edit'
+        && v.locals.teamPermission === 'catalog.manage' && a.locals.teamPermission === 'magazin.edit';
+});
+assert('⛔ anyOf: a key of the OTHER type never counts, even if the set carries the string', () => {
+    const r = run(requirePermission.anyOf(LIB), { role: 'agency', team: staff(['catalog.manage', 'store.edit']) });
+    return codeOf(r.error) === ERROR_CODES.AUTH_TEAM_PERMISSION_FORBIDDEN;
+});
+assert('anyOf: owners, customers and agents pass untouched', () =>
+    passedClean(run(requirePermission.anyOf(LIB), vendorOwner))
+    && passedClean(run(requirePermission.anyOf(LIB), agencyOwner))
+    && passedClean(run(requirePermission.anyOf(LIB), { role: 'customer' }))
+    && passedClean(run(requirePermission.anyOf(LIB), { role: 'agent', team: staff([]) })));
+
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('\n§ 2 ⛔ every route a vendor or agency session can reach declares exactly one permission');
 
@@ -310,9 +336,26 @@ const rolesOf = (text: string): string[] | null => {
 };
 const countDeclarations = (text: string): number =>
     (text.match(/\brequirePermission\s*\(/g) ?? []).length
-    + (text.match(/\brequirePermission\.(?:ownerOnly|personal)\s*\(\s*\)/g) ?? []).length;
+    + (text.match(/\brequirePermission\.(?:ownerOnly|personal)\s*\(\s*\)/g) ?? []).length
+    + (text.match(/\brequirePermission\.anyOf\s*\(/g) ?? []).length;
 
-interface ScannedRoute { file: string; label: string; declarations: number; keys: string[]; types: TeamBusinessType[] }
+/**
+ * The key groups of `requirePermission.anyOf(...)` in a route's arguments: an inline array, or the
+ * name of a `const X = [...]` declared in the same file. An unresolvable argument yields an EMPTY
+ * group, which the key check refuses.
+ */
+function anyOfGroups(args: string, fileCode: string): string[][] {
+    return [...args.matchAll(/\brequirePermission\.anyOf\(\s*(\[[^\]]*\]|\w+)/g)].map((m) => {
+        let list = m[1];
+        if (!list.startsWith('[')) {
+            const decl = /const\s+(\w+)\s*(?::[^=]+)?=\s*(\[[^\]]*\])/g;
+            list = [...fileCode.matchAll(decl)].find((d) => d[1] === m[1])?.[2] ?? '[]';
+        }
+        return [...list.matchAll(/'([^']+)'/g)].map((k) => k[1]);
+    });
+}
+
+interface ScannedRoute { file: string; label: string; declarations: number; keys: string[]; anyOf: string[][]; types: TeamBusinessType[] }
 
 const scanned: ScannedRoute[] = [];
 const unauthenticated: string[] = [];
@@ -374,6 +417,7 @@ for (const abs of routeFiles()) {
                 label,
                 declarations: countDeclarations(args) + (useDecls.length ? 1 : 0),
                 keys: [...args.matchAll(/\brequirePermission\(\s*'([^']+)'/g)].map((k) => k[1]),
+                anyOf: anyOfGroups(args, code),
                 types,
             });
         }
@@ -389,6 +433,16 @@ for (const s of scanned) {
             if (findPermission(t, key)) continue;
             if (s.types.length > 1 && ONE_SIDED_KEYS[`${s.file} ${key}`] && s.types.some((o) => findPermission(o, key))) continue;
             badKeys.push(`${s.label} → '${key}' is not a ${t} key`);
+        }
+    }
+    // anyOf: every key belongs to SOME type reaching the route, and each such type has one key.
+    for (const group of s.anyOf) {
+        if (group.length === 0) badKeys.push(`${s.label} → anyOf names no key the scan could read`);
+        for (const key of group) {
+            if (!s.types.some((t) => findPermission(t, key))) badKeys.push(`${s.label} → anyOf '${key}' is no reaching type's key`);
+        }
+        for (const t of s.types) {
+            if (group.length && !group.some((key) => findPermission(t, key))) badKeys.push(`${s.label} → anyOf names no ${t} key`);
         }
     }
 }
@@ -522,5 +576,21 @@ assert('driven: a refused agency team member reaches the empty-set handler, neve
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+console.log('\n§ O-25 the file library is for product, listing and store editors');
+{
+    const files = stripComments(readFileSync(path.join(SRC, 'api/routes/file-upload.routes.ts'), 'utf8'));
+    const routeOf = (verb: string, p: string): string => {
+        const at = files.indexOf(`router.${verb}('${p}',`);
+        return at === -1 ? '' : files.slice(at, files.indexOf(';', at));
+    };
+    assert('list, read, rename and delete need one of the editor keys (anyOf FILE_LIBRARY_KEYS)', () =>
+        [['get', '/'], ['get', '/:id'], ['patch', '/:id'], ['delete', '/:id']].every(([v, p]) =>
+            /requirePermission\.anyOf\(FILE_LIBRARY_KEYS\)/.test(routeOf(v, p)))
+        && /const FILE_LIBRARY_KEYS = \['catalog\.manage', 'store\.edit', 'listings\.manage', 'magazin\.edit'\]/.test(files));
+    assert('upload, video upload and the storage summary stay personal (a ticket photo needs no editor key)', () =>
+        [['post', '/upload'], ['post', '/upload/video'], ['get', '/storage']].every(([v, p]) =>
+            /requirePermission\.personal\(\)/.test(routeOf(v, p))));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
