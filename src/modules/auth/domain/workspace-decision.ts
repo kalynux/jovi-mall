@@ -234,6 +234,29 @@ export function routeToApp(
   return { kind: 'handoff', workspaceId, app: targetApp };
 }
 
+/**
+ * Owner decision O-24 — does this refused sign-in make the person a SHOPPER instead?
+ *
+ * A person who joined only as staff holds no role of their own (`users.roles: []`). Once their
+ * last seat is gone they have nothing to sign in to, and nowhere to close the account from
+ * (closure needs a customer profile). So a sign-in by someone with NO own role and NO workspace
+ * at all gives them the customer role, and they land on the website as an ordinary customer who
+ * can shop and close the account there.
+ *
+ * Only when the request asked for nothing else: no `workspaceId`, and no `role` other than
+ * `customer`. A suspended seat is still LISTED, so it never reaches here — the person is told
+ * about their seat, not turned into a shopper.
+ */
+export function becomesShopper(
+  decision: WorkspaceDecision,
+  heldRoles: readonly string[],
+  input: { role?: string; workspaceId?: string },
+): boolean {
+  if (decision.kind !== 'refuse' || heldRoles.length > 0 || input.workspaceId !== undefined) return false;
+  if (decision.refusal === 'no_workspace') return input.role === undefined || input.role === 'customer';
+  return decision.refusal === 'role_not_found' && input.role === 'customer';
+}
+
 /** The refusal for an unavailable listed workspace (a missing reason is the seat's own suspension). */
 export function refusalOf(reason: WorkspaceUnavailableReason | undefined): WorkspaceRefusal {
   return reason === 'business_suspended' || reason === 'business_unavailable' ? reason : 'suspended';

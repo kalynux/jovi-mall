@@ -94,6 +94,7 @@ import {
     buildWorkspaceList,
     currentWorkspaceId,
     decideLogin,
+    becomesShopper,
     decideNamedWorkspace,
     decideNamedForApp,
     appListsWorkspace,
@@ -1107,6 +1108,36 @@ section('14. The login decision matrix');
     assert('no workspace at all → refuse no_workspace', () => {
         const d = decideLogin({ workspaces: [], heldRoles: [] });
         return d.kind === 'refuse' && d.refusal === 'no_workspace';
+    });
+    assert('O-24: no own role + no workspace + nothing else asked → becomes a shopper (no role, or role customer)', () => {
+        const none = decideLogin({ workspaces: [], heldRoles: [] });
+        const asCustomer = decideLogin({ workspaces: [], heldRoles: [], role: 'customer' });
+        return becomesShopper(none, [], {}) && becomesShopper(asCustomer, [], { role: 'customer' })
+            && asCustomer.kind === 'refuse' && asCustomer.refusal === 'role_not_found';
+    });
+    assert('O-24: NOT a shopper when the person holds a role, names a workspace or another role, or still has a seat', () => {
+        const none = decideLogin({ workspaces: [], heldRoles: [] });
+        const asVendor = decideLogin({ workspaces: [], heldRoles: [], role: 'vendor' });
+        const suspendedSeat = decideLogin({ workspaces: buildWorkspaceList([], [], [teamRow(memberA, { status: 'suspended' })]), heldRoles: [] });
+        const closedOwn = decideLogin({ workspaces: [], heldRoles: ['customer'] });
+        return !becomesShopper(none, [], { workspaceId: `team:${memberA}` })
+            && !becomesShopper(asVendor, [], { role: 'vendor' })
+            && !becomesShopper(suspendedSeat, [], {})
+            && !becomesShopper(closedOwn, ['customer'], {})
+            && !becomesShopper({ kind: 'choose', workspaces: [] }, [], {});
+    });
+    assert('⛔ O-24: login provisions in ONE transaction ($addToSet + the profile), refuses a closed profile, then decides AGAIN', () => {
+        const auth = code('modules/auth/auth.service.ts');
+        const login = auth.slice(auth.indexOf('async login(input: LoginInput)'), auth.indexOf('private async provisionShopper('));
+        const prov = auth.slice(auth.indexOf('private async provisionShopper('), auth.indexOf('async authMe('));
+        return /if \(becomesShopper\(decision, heldRoles, input\)\) \{\s*user = await this\.provisionShopper\(user\);\s*decision = decideLogin\(\{\s*workspaces: await workspaceService\.listFor\(user\)/.test(login)
+            && login.indexOf('becomesShopper(') > login.indexOf('bcrypt.compare(')
+            && login.indexOf('becomesShopper(') < login.indexOf("decision.kind === 'choose'")
+            && /if \(existing\?\.closed_at\) throw createAppError\(ERROR_CODES\.ROLE_CLOSED, 409/.test(prov)
+            && /runInTransactionWithRetry\(async \(session\) =>/.test(prov)
+            && /\$addToSet: \{ roles: 'customer' \}/.test(prov)
+            && /CustomerModel\.create\(\s*\[\{[\s\S]*?\}\],\s*\{ session \},?\s*\)/.test(prov)
+            && /code !== 11000\) throw error/.test(prov);
     });
     assert('legacy role HELD → the own profile, without consulting the list (byte-identical path)', () => {
         const d = decideLogin({ workspaces: [], heldRoles: ['vendor', 'customer'], role: 'vendor' });

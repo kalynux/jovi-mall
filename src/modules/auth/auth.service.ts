@@ -36,7 +36,11 @@ import {
 } from '../../core/auth/token.issuer';
 import { teamSessionService } from '../team/services/team-session.service';
 import { staffRoleEntityView } from '../team/domain/team-session';
-import { decideLogin } from './domain/workspace-decision';
+import { becomesShopper, decideLogin } from './domain/workspace-decision';
+import { transactionManager } from '../../core/database/transaction.manager';
+import { UserModel } from '../users/user.model';
+import { CustomerModel } from '../customers/customer.model';
+import { TeamMemberModel } from '../team/models/team-member.model';
 import { SignedInSession, workspaceService, workspaceView } from './services/workspace.service';
 
 /**
@@ -452,7 +456,7 @@ export class AuthService {
     const heldRoles = user.roles.filter(isAuthenticatableRole);
     const legacyHeldRole = input.workspaceId === undefined && input.app === undefined
       && input.role !== undefined && heldRoles.includes(input.role);
-    const decision = decideLogin({
+    let decision = decideLogin({
       workspaces: legacyHeldRole ? [] : await workspaceService.listFor(user),
       heldRoles,
       role: input.role,
@@ -460,6 +464,20 @@ export class AuthService {
       // O-4: the calling app filters the counts and turns another app's workspace into a handoff.
       app: input.app,
     });
+
+    // O-24: someone who joined only as staff and has no team left becomes a shopper, and the
+    // decision is taken again on their new list — so the calling app routes them exactly as it
+    // would any customer (the website signs them in, a business app points them at the website).
+    if (becomesShopper(decision, heldRoles, input)) {
+      user = await this.provisionShopper(user);
+      decision = decideLogin({
+        workspaces: await workspaceService.listFor(user),
+        heldRoles: user.roles.filter(isAuthenticatableRole),
+        role: input.role,
+        workspaceId: input.workspaceId,
+        app: input.app,
+      });
+    }
 
     if (decision.kind === 'choose') {
       // FRESH `auth_time` rides the ticket: the password was compared above. Redeeming it later
@@ -548,6 +566,42 @@ export class AuthService {
    * life of the account and `now − auth_time` would never approach 90 days. Required rather
    * than defaulted so a caller cannot omit it and quietly get "now".
    */
+  /**
+   * Give a person with no own role the customer role and a profile (owner decision O-24, see
+   * `becomesShopper`). Role and profile are written in ONE transaction, so neither exists without
+   * the other. The name is the one their last business knew them by. A closed customer profile is
+   * refused (ADR-A10: a closed role never comes back). A concurrent sign-in that created the
+   * profile first wins the unique index; this one then reads the result.
+   */
+  private async provisionShopper(user: IUser): Promise<IUser> {
+    const existing = await CustomerModel.findOne({ user_id: user._id }).select('closed_at').lean<{ closed_at?: Date | null }>().exec();
+    if (existing?.closed_at) throw createAppError(ERROR_CODES.ROLE_CLOSED, 409, undefined, { role: 'customer' });
+    const seat = await TeamMemberModel.findOne({ user_id: user._id }).sort({ updated_at: -1 }).select('display_name')
+      .lean<{ display_name?: string | null }>().exec();
+    try {
+      await transactionManager.runInTransactionWithRetry(async (session) => {
+        await UserModel.updateOne({ _id: user._id }, { $addToSet: { roles: 'customer' } }, { session }).exec();
+        if (existing) return;
+        await CustomerModel.create(
+          [{
+            user_id: user._id,
+            name: seat?.display_name ?? '',
+            email: user.login_email,
+            phone: user.login_phone,
+            email_verified: false,
+            phone_verified: false,
+          }],
+          { session },
+        );
+      });
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 11000) throw error;
+    }
+    const reloaded = await this.userRepo.findById(String(user._id));
+    if (!reloaded) throw createAppError(ERROR_CODES.AUTH_INVALID_CREDENTIALS, 401);
+    return reloaded;
+  }
+
   async authMe(input: AuthMeInput, authTime: number) {
     const user = await this.userRepo.findById(input.userId);
     if (!user) throw createAppError(ERROR_CODES.AUTH_ACCOUNT_NOT_FOUND, 401);
