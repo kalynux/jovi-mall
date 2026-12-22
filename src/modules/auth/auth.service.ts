@@ -261,13 +261,29 @@ export class AuthService {
     let tm: string | null = null;
     if (payload.tm !== undefined) {
       const staff = await teamSessionService.resolve(String(user._id), payload.role, payload.tm);
-      const business = staff.business as { closed_at?: Date | null } | null;
+      const business = staff.business as { closed_at?: Date | null; status?: string } | null;
       if (!business || business.closed_at) {
         throw createAppError(ERROR_CODES.AUTH_ROLE_CLOSED, 403, undefined, { role: payload.role });
+      }
+      // A platform-suspended VENDOR refuses its staff here too, with the owner's code.
+      if (payload.role === 'vendor' && business.status === 'inactive') {
+        throw createAppError(ERROR_CODES.AUTH_VENDOR_SUSPENDED, 403, 'This vendor account is suspended');
       }
       tm = staff.context.memberId;
     } else if (!user.roles.includes(payload.role as any)) {
       throw createAppError(ERROR_CODES.AUTH_ROLE_CLOSED, 403, undefined, { role: payload.role });
+    } else if (payload.role === 'vendor') {
+      /**
+       * A platform-suspended VENDOR owner is refused at the refresh too — the same narrow
+       * `=== 'inactive'` test as `requireAuth` and `login` (never `!== 'active'`:
+       * `pending_verification` is the registration default). Without it the 30-day cookie went
+       * on minting pairs that `requireAuth` then refused one request at a time. One read, vendor
+       * refreshes only.
+       */
+      const vendor = await this.vendorRepo.findByUserId(String(user._id)) as { status?: string } | null;
+      if (vendor?.status === 'inactive') {
+        throw createAppError(ERROR_CODES.AUTH_VENDOR_SUSPENDED, 403, 'This vendor account is suspended');
+      }
     }
 
     const authTime = resolveAuthTime(payload)!;

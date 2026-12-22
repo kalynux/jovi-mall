@@ -1220,6 +1220,17 @@ section('14. The login decision matrix');
             && /reason: 'admin'/.test(revoke) && /emitViewerRevoked\([\s\S]*session,?\s*\)/.test(revoke)
             && /\{ new: true, \.\.\.\(session \? \{ session \} : \{\}\) \}/.test(code('modules/users/user.repository.ts'));
     });
+    assert('⛔ the refresh refuses a platform-suspended VENDOR — staff (the loaded business) AND owner, narrow === inactive', () => {
+        const auth = code('modules/auth/auth.service.ts');
+        const refresh = auth.slice(auth.indexOf('async rotateRefreshToken('), auth.indexOf('// ─── Auth Flows'));
+        const staffAt = refresh.indexOf("if (payload.role === 'vendor' && business.status === 'inactive')");
+        const ownerAt = refresh.indexOf("const vendor = await this.vendorRepo.findByUserId(String(user._id))");
+        const issueAt = refresh.indexOf('this.issueTokenPair(');
+        return staffAt > -1 && ownerAt > staffAt && issueAt > ownerAt
+            && /if \(vendor\?\.status === 'inactive'\) \{\s*throw createAppError\(ERROR_CODES\.AUTH_VENDOR_SUSPENDED, 403/.test(refresh)
+            && (refresh.match(/AUTH_VENDOR_SUSPENDED, 403/g) ?? []).length === 2
+            && !/(vendor\?|business)\.status !== 'active'/.test(refresh);
+    });
     assert('an own suspended vendor still "enters" — its own AUTH_VENDOR_SUSPENDED check runs at issue time', () => {
         const ws = buildWorkspaceList(['vendor'], [{ ...ownVendor, businessSuspended: true }], []);
         return decideLogin({ workspaces: ws, heldRoles: ['vendor'] }).kind === 'own';

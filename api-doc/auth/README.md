@@ -523,7 +523,7 @@ Sets cookies `access_token` and `refresh_token`.
 | `AUTH_WORKSPACE_UNAVAILABLE` | `403` | `workspaceId` is not one of the person's, names a suspended seat, or the person has no workspace at all |
 | `AUTH_TEAM_MEMBER_SUSPENDED` / `AUTH_TEAM_MEMBER_REMOVED` | `403` | Only on later requests of a staff session — see [workspaces.md](./workspaces.md#staff-sessions) |
 | `AUTH_ACCOUNT_SUSPENDED` | `403` | `User.status` is not `active`. Raised **after** the password is verified, so it is never an oracle for which accounts exist |
-| `AUTH_VENDOR_SUSPENDED` | `403` | The vendor **profile** is `inactive` — a different axis from the account above, and its own code because the remedy differs |
+| `AUTH_VENDOR_SUSPENDED` | `403` | The vendor **profile** is `inactive` — a different axis from the account above, and its own code because the remedy differs. Since 2026-12-22 the **refresh** endpoints answer it too (owner and staff), so a refresh failing with it must show the suspension, not loop |
 | `VALIDATION_ERROR` | `400` | `identifier` is not a well-formed E.164 phone or email address, or `password` is empty |
 
 > **A customer who has never run a password reset always gets `AUTH_INVALID_CREDENTIALS`

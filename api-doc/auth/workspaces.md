@@ -335,7 +335,7 @@ switched), reload into the picker.
 | `AUTH_TEAM_SESSION_INVALID` | 401 | the session names a seat that does not exist, is not this person's, or is of another business type — sign in again |
 | `AUTH_TEAM_MEMBER_SUSPENDED` | 403 | the seat is suspended |
 | `AUTH_TEAM_MEMBER_REMOVED` | 403 | the person was removed from the business |
-| `AUTH_VENDOR_SUSPENDED` | 403 | the platform suspended this vendor — staff and owner alike |
+| `AUTH_VENDOR_SUSPENDED` | 403 | the platform suspended this vendor — staff and owner alike, at sign-in, on every request **and at refresh** (`POST …/browser/refresh`, `…/mobile/refresh`, since 2026-12-22). Show the suspension message; never retry the refresh |
 | `AUTH_ROLE_CLOSED` | 403 | the business's role was closed |
 | `AUTH_ROLE_NOT_FOUND` | 403 | legacy `role` the person neither holds nor works in |
 | `ROLE_CLOSED` | 409 | a former staff member signing in as a shopper had closed their customer profile before (O-24) |
