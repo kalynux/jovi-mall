@@ -168,8 +168,10 @@ same `no_account` / `not_vendor` / `no_store` / `not_verified` answers as §2.3.
 The routes are identical on both apps. Only the prefix changes: `/api/vendor/assistant` on
 Wi-Vendor, `/api/customer/assistant` on Wi-Mall.
 
-- **Wi-Vendor: owner only.** Today every vendor session is the owner (team accounts are not
-  released yet); once they are, staff sessions get a 403.
+- **Wi-Vendor: owner only.** A team-member (staff) session gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN`,
+  `details.required: "owner"`, on all three routes — the alerts carry the owner's group messages.
+  Hide the alerts screen and its badge when `GET /api/me/team-context` says `isOwner: false`.
+  The push goes to the owner's devices only, so staff never receive one.
 - **The session decides what you see.** The account comes from the session and the app from
   the route, so a caller only ever sees their own alerts in their own app.
 

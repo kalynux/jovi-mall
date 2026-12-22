@@ -45,6 +45,8 @@ Three behaviours the apps must handle; each is also written into the app section
 |---|---|---|
 | **O-24** former staff become shoppers | A person who joined only as staff (no role of their own) and has **no seat left** is given the customer role at sign-in. `app: "website"` (or no `app`) signs them in as a **customer**; the vendor / agency apps get `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"`. `409 ROLE_CLOSED` if they had closed a customer profile before. [workspaces.md](./auth/workspaces.md#former-staff-become-shoppers-o-24) | Storefront: nothing new (it is an ordinary customer sign-in). Vendor / agency apps: the existing `other_app` message, pointing at the website |
 | **O-25** the file library | Staff may still **upload** anywhere their work needs it; **listing, viewing, renaming and deleting** library files needs an editor key — vendor `catalog.manage` \| `store.edit` \| `listings.manage`, agency `magazin.edit`. Else `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required` = those keys joined by `\|` | Vendor / agency apps: hide the media library for members without those keys (`GET /api/me/team-context` → `permissions`) |
+| **Vendor Tools alerts** (merged from production) | The Wi-Vendor assistant alerts (`/api/vendor/assistant/alerts*`) are **owner-only**: a staff session gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required: "owner"`; the push reaches the owner's devices only. [n8n/vendor-tools/README.md § 3](./n8n/vendor-tools/README.md) | Vendor app: hide the alerts screen and badge for staff |
+| **Refresh and a suspended vendor** | `POST …/browser/refresh` and `…/mobile/refresh` now answer `403 AUTH_VENDOR_SUSPENDED` when the platform suspended the vendor (owner and staff), instead of minting a pair every request then refuses | Vendor app: on that code from a refresh, show the suspension screen — never retry the refresh |
 | **O-26** a suspended owner | While an administrator has the **owner's** personal account suspended, every staff session of that business is refused: `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "business_unavailable"`, message "This business is unavailable right now". The workspace list shows the seat `available: false`, `reason: "business_unavailable"`. Agency staff are cut off the live map at once. Reinstating the owner restores everyone | Vendor / agency apps: show "This business is unavailable" on that hint and in the picker; do not sign the person out of their other workspaces |
 
 ---
@@ -305,3 +307,7 @@ Contract pages live in the wi-admin repository (`admin/api-doc/api/`).
    plan on — no code. `admin/api-doc/api/billing.md`.
 6. **Role-closure request screen**: the request can now be refused `422 ROLE_CLOSURE_BLOCKED` with
    the **`team_members`** blocker (`count`) — render it like the other blockers.
+7. **Suspending a business owner locks out their staff (O-26).** `POST /api/v1/users/:userId/suspend`
+   on a person who owns a vendor or agency also refuses every staff session of that business until
+   `restore`; agency staff lose the live map at once. The team panel still shows those members
+   `active`. Warn in the suspend confirmation. `admin/api-doc/api/users.md` § `POST /users/:userId/suspend`.
