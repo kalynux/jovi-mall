@@ -64,7 +64,9 @@ that app.
 **Counting with `app`.** `login` counts only the workspaces the calling app lists: exactly one →
 signed in; several → `choose_workspace` with the filtered list; none, while the person has
 workspaces in another app → `403 AUTH_WORKSPACE_UNAVAILABLE` with `details.hint: "other_app"`
-(show "your workspaces are in the other app" and a link to it). The ticket remembers the app it was
+(show "your workspaces are in the other app" and a link to it) — or, **since 2026-12-23**,
+`details.hint: "customer_only"` when the only thing the person has is their **customer** account
+(show "this is a shopper account" and a link to the website). The ticket remembers the app it was
 issued to, so `POST …/workspace` behaves as that app would.
 
 `app` is never a permission: whatever a client claims to be, it can only ever reach the caller's own
@@ -147,7 +149,8 @@ handed off when it belongs to another app:
 | `role` not held, seats of it only in another app | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` |
 | neither, **one** workspace the app lists | that workspace (`app=website`: signed in only if it is the customer one, else handoff) |
 | neither, **several** the app lists | `choose_workspace` with those only (`app=website`: all of them) |
-| neither, **none** the app lists, some elsewhere | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` |
+| neither, **none** the app lists, some elsewhere — a business or agent workspace among them | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` |
+| neither, **none** the app lists, and the **only** workspace is the customer one *(since 2026-12-23)* | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "customer_only"` — a shopper account: point them at the website |
 | no workspace at all | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "no_workspace"` — **except** for a person with no role of their own (below) |
 
 ### Former staff become shoppers (O-24)
@@ -160,7 +163,7 @@ to their new list:
 | Calling app | Answer |
 |---|---|
 | `website`, or no `app` | signed in as a customer (`step: "signed_in"`, `role: "customer"`) |
-| `vendor` / `agency` | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` — point them at the website |
+| `vendor` / `agency` | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "customer_only"` — point them at the website. ⚠ Until 2026-12-23 this was `other_app`, the same answer a person whose seats are in the OTHER business app gets |
 
 They can shop, and close their account from the website like any customer. A seat that is merely
 **suspended** is still listed, so its holder gets the `suspended` answer instead. If they had
@@ -331,7 +334,7 @@ switched), reload into the picker.
 |---|---|---|
 | `AUTH_WORKSPACE_TICKET_INVALID` | 401 | the ticket is unknown, already used, or expired — sign in again |
 | `AUTH_HANDOFF_CODE_INVALID` | 401 | the handoff code is unknown, already used, or expired |
-| `AUTH_WORKSPACE_UNAVAILABLE` | 403 | the workspace is not one of the person's, or the seat is suspended (`details.hint: "suspended"`), or there is nothing to sign in to (`details.hint: "no_workspace"`), or nothing in the calling app while the person has workspaces in another (`details.hint: "other_app"`), or the business **owner's** account is suspended (`details.hint: "business_unavailable"`, message "This business is unavailable right now" — on every request, refresh and sign-in of that team until the owner is reinstated) |
+| `AUTH_WORKSPACE_UNAVAILABLE` | 403 | the workspace is not one of the person's, or the seat is suspended (`details.hint: "suspended"`), or there is nothing to sign in to (`details.hint: "no_workspace"`), or nothing in the calling app while the person has workspaces in another (`details.hint: "other_app"`), or nothing in the calling app and the person's only workspace is their customer one (`details.hint: "customer_only"`, since 2026-12-23), or the business **owner's** account is suspended (`details.hint: "business_unavailable"`, message "This business is unavailable right now" — on every request, refresh and sign-in of that team until the owner is reinstated) |
 | `AUTH_TEAM_SESSION_INVALID` | 401 | the session names a seat that does not exist, is not this person's, or is of another business type — sign in again |
 | `AUTH_TEAM_MEMBER_SUSPENDED` | 403 | the seat is suspended |
 | `AUTH_TEAM_MEMBER_REMOVED` | 403 | the person was removed from the business |

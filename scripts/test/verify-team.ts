@@ -108,6 +108,9 @@ import { roleClosureBlockersService } from '../../src/modules/role-closure/servi
 import { ProductModel } from '../../src/modules/catalog/models/product.model';
 import { TeamActivityModel } from '../../src/modules/team/models/team-activity.model';
 import { PlanQuotaStateModel } from '../../src/modules/plan-quota/models/plan-quota-state.model';
+import { eventBus } from '../../src/core/events/event-bus';
+import { getVendorNotificationHandler } from '../../src/modules/notifications/vendor-notification-event-consumer';
+import { VendorNotificationModel } from '../../src/modules/notifications/models/vendor-notification.model';
 import { planQuotaEnforcementService } from '../../src/modules/plan-quota/domain/services/plan-quota-enforcement.service';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27117/?replicaSet=rs0';
@@ -165,6 +168,15 @@ const cookieHeader = (cookies: Record<string, string>): string =>
   Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
 const claims = (token: string | undefined): Record<string, any> => (token ? jwt.decode(token) as Record<string, any> : {});
 const codeOf = (reply: Reply): string | undefined => reply.body.error?.code;
+/** Poll a read until it returns rows (post-commit, fire-and-forget writes land a moment later). */
+async function waitFor<T>(read: () => Promise<T[]>, timeoutMs = 3000): Promise<T[]> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rows = await read();
+    if (rows.length > 0 || Date.now() > deadline) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -173,11 +185,11 @@ const ids = {
   ownerO: new Types.ObjectId(), vendorV: new Types.ObjectId(),
   ownerA: new Types.ObjectId(), agencyA: new Types.ObjectId(),
   staffS: new Types.ObjectId(), customerS: new Types.ObjectId(),
-  staffT: new Types.ObjectId(),
+  staffT: new Types.ObjectId(), formerF: new Types.ObjectId(),
   rowSV: new Types.ObjectId(), rowSV2: new Types.ObjectId(), rowSA: new Types.ObjectId(), rowTV: new Types.ObjectId(),
 };
 const PHONE = {
-  P: '+237690000101', O: '+237690000102', A: '+237690000103', S: '+237690000104', T: '+237690000105',
+  P: '+237690000101', O: '+237690000102', A: '+237690000103', S: '+237690000104', T: '+237690000105', F: '+237690000109',
 };
 
 /** Distinct join dates, oldest first, so the expected workspace order is a fact, not a race. */
@@ -215,6 +227,8 @@ async function seed(): Promise<void> {
     { _id: ids.staffS, login_phone: PHONE.S, password_hash: hash, roles: ['customer'], status: 'active' },
     // A brand-new staff account holds NO role of its own (§ 2.2) — `[]`, not the schema default.
     { _id: ids.staffT, login_phone: PHONE.T, password_hash: hash, roles: [], status: 'active' },
+    // A FORMER staff member: no role of their own and no seat left (O-24 → becomes a shopper).
+    { _id: ids.formerF, login_phone: PHONE.F, password_hash: hash, roles: [], status: 'active' },
   ]);
   await VendorModel.create([
     { _id: ids.vendorV2, user_id: ids.ownerP, display_name: 'Owner P', phone: PHONE.P, kind: 'seller' },
@@ -451,6 +465,12 @@ async function run(): Promise<void> {
   await assert('nothing in the calling app but workspaces elsewhere → 403 AUTH_WORKSPACE_UNAVAILABLE, hint other_app', () =>
     otherApp.status === 403 && codeOf(otherApp) === 'AUTH_WORKSPACE_UNAVAILABLE'
     && otherApp.body.error?.details?.hint === 'other_app');
+  const formerStaff = await call('POST', '/api/auth/mobile/login', { body: { identifier: PHONE.F, password: PASSWORD, app: 'agency' } });
+  const formerRow = await UserModel.findById(ids.formerF).lean<{ roles?: string[] }>();
+  await assert('a former staff member in a business app is made a shopper and told so → hint customer_only (2026-12-23)', () =>
+    formerStaff.status === 403 && codeOf(formerStaff) === 'AUTH_WORKSPACE_UNAVAILABLE'
+    && formerStaff.body.error?.details?.hint === 'customer_only'
+    && (formerRow?.roles ?? []).includes('customer'));
 
   console.log('\n▶ 7. Removal');
 
@@ -604,6 +624,12 @@ async function runTeamApi(): Promise<void> {
     return r?.status === 'active' && r?.is_member === true && String(r?.user_id) === String(Q.u1) && !!r?.joined_at
       && r?.invite?.token_hash === null && r?.display_name === 'Invitee One';
   });
+  await assert('the OWNER is told: one team.invitation_accepted naming the member, owner-only, linking to `team` (2026-12-23)', async () => {
+    const rows = await waitFor(() => VendorNotificationModel.find({ vendorId: Q.vendor, type: 'team.invitation_accepted' }).lean());
+    const n = rows[0] as Record<string, any> | undefined;
+    return rows.length === 1 && n?.aggregateType === 'team' && String(n?.aggregateId) === m1
+      && String(n?.message).includes('Invitee One') && !n?.recipientMemberId && n?.action?.path === 'team';
+  });
   const reuse = await call('POST', `/api/team-invitations/${t1}/accept`, { cookie: cookieHeader(u1.cookies) });
   await assert('⛔ single use: the same link again → 404', () => reuse.status === 404 && codeOf(reuse) === 'TEAM_INVITE_NOT_FOUND');
 
@@ -720,6 +746,11 @@ async function runTeamApi(): Promise<void> {
     const r = await TeamMemberModel.findById(m4).lean();
     return decline.status === 200 && r?.status === 'removed' && r?.ended_reason === 'invite_declined'
       && (await TeamMemberEventModel.countDocuments({ member_id: new Types.ObjectId(m4), type: 'invite_declined' })) === 1;
+  });
+  await assert('…and the OWNER is told: one team.invitation_declined naming the invited address (2026-12-23)', async () => {
+    const rows = await waitFor(() => VendorNotificationModel.find({ vendorId: Q.vendor, type: 'team.invitation_declined' }).lean());
+    const n = rows[0] as Record<string, any> | undefined;
+    return rows.length === 1 && String(n?.aggregateId) === m4 && String(n?.message).includes('fourth@verify.test') && !n?.recipientMemberId;
   });
 
   // ── an EXPIRED invitation is retired by a re-invite ──
@@ -1256,11 +1287,18 @@ async function main(): Promise<void> {
       TrackingOutboxModel,
       // WP-13 § 10: a transaction cannot create a collection mid-flight on a fresh database.
       ProductModel, TeamActivityModel, PlanQuotaStateModel,
+      // 2026-12-23: the owner's notice when an invitation is answered (unique idempotency key).
+      VendorNotificationModel,
     ]) {
       await (model as typeof UserModel).createCollection();
       await (model as typeof UserModel).syncIndexes();
     }
     await seed();
+    // 2026-12-23: ONLY the two invitation-answer events reach the real vendor handler — the
+    // suite does not start the whole notification stack (the console mail provider is set above).
+    const vendorNotifications = getVendorNotificationHandler();
+    eventBus.subscribe('team.invitation_accepted', vendorNotifications.handleTeamInvitationAnswered.bind(vendorNotifications));
+    eventBus.subscribe('team.invitation_declined', vendorNotifications.handleTeamInvitationAnswered.bind(vendorNotifications));
 
     server = app.listen(0);
     await new Promise<void>((resolve) => server!.once('listening', () => resolve()));

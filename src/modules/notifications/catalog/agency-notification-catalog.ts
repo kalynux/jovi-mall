@@ -10,7 +10,10 @@ import {
     ButtonDef,
     closureRequestedBase,
     CLOSURE_SUBJECT,
-    CLOSURE_BUTTON
+    CLOSURE_BUTTON,
+    TEAM_BUTTON,
+    TEAM_INVITATION_ACCEPTED_BASE,
+    TEAM_INVITATION_DECLINED_BASE
 } from './notification-catalog';
 
 /**
@@ -319,7 +322,30 @@ export const AGENCY_VENDOR_COD_TERMS_LINE = {
 // and approved in Meta Business Manager before WhatsApp delivery will actually
 // succeed for these situations — in-app/email/telegram/push work today
 // regardless. Same bootstrapping step every new situation in this catalog needs.
-export const AGENCY_NOTIFICATION_CATALOG: Record<AgencyNotificationType, SituationMessages> = {
+/**
+ * The agency stack's entry shape: `SituationMessages` with the template OPTIONAL — but only for a
+ * situation listed in `AGENCY_IN_WINDOW_ONLY_SITUATIONS`, which `assertAgencyCatalogComplete`
+ * enforces both ways. The vendor stack's rule (`VendorSituationMessages`), brought here on
+ * 2026-12-23 for the first agency situation with no Meta template.
+ *
+ * ⛔ Never name a template that was not submitted just to fill the field: a named template that
+ * Meta does not hold is a refused send, recorded as a delivery error, reaching nobody.
+ */
+export interface AgencySituationMessages extends Omit<SituationMessages, 'whatsapp'> {
+    whatsapp: Omit<SituationMessages['whatsapp'], 'template'> & { template?: SituationMessages['whatsapp']['template'] };
+}
+
+/**
+ * Situations with no WhatsApp template — inside Meta's 24-hour window they go by WhatsApp text;
+ * outside it they skip WhatsApp, and in-app, push, email and Telegram still carry them.
+ */
+export const AGENCY_IN_WINDOW_ONLY_SITUATIONS: ReadonlySet<AgencyNotificationType> = new Set<AgencyNotificationType>([
+    // Owner decision 2026-12-23: the invitee answered a team invitation — no Meta template.
+    'team.invitation_accepted',
+    'team.invitation_declined',
+]);
+
+export const AGENCY_NOTIFICATION_CATALOG: Record<AgencyNotificationType, AgencySituationMessages> = {
     'connection.request_received': {
         base: {
             en: { subject: 'New connection request', body: '{{vendorName}} wants to connect with you as their delivery partner.' },
@@ -1219,6 +1245,18 @@ export const AGENCY_NOTIFICATION_CATALOG: Record<AgencyNotificationType, Situati
             label: { en: 'View agent', fr: 'Voir l\'agent', pt: 'Ver agente', es: 'Ver agente', ar: 'عرض الوكيل' },
             urlSuffix: 'agents/{{contractId}}'
         }
+    },
+
+    // Team accounts (owner decision 2026-12-23) — the OWNER's notice; in-window only on WhatsApp.
+    'team.invitation_accepted': {
+        base: TEAM_INVITATION_ACCEPTED_BASE,
+        whatsapp: { text: {} },
+        button: TEAM_BUTTON
+    },
+    'team.invitation_declined': {
+        base: TEAM_INVITATION_DECLINED_BASE,
+        whatsapp: { text: {} },
+        button: TEAM_BUTTON
     }
 };
 
@@ -1230,6 +1268,16 @@ export const AGENCY_NOTIFICATION_CATALOG: Record<AgencyNotificationType, Situati
  */
 export function assertAgencyCatalogComplete(): void {
     for (const situation of Object.keys(AGENCY_NOTIFICATION_CATALOG) as AgencyNotificationType[]) {
+        const hasTemplate = AGENCY_NOTIFICATION_CATALOG[situation].whatsapp.template !== undefined;
+        if (hasTemplate === AGENCY_IN_WINDOW_ONLY_SITUATIONS.has(situation)) {
+            throw createAppError(
+                ERROR_CODES.CONFIG_NOTIFICATION_CATALOG_INCOMPLETE,
+                500,
+                hasTemplate
+                    ? `'${situation}' is listed as in-window-only but names a template`
+                    : `'${situation}' has no WhatsApp template and is not listed in AGENCY_IN_WINDOW_ONLY_SITUATIONS — out of window it would reach nobody`
+            );
+        }
         for (const lang of SUPPORTED_LANGUAGES) {
             if (!AGENCY_NOTIFICATION_CATALOG[situation].base[lang]) {
                 throw createAppError(
@@ -1288,9 +1336,9 @@ export function renderAgencyChannelText(
     };
 }
 
-/** The Meta template name for a situation. */
-export function agencyWhatsAppTemplateName(situation: AgencyNotificationType): string {
-    return AGENCY_NOTIFICATION_CATALOG[situation].whatsapp.template.name;
+/** The Meta template name for a situation — null for an in-window-only one. */
+export function agencyWhatsAppTemplateName(situation: AgencyNotificationType): string | null {
+    return AGENCY_NOTIFICATION_CATALOG[situation].whatsapp.template?.name ?? null;
 }
 
 /** Render the ordered WhatsApp template body parameters for a situation. */
@@ -1300,6 +1348,7 @@ export function renderAgencyWhatsAppTemplateParams(
     ctx: RenderContext
 ): string[] {
     const tpl = AGENCY_NOTIFICATION_CATALOG[situation].whatsapp.template;
+    if (!tpl) return [];
     const inApp = renderAgencyInApp(situation, lang, ctx);
     const merged: RenderContext = { ...ctx, title: inApp.title, message: inApp.message };
     return tpl.bodyParams.map(param => renderTemplate(param, merged));

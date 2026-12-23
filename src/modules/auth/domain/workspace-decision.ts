@@ -163,8 +163,17 @@ export type WorkspaceRefusal =
   /**
    * `403 AUTH_WORKSPACE_UNAVAILABLE { hint: 'other_app' }` — nothing in the CALLING app, but the
    * person has workspaces in another one (O-4). The client points them at the right app.
+   * Since 2026-12-23 this means a BUSINESS or agent workspace elsewhere — see `customer_only`.
    */
-  | 'other_app';
+  | 'other_app'
+  /**
+   * `403 AUTH_WORKSPACE_UNAVAILABLE { hint: 'customer_only' }` — nothing in the calling business
+   * app, and the person's ONLY workspace is their customer one: a shopper account, whose place is
+   * the website. Split from `other_app` (owner decision 2026-12-23) because the two needed
+   * different words: a former staff member made a shopper (O-24) and a person whose seats are in
+   * the OTHER business app both answered `other_app`, so neither could be told the truth.
+   */
+  | 'customer_only';
 
 export type WorkspaceDecision =
   /** Sign in to the person's own profile of this role — today's path, unchanged. */
@@ -257,6 +266,14 @@ export function becomesShopper(
   return decision.refusal === 'role_not_found' && input.role === 'customer';
 }
 
+/**
+ * Nothing in the calling app, but something elsewhere: `customer_only` when every workspace the
+ * person has is the customer one (a shopper — the website is their place), else `other_app`.
+ */
+export function elsewhereRefusal(workspaces: readonly Workspace[]): 'customer_only' | 'other_app' {
+  return workspaces.every((workspace) => workspace.app === 'customer') ? 'customer_only' : 'other_app';
+}
+
 /** The refusal for an unavailable listed workspace (a missing reason is the seat's own suspension). */
 export function refusalOf(reason: WorkspaceUnavailableReason | undefined): WorkspaceRefusal {
   return reason === 'business_suspended' || reason === 'business_unavailable' ? reason : 'suspended';
@@ -324,7 +341,8 @@ export interface LoginDecisionInput {
  * ── With `app` (O-4) ───────────────────────────────────────────────────────────
  * The COUNTS above are taken over the workspaces that app lists (`workspacesForApp`): one
  * matching → it, several → choose (filtered), none while the person has workspaces elsewhere →
- * `AUTH_WORKSPACE_UNAVAILABLE { hint: 'other_app' }`. A NAMED workspace (`workspaceId`) and a held
+ * `AUTH_WORKSPACE_UNAVAILABLE { hint: 'other_app' }`, or `{ hint: 'customer_only' }` when the
+ * only thing elsewhere is their customer workspace (`elsewhereRefusal`). A NAMED workspace (`workspaceId`) and a held
  * legacy `role` are judged over everything the person has, and whatever is entered is routed by
  * `routeToApp`: another app's workspace becomes a `handoff` and no pair is minted here.
  */
@@ -351,7 +369,8 @@ export function decideLogin(input: LoginDecisionInput): WorkspaceDecision {
   }
 
   if (listed.length === 0) {
-    return { kind: 'refuse', refusal: input.workspaces.length > 0 ? 'other_app' : 'no_workspace' };
+    if (input.workspaces.length === 0) return { kind: 'refuse', refusal: 'no_workspace' };
+    return { kind: 'refuse', refusal: elsewhereRefusal(input.workspaces) };
   }
   if (listed.length === 1) return route(enter(listed[0]));
   return { kind: 'choose', workspaces: listed };

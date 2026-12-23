@@ -93,6 +93,8 @@ const VENDOR_VOCABULARY = [
     'products/{{productId}}',
     'settings/storage',
     'stock-requests/{{requestId}}',
+    // 2026-12-23 — the owner's team screen (team.invitation_accepted / _declined).
+    'team',
     'tickets/{{ticketId}}',
 ];
 
@@ -117,6 +119,8 @@ const AGENCY_VOCABULARY = [
     'settings/storage',
     'shipments/{{shipmentId}}',
     'stock-requests/{{requestId}}',
+    // 2026-12-23 — the owner's team screen (team.invitation_accepted / _declined).
+    'team',
     'tickets/{{ticketId}}',
     'vendor-connections/{{connectionId}}',
 ];
@@ -172,11 +176,11 @@ const AGENT_VOCABULARY = [
 function main(): void {
     console.log('\n── The vocabulary each app translates (the contract) ──');
 
-    assert('the VENDOR app is offered exactly the 10 documented paths', () =>
+    assert('the VENDOR app is offered exactly the 11 documented paths', () =>
         JSON.stringify(vocabularyOf(NOTIFICATION_CATALOG as unknown as Catalog))
         === JSON.stringify(VENDOR_VOCABULARY));
 
-    assert('the AGENCY app is offered exactly the 10 documented paths', () =>
+    assert('the AGENCY app is offered exactly the 11 documented paths', () =>
         JSON.stringify(vocabularyOf(AGENCY_NOTIFICATION_CATALOG as unknown as Catalog))
         === JSON.stringify(AGENCY_VOCABULARY));
 

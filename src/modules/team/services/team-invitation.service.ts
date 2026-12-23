@@ -23,7 +23,7 @@ import {
   maskInviteAddress,
 } from '../domain/team-invitation';
 import { businessIdentity, personName } from './team-people';
-import { isDuplicateKey, publishSeatFreed } from './team-write-helpers';
+import { isDuplicateKey, publishInvitationAnswered, publishSeatFreed } from './team-write-helpers';
 
 /**
  * The INVITEE's side of an invitation (TEAM-ACCOUNTS-PLAN § WP-4): preview, accept, register,
@@ -109,6 +109,7 @@ export class TeamInvitationService {
 
     const name = await personName(String(user._id));
     const accepted = await this.acceptRow(row, token as string, String(user._id), name, now);
+    this.announceAccepted(accepted, name);
     return { workspaceId: teamWorkspaceId(accepted._id), memberId: String(accepted._id), businessType, businessId: String(accepted.business_id) };
   }
 
@@ -166,6 +167,8 @@ export class TeamInvitationService {
       throw error;
     }
 
+    this.announceAccepted(accepted, displayName);
+
     // FRESH `auth_time`: the password was just set — a credential proof, like registration.
     const workspaceId = teamWorkspaceId(accepted._id);
     const { ticket, expiresIn } = await workspaceService.issueTicket(user, nowAuthTime());
@@ -200,9 +203,27 @@ export class TeamInvitationService {
       }, session);
     });
     publishSeatFreed(row.business_type as TeamBusinessType, String(row.business_id));
+    publishInvitationAnswered('team.invitation_declined', {
+      businessType: row.business_type as TeamBusinessType,
+      businessId: String(row.business_id),
+      memberId: String(row._id),
+      personName: null,
+      invitedAddress: row.invite.address,
+    });
   }
 
   // ─── Internals ───────────────────────────────────────────────────────────────
+
+  /** Post-commit: tell the owner (both accept paths — signed-in accept and invite → register). */
+  private announceAccepted(accepted: ITeamMember, name: string | null): void {
+    publishInvitationAnswered('team.invitation_accepted', {
+      businessType: accepted.business_type as TeamBusinessType,
+      businessId: String(accepted.business_id),
+      memberId: String(accepted._id),
+      personName: name,
+      invitedAddress: accepted.invite.address,
+    });
+  }
 
   private async acceptRow(row: ITeamMember, token: string, userId: string, displayName: string | null, now: Date): Promise<ITeamMember> {
     try {

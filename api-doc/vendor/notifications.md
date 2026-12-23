@@ -66,7 +66,7 @@ the member's roles, plus any the owner gave them by name — `GET /api/me/team-c
 | `storageAlert` (media quota) | `catalog.manage` | every member with the topic |
 | `payoutUpdates`, `planUpdates` | `payouts.request` / `billing.manage` (**never in a preset** — only when the owner grants the key or the topic by name) | every member with the topic |
 
-**Owner-only, never copied:** the role-closure request (`account.closure_requested`), team events,
+**Owner-only, never copied:** the role-closure request (`account.closure_requested`), team events (incl. 🆕 `team.invitation_accepted` / `team.invitation_declined`, 2026-12-23),
 identity-verification results, and any account/security message. (Service-listing news was
 owner-only until O-19 on 2026-11-29; it is now the `listingUpdates` topic above.)
 
@@ -539,6 +539,7 @@ The subscribable events (`preferences.*` key → notification `type`):
 
 | Preference key | Notification `type` | `aggregateType` | Fires when |
 |---|---|---|---|
+| *(none — always on)* 🆕 | `team.invitation_accepted`, `team.invitation_declined` | `team` | **Team accounts (2026-12-23).** The person you invited **accepted** (they are now a member) or **declined** your invitation. **Owner only** — never copied to staff — and no preference silences it. `aggregateId` is the `team_members` row id; `action.path` is `team`. The text names the member (or the invited address when no name is known, and always on a decline). WhatsApp only inside the 24-hour window (no Meta template); in-app, push, email and Telegram always. |
 | `orderCreated` | `order.created` | `order` | A new order is received |
 | `orderCancelled` | `order.cancelled` | `order` | An order is cancelled |
 | `orderPartCannotFulfil` 🆕 | `order.part_cannot_fulfil` | `order` | **Team accounts (2026-11-29).** One location of a mixed order marked its part "cannot fulfil" (`POST /api/vendor/orders/:id/parts/:partId/cannot-fulfil`). The order does not move: move those items or cancel. The copy names the location (address / depot label) and the location's own reason after a dash. `action.path` → `orders/{orderId}`. Also reaches staff with `orders.manage` covering **all** the order's locations. **No WhatsApp template yet** — on WhatsApp it is sent only inside the 24-hour window; in-app, push, email and Telegram always carry it. |

@@ -32,6 +32,7 @@ import {
 import { Language, DEFAULT_LANGUAGE, resolveLanguage, templateLanguage } from '../catalog/notification-i18n';
 import { RenderContext, toTelegramNotificationBody, toWhatsAppNotificationBody } from '../catalog/message-renderer';
 import { DomainEvent } from '../../../core/events/event-bus';
+import type { TeamInvitationAnsweredPayload } from '../../team/services/team-write-helpers';
 import { renderTemplate } from '../catalog/message-renderer';
 import { VENDOR_COD_HOLD_REASON } from '../catalog/notification-catalog';
 import { MagazinRepository } from '../../magazin/repositories/magazin.repository';
@@ -1630,6 +1631,43 @@ export class VendorNotificationEventHandler {
             }
         } catch (error) {
             console.error('[NotificationHandler] Failed to handle role_closure.relationships_ended:', error);
+        }
+    }
+
+    // ─── Team invitations answered (owner decision 2026-12-23) ───────────────
+
+    /**
+     * `team.invitation_accepted` / `team.invitation_declined` (published post-commit by
+     * `team/services/team-invitation.service.ts`) → tell the OWNER the person they invited
+     * answered. OWNER-ONLY (topic null): hiring is the owner's business, and the team-member
+     * events in the owner's activity view stay the record. Gated by no preference. The name
+     * falls back to the invited address, so the body is never empty.
+     */
+    async handleTeamInvitationAnswered(event: DomainEvent): Promise<void> {
+        try {
+            const p = event.payload as TeamInvitationAnsweredPayload;
+            if (p?.businessType !== 'vendor' || !p.businessId || !p.memberId) return;
+            const situation = event.eventType === 'team.invitation_declined' ? 'team.invitation_declined' : 'team.invitation_accepted';
+
+            const prefs = await this.preferenceRepo.getByVendor(p.businessId);
+            await this.dispatch({
+                situation,
+                prefs,
+                vendorId: p.businessId,
+                // OWNER-ONLY (§ 3.4): staff are not told who the owner hires.
+                topic: null,
+                aggregateType: 'team',
+                aggregateId: p.memberId,
+                // One answer per invitation row: a row leaves `invited` exactly once.
+                idempotencyKey: `${situation}:${p.memberId}`,
+                context: {
+                    memberId: p.memberId,
+                    personName: (p.personName ?? '').trim() || p.invitedAddress,
+                    invitedAddress: p.invitedAddress
+                }
+            });
+        } catch (error) {
+            console.error('[NotificationHandler] Failed to handle team invitation answer:', error);
         }
     }
 

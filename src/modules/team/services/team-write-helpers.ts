@@ -50,6 +50,34 @@ export async function casMissError(
  * nightly sweep (WP-3). Post-commit and fire-and-forget, the bus convention: losing it costs
  * latency, never correctness, because the sweep's holding set still finds the business.
  */
+/**
+ * The invitee answered an invitation (owner decision 2026-12-23) — the vendor and agency
+ * notification stacks tell the OWNER (`team.invitation_accepted` / `team.invitation_declined`,
+ * owner-only). Post-commit and fire-and-forget like every bus event: the `team_member_events` row
+ * written in the same transaction is the record, and the owner's activity view shows it either
+ * way; losing this costs the notice, never the answer.
+ *
+ * `personName` is the name the member joined under (null when unknown, and always null on a
+ * decline — nobody is signed in); `invitedAddress` is the address the OWNER typed, so showing it
+ * back to them discloses nothing.
+ */
+export type TeamInvitationAnswer = 'team.invitation_accepted' | 'team.invitation_declined';
+export interface TeamInvitationAnsweredPayload {
+  businessType: TeamBusinessType;
+  businessId: string;
+  memberId: string;
+  personName: string | null;
+  invitedAddress: string;
+}
+export function publishInvitationAnswered(eventType: TeamInvitationAnswer, payload: TeamInvitationAnsweredPayload): void {
+  void eventBus.publish(eventType, {
+    eventType,
+    aggregateId: payload.memberId,
+    occurredAt: new Date(),
+    payload,
+  }).catch((error) => console.error(`[Team] ${eventType} publish failed:`, error));
+}
+
 export function publishSeatFreed(businessType: TeamBusinessType, businessId: string): void {
   void eventBus.publish('quota.capacity_freed', {
     eventType: 'quota.capacity_freed',

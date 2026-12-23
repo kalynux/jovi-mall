@@ -36,6 +36,7 @@ import { ChannelText } from '../catalog/notification-catalog';
 import { Language, resolveLanguage, templateLanguage } from '../catalog/notification-i18n';
 import { RenderContext, toTelegramNotificationBody, toWhatsAppNotificationBody } from '../catalog/message-renderer';
 import { DomainEvent } from '../../../core/events/event-bus';
+import type { TeamInvitationAnsweredPayload } from '../../team/services/team-write-helpers';
 import { renderTemplate } from '../catalog/message-renderer';
 import { AGENCY_COD_FORCE_REASON, AGENCY_VENDOR_COD_TERMS_LINE } from '../catalog/agency-notification-catalog';
 import { StoreRepository } from '../../store/repositories/store.repository';
@@ -1466,6 +1467,43 @@ export class AgencyNotificationEventHandler {
         }
     }
 
+    // ─── Team invitations answered (owner decision 2026-12-23) ───────────────
+
+    /**
+     * `team.invitation_accepted` / `team.invitation_declined` (published post-commit by
+     * `team/services/team-invitation.service.ts`) → tell the OWNER the person they invited
+     * answered. OWNER-ONLY (topic null): hiring is the owner's business, and the team-member
+     * events in the owner's activity view stay the record. Gated by no preference. The name
+     * falls back to the invited address, so the body is never empty.
+     */
+    async handleTeamInvitationAnswered(event: DomainEvent): Promise<void> {
+        try {
+            const p = event.payload as TeamInvitationAnsweredPayload;
+            if (p?.businessType !== 'agency' || !p.businessId || !p.memberId) return;
+            const situation = event.eventType === 'team.invitation_declined' ? 'team.invitation_declined' : 'team.invitation_accepted';
+
+            const prefs = await this.preferenceRepo.getByAgency(p.businessId);
+            await this.dispatch({
+                situation,
+                prefs,
+                agencyId: p.businessId,
+                // OWNER-ONLY (§ 3.4): staff are not told who the owner hires.
+                topic: null,
+                aggregateType: 'team',
+                aggregateId: p.memberId,
+                // One answer per invitation row: a row leaves `invited` exactly once.
+                idempotencyKey: `${situation}:${p.memberId}`,
+                context: {
+                    memberId: p.memberId,
+                    personName: (p.personName ?? '').trim() || p.invitedAddress,
+                    invitedAddress: p.invitedAddress
+                }
+            });
+        } catch (error) {
+            console.error('[AgencyNotificationHandler] Failed to handle team invitation answer:', error);
+        }
+    }
+
     // ─── Dispatch + delivery ─────────────────────────────────────────────────
 
     /**
@@ -1845,6 +1883,14 @@ export class AgencyNotificationEventHandler {
                 );
             }
         } else {
+            // Outside the window only approved templates are deliverable — and an in-window-only
+            // situation has none (`AGENCY_IN_WINDOW_ONLY_SITUATIONS`). It still reached the agency
+            // in-app, by push and on their other channels; WhatsApp is skipped, honestly.
+            const templateName = agencyWhatsAppTemplateName(situation);
+            if (!templateName) {
+                console.log(`[AgencyNotificationHandler] ${situation} has no WhatsApp template; outside the 24h window it is not sent on WhatsApp`);
+                return;
+            }
             const components: TemplateComponent[] = [
                 {
                     type: 'body',
@@ -1870,7 +1916,7 @@ export class AgencyNotificationEventHandler {
                 type: 'template',
                 message: {
                     type: 'template',
-                    name: agencyWhatsAppTemplateName(situation),
+                    name: templateName,
                     /**
                      * ⛔ **`templateLanguage`, never `META_LANGUAGE_CODE[lang]`.** Templates are
                      * approved in English and French ONLY, so naming the recipient's own language

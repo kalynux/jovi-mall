@@ -1382,6 +1382,19 @@ section('17. Per-app workspaces (owner decision O-4)');
         const d = decideLogin({ workspaces: buildWorkspaceList(['vendor'], [ownVendor], []), heldRoles: ['vendor'], app: 'agency' });
         return d.kind === 'refuse' && d.refusal === 'other_app';
     });
+    assert('app=vendor|agency, the ONLY workspace is the customer one → customer_only, not other_app (2026-12-23)', () =>
+        (['vendor', 'agency'] as const).every((app) => {
+            const d = decideLogin({ workspaces: buildWorkspaceList(['customer'], [ownCustomer], []), heldRoles: ['customer'], app });
+            return d.kind === 'refuse' && d.refusal === 'customer_only';
+        }));
+    assert('…a customer PLUS a workspace in the other business app stays other_app (it names a real place)', () => {
+        const d = decideLogin({ workspaces: buildWorkspaceList(['customer', 'vendor'], [ownCustomer, ownVendor], []), heldRoles: ['customer', 'vendor'], app: 'agency' });
+        return d.kind === 'refuse' && d.refusal === 'other_app';
+    });
+    assert('…and an agent-only person in a business app is other_app (the agent app is a real place)', () => {
+        const d = decideLogin({ workspaces: buildWorkspaceList(['agent'], [agentOwn], []), heldRoles: ['agent'], app: 'vendor' });
+        return d.kind === 'refuse' && d.refusal === 'other_app';
+    });
     assert('…and nothing at all is still no_workspace, whatever the app', () => {
         const d = decideLogin({ workspaces: [], heldRoles: [], app: 'vendor' });
         return d.kind === 'refuse' && d.refusal === 'no_workspace';
@@ -1447,8 +1460,9 @@ section('17. Per-app workspaces (owner decision O-4)');
                 const at = src.indexOf("result.step === 'handoff'");
                 return at > -1 && at < src.indexOf('const { user, role, role_entity, accessToken, refreshToken } = result;');
             }));
-    assert('the other_app refusal uses the allowlisted `hint` key only', () =>
-        /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app' \}/.test(service));
+    assert('the other_app and customer_only refusals use the allowlisted `hint` key only', () =>
+        /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app' \}/.test(service)
+        && /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'customer_only' \}/.test(service));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

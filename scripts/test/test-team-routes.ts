@@ -529,6 +529,15 @@ assert('notification PREFERENCES: the GET is personal, the PATCH owner-only; the
         && /router\.patch\('\/notification-preferences',[^)]*requirePermission\.ownerOnly\(\)/.test(c)
         && /router\.get\('\/notifications',[^)]*requirePermission\.personal\(\)/.test(c)
         && /router\.post\('\/devices',[^)]*requirePermission\.personal\(\)/.test(c)));
+assert('the business page READ is open to every member, its edits are not (owner decision 2026-12-23)', () => {
+    const m = src('src/modules/magazin/routes.ts');
+    const s = src('src/modules/store/routes.ts');
+    return /router\.get\('\/', requirePermission\.personal\(\), MagazinProfileController\.getMagazin\)/.test(m)
+        && /router\.patch\('\/', requirePermission\('magazin\.edit'\)/.test(m)
+        && /router\.get\('\/', requirePermission\.personal\(\), StoreProfileController\.getStore\)/.test(s)
+        && /router\.patch\('\/', requirePermission\('store\.edit'\)/.test(s)
+        && /router\.patch\('\/status', requirePermission\('store\.edit'\)/.test(s);
+});
 assert('role closure confirm / decline are owner-only; account password and contact are personal', () => {
     const c = src('src/modules/users/user.routes.ts');
     return /'\/closure-request\/confirm', requirePermission\.ownerOnly\(\)/.test(c)

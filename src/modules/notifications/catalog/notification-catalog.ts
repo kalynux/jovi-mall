@@ -314,6 +314,43 @@ export const CLOSURE_BUTTON: ButtonDef = {
     urlSuffix: 'account/closure'
 };
 
+// ─── Team invitations answered (owner decision 2026-12-23) ───────────────────
+//
+// Shared by the vendor and agency catalogues: the OWNER is told the person they invited accepted
+// or declined. `personName` falls back to the invited address in the handler, so it is never
+// empty. In-window only on WhatsApp in both stacks (no Meta template submitted).
+
+const VIEW_TEAM_LABEL: Record<Language, string> = {
+    en: 'View team',
+    fr: 'Voir l\'équipe',
+    pt: 'Ver equipa',
+    es: 'Ver equipo',
+    ar: 'عرض الفريق'
+};
+
+/** The team screen — the deep-link label `team` (api-doc/notifications/deep-links.md). */
+export const TEAM_BUTTON: ButtonDef = {
+    type: 'url',
+    label: VIEW_TEAM_LABEL,
+    urlSuffix: 'team'
+};
+
+export const TEAM_INVITATION_ACCEPTED_BASE: Record<Language, ChannelText> = {
+    en: { subject: 'Invitation accepted', body: '{{personName}} accepted your invitation and joined your team.' },
+    fr: { subject: 'Invitation acceptée', body: '{{personName}} a accepté votre invitation et a rejoint votre équipe.' },
+    pt: { subject: 'Convite aceite', body: '{{personName}} aceitou o seu convite e juntou-se à sua equipa.' },
+    es: { subject: 'Invitación aceptada', body: '{{personName}} aceptó tu invitación y se unió a tu equipo.' },
+    ar: { subject: 'تم قبول الدعوة', body: 'قبل {{personName}} دعوتك وانضم إلى فريقك.' }
+};
+
+export const TEAM_INVITATION_DECLINED_BASE: Record<Language, ChannelText> = {
+    en: { subject: 'Invitation declined', body: 'The invitation you sent to {{invitedAddress}} was declined.' },
+    fr: { subject: 'Invitation refusée', body: 'L\'invitation que vous avez envoyée à {{invitedAddress}} a été refusée.' },
+    pt: { subject: 'Convite recusado', body: 'O convite que enviou para {{invitedAddress}} foi recusado.' },
+    es: { subject: 'Invitación rechazada', body: 'La invitación que enviaste a {{invitedAddress}} fue rechazada.' },
+    ar: { subject: 'تم رفض الدعوة', body: 'تم رفض الدعوة التي أرسلتها إلى {{invitedAddress}}.' }
+};
+
 // ─── COD limits + delivery-fee proposals (2026-10-02) ───────────────────────
 
 const REVIEW_DELIVERY_FEE_LABEL: Record<Language, string> = {
@@ -390,6 +427,9 @@ export const VENDOR_IN_WINDOW_ONLY_SITUATIONS: ReadonlySet<NotificationType> = n
     // TEAM-ACCOUNTS-PLAN WP-9 (2026-11-28): no Meta template submitted yet. Inside the window it
     // goes by WhatsApp text; outside it, in-app, push, email and Telegram still carry it.
     'order.part_cannot_fulfil',
+    // Owner decision 2026-12-23: the invitee answered a team invitation — no Meta template.
+    'team.invitation_accepted',
+    'team.invitation_declined',
 ]);
 
 export const NOTIFICATION_CATALOG: Record<NotificationType, VendorSituationMessages> = {
@@ -1221,6 +1261,18 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, VendorSituationMessa
         },
         whatsapp: { text: {} },
         button: LISTING_BUTTON
+    },
+
+    // Team accounts (owner decision 2026-12-23) — the OWNER's notice; in-window only on WhatsApp.
+    'team.invitation_accepted': {
+        base: TEAM_INVITATION_ACCEPTED_BASE,
+        whatsapp: { text: {} },
+        button: TEAM_BUTTON
+    },
+    'team.invitation_declined': {
+        base: TEAM_INVITATION_DECLINED_BASE,
+        whatsapp: { text: {} },
+        button: TEAM_BUTTON
     }
 };
 

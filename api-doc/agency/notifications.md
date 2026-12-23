@@ -63,7 +63,7 @@ holds its **topic** (covered by their roles, or given by the owner by name — s
 | `storageAlert` (media quota) | `magazin.edit` | every member with the topic |
 | `payoutUpdates`, `planUpdates` (incl. the shipment soft cap) | `payouts.request` / `billing.manage` | every member with the topic — **financial, never in a preset** |
 
-**Owner-only, never copied:** the role-closure request (`account.closure_requested`), team events,
+**Owner-only, never copied:** the role-closure request (`account.closure_requested`), team events (incl. 🆕 `team.invitation_accepted` / `team.invitation_declined`, 2026-12-23),
 identity-verification results, account/security messages.
 
 **The owner's toggles mute the owner's copy only** — staff whose roles cover the topic still get
@@ -297,6 +297,7 @@ notification-preferences payload.
 
 | Preference key | Notification `type` | `aggregateType` | Fires when |
 |---|---|---|---|
+| *(none — always on)* 🆕 | `team.invitation_accepted`, `team.invitation_declined` | `team` | **Team accounts (2026-12-23).** The person you invited **accepted** (they are now a member) or **declined** your invitation. **Owner only** — never copied to staff — and no preference silences it. `aggregateId` is the `team_members` row id; `action.path` is `team`. The text names the member (or the invited address when no name is known, and always on a decline). WhatsApp only inside the 24-hour window (no Meta template); in-app, push, email and Telegram always. |
 | `connectionUpdated` | `connection.request_received`, `connection.approved`, `connection.rejected`, `connection.reapproval_needed` | `connection` | A **vendor** connection request/approval/rejection/reapproval-needed happens — the agency-side mirror of the vendor's `connectionUpdated`. See [Vendor connections](./vendor-connections.md). |
 | `contractUpdated` | `agent_contract.request_received`, `agent_contract.approved`, `agent_contract.rejected`, `agent_contract.status_request_raised`, `agent_contract.status_request_resolved`, `agent_contract.terms_countered`, `agent_contract.terms_proposed`, `agent_contract.terms_resolved` | `contract` | An **agent** applied to deliver for you, answered a request you raised, proposed a change to a contract they already hold (**most often asking to leave**), or **countered/proposed different terms**. A separate switch from `connectionUpdated` on purpose: recruiting couriers and taking on vendors are different jobs, often different people. `aggregateId` is the contract id; `action.path` deep-links to `agents/{contractId}`. See [Agent roster](./agent-roster.md). |
 | `shipmentAssigned` | `shipment.assigned`, `shipment.offer.accepted`, `shipment.assignment.unfilled`, `shipment.agent.picked_up`, `shipment.agent.delivered`, `shipment.agent.failed`, `shipment.agent.returned` | `shipment` | The **whole shipment lifecycle**, despite the key's narrow name. See the breakdown below. `aggregateId` is always the `Shipment` id; `action.path` deep-links to `shipments/{shipmentId}`. See [Shipments](./shipments.md). |

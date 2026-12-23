@@ -49,6 +49,14 @@ import {
     renderInApp,
     renderButton,
 } from '../../src/modules/notifications/catalog/notification-catalog';
+import {
+    AGENCY_IN_WINDOW_ONLY_SITUATIONS,
+    AGENCY_NOTIFICATION_CATALOG,
+    agencyWhatsAppTemplateName,
+    assertAgencyCatalogComplete,
+    renderAgencyButton,
+    renderAgencyInApp,
+} from '../../src/modules/notifications/catalog/agency-notification-catalog';
 import { SUPPORTED_LANGUAGES } from '../../src/core/constants/languages';
 
 let passed = 0;
@@ -582,6 +590,62 @@ assert('tickets: a staff list is the business\'s tickets in scope; the owner lis
 assert('tickets: a staff member\'s new ticket is checked against their locations and joins the owner as a party', () => {
     const create = bodyOf(ticketCtrl, 'static createTicket');
     return /assertStaffMayReference\(staff, validated\.entityType, entityId\)/.test(create) && /businessParty: staff \?/.test(create);
+});
+
+// ── The owner is told an invitation was answered (owner decision 2026-12-23) ─────────────
+console.log('\n── team.invitation_accepted / team.invitation_declined (owner-only) ──');
+const ANSWERS = ['team.invitation_accepted', 'team.invitation_declined'] as const;
+assert('both catalogs boot with the two situations (both completeness checks pass)', () => {
+    assertCatalogComplete();
+    assertAgencyCatalogComplete();
+    return ANSWERS.every((s) => !!NOTIFICATION_CATALOG[s] && !!AGENCY_NOTIFICATION_CATALOG[s]);
+});
+assert('copy in all five languages, rendering with no placeholder left and naming the person, in both stacks', () =>
+    ANSWERS.every((s) => SUPPORTED_LANGUAGES.every((lang) => {
+        const ctx = { personName: 'Ama', invitedAddress: 'ama@example.com', memberId: oid() };
+        const v = renderInApp(s, lang, ctx);
+        const a = renderAgencyInApp(s, lang, ctx);
+        const named = s === 'team.invitation_accepted' ? 'Ama' : 'ama@example.com';
+        return !/\{\{/.test(v.title + v.message + a.title + a.message) && v.message.includes(named) && a.message.includes(named);
+    })));
+assert('both link to the team screen (deep-link label `team`)', () =>
+    ANSWERS.every((s) => renderButton(s, 'en', {}, undefined)?.urlSuffix === 'team'
+        && renderAgencyButton(s, 'en', {}, undefined)?.urlSuffix === 'team'));
+assert('no WhatsApp template → in-window only in BOTH stacks (the agency stack gained the rule)', () =>
+    ANSWERS.every((s) => VENDOR_IN_WINDOW_ONLY_SITUATIONS.has(s) && !NOTIFICATION_CATALOG[s].whatsapp.template
+        && AGENCY_IN_WINDOW_ONLY_SITUATIONS.has(s) && agencyWhatsAppTemplateName(s) === null));
+assert('the agency stack skips WhatsApp outside the window for a template-less situation, instead of naming none', () =>
+    /const templateName = agencyWhatsAppTemplateName\(situation\);\s*if \(!templateName\) \{/
+        .test(code('modules/notifications/services/agency-notification-event-handler.service.ts')));
+assert('in the type union AND the hand-kept enum of both models, with the `team` aggregate type', () =>
+    ['vendor', 'agency'].every((stack) => {
+        const m = code(`modules/notifications/models/${stack}-notification.model.ts`);
+        return ANSWERS.every((s) => m.split(`'${s}'`).length - 1 >= 2) && (m.match(/'team'/g) ?? []).length >= 2;
+    }));
+assert('OWNER-ONLY: both handlers dispatch with topic null and the team aggregate, keyed once per row', () =>
+    ['vendor', 'agency'].every((stack) => {
+        const h = bodyOf(code(`modules/notifications/services/${stack}-notification-event-handler.service.ts`), 'async handleTeamInvitationAnswered(');
+        return /topic: null,/.test(h) && /aggregateType: 'team'/.test(h)
+            && h.includes('idempotencyKey: `${situation}:${p.memberId}`')
+            && h.includes(`p?.businessType !== '${stack}'`);
+    }));
+assert('both consumers subscribe to both events', () =>
+    ['vendor', 'agency'].every((stack) => {
+        const c = code(`modules/notifications/${stack}-notification-event-consumer.ts`);
+        return ANSWERS.every((s) => c.includes(`eventBus.subscribe('${s}', handler.handleTeamInvitationAnswered.bind(handler))`));
+    }));
+const invitations = code('modules/team/services/team-invitation.service.ts');
+assert('the invitation service announces all three answers, each AFTER its commit', () => {
+    // Sliced between method names: `register`'s multi-line return type ends a line with `{`,
+    // which `bodyOf` would take for the body.
+    const between = (from: string, to: string): string => invitations.slice(invitations.indexOf(from), invitations.indexOf(to));
+    const accept = between('async accept(', 'async register(');
+    const register = between('async register(', 'async decline(');
+    const decline = between('async decline(', '// ─── Internals');
+    return accept.indexOf('this.announceAccepted(accepted, name);') > accept.indexOf('await this.acceptRow(')
+        && register.indexOf('this.announceAccepted(accepted, displayName);') > register.indexOf('runInTransactionWithRetry')
+        && decline.indexOf("publishInvitationAnswered('team.invitation_declined'") > decline.indexOf('runInTransactionWithRetry')
+        && accept.includes('this.announceAccepted') && register.includes('this.announceAccepted') && decline.includes('publishInvitationAnswered');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

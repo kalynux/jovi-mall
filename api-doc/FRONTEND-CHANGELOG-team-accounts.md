@@ -37,13 +37,23 @@ difference: their sign-in, their screens and their notifications are unchanged.
 | Local test accounts | [`team-accounts-seed.md`](./team-accounts-seed.md) (`npm run seed:team`) |
 | The file library for staff (O-25) | [`vendor/storage.md`](./vendor/storage.md#team-members-owner-decision-o-25) · [`agency/storage.md`](./agency/storage.md#team-members-owner-decision-o-25) |
 
+## Added 2026-12-23 — answers to the agency dashboard's questions
+
+Three owner decisions, one change each. All three apply to the **vendor** dashboard too.
+
+| Change | What the server does | Who builds what |
+|---|---|---|
+| **Every member can read the business page** | `GET /api/agency/magazin` and `GET /api/vendor/store` now answer **every** staff member, whatever their roles — name, logo, contacts and (agency) depots. **Editing is unchanged**: `PATCH` still needs `magazin.edit` / `store.edit`, else `403 AUTH_TEAM_PERMISSION_FORBIDDEN`. [agency/magazin.md](./agency/magazin.md) · [vendor/store.md](./vendor/store.md) | Agency app: read the agency's name, logo and depots from `GET /api/agency/magazin`, and stop using the session's deprecated depot list. Vendor app: the same for the shop's name and logo from `GET /api/vendor/store` |
+| **The owner is told an invitation was answered** | Two new owner-only notifications in both stacks: `team.invitation_accepted` ("Ama accepted your invitation and joined your team") and `team.invitation_declined` ("The invitation you sent to ama@example.com was declined"). `aggregateType: "team"`, `aggregateId` = the `team_members` row id, `action.path: "team"`. Never copied to staff; no preference mutes them. In-app, push, email, Telegram; WhatsApp only inside the 24-hour window. [agency/notifications.md](./agency/notifications.md) · [vendor/notifications.md](./vendor/notifications.md) | Both apps: add the **new deep-link label `team`** → your Team screen ([notifications/deep-links.md](./notifications/deep-links.md)). The inbox renders them like any other notification |
+| **A shopper account gets its own sign-in answer** | In the vendor / agency app, a person whose **only** account is a customer one now gets `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "customer_only"`. That covers a former staff member made a shopper (O-24) and an ordinary shopper. `other_app` now means only: "your workspaces are in another app" (the other business app, or the agent app). [auth/workspaces.md](./auth/workspaces.md) | Both apps: `customer_only` → "This is a shopper account — shop on the website" + a link to the storefront. Keep `other_app` → "Your workspaces are in the other app". Don't say "now": an ordinary shopper gets the same answer |
+
 ## Added 2026-12-22 — owner decisions O-24 · O-25 · O-26
 
 Three behaviours the apps must handle; each is also written into the app sections below.
 
 | Decision | What the server does | Who builds what |
 |---|---|---|
-| **O-24** former staff become shoppers | A person who joined only as staff (no role of their own) and has **no seat left** is given the customer role at sign-in. `app: "website"` (or no `app`) signs them in as a **customer**; the vendor / agency apps get `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"`. `409 ROLE_CLOSED` if they had closed a customer profile before. [workspaces.md](./auth/workspaces.md#former-staff-become-shoppers-o-24) | Storefront: nothing new (it is an ordinary customer sign-in). Vendor / agency apps: the existing `other_app` message, pointing at the website |
+| **O-24** former staff become shoppers | A person who joined only as staff (no role of their own) and has **no seat left** is given the customer role at sign-in. `app: "website"` (or no `app`) signs them in as a **customer**; the vendor / agency apps get `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "customer_only"` (was `"other_app"` until 2026-12-23 — see below). `409 ROLE_CLOSED` if they had closed a customer profile before. [workspaces.md](./auth/workspaces.md#former-staff-become-shoppers-o-24) | Storefront: nothing new (it is an ordinary customer sign-in). Vendor / agency apps: the `customer_only` message, pointing at the website |
 | **O-25** the file library | Staff may still **upload** anywhere their work needs it; **listing, viewing, renaming and deleting** library files needs an editor key — vendor `catalog.manage` \| `store.edit` \| `listings.manage`, agency `magazin.edit`. Else `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required` = those keys joined by `\|` | Vendor / agency apps: hide the media library for members without those keys (`GET /api/me/team-context` → `permissions`) |
 | **Vendor Tools alerts** (merged from production) | The Wi-Vendor assistant alerts (`/api/vendor/assistant/alerts*`) are **owner-only**: a staff session gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN`, `details.required: "owner"`; the push reaches the owner's devices only. [n8n/vendor-tools/README.md § 3](./n8n/vendor-tools/README.md) | Vendor app: hide the alerts screen and badge for staff |
 | **Refresh and a suspended vendor** | `POST …/browser/refresh` and `…/mobile/refresh` now answer `403 AUTH_VENDOR_SUSPENDED` when the platform suspended the vendor (owner and staff), instead of minting a pair every request then refuses | Vendor app: on that code from a refresh, show the suspension screen — never retry the refresh |
@@ -69,7 +79,8 @@ Three behaviours the apps must handle; each is also written into the app section
   `choose_workspace` instead. Remove any client branch that relied on it (`auth-me` without a role
   still answers it).
 - `403 AUTH_WORKSPACE_UNAVAILABLE` carries `details.hint`: `other_app` ("your workspaces are in the
-  other app" + a link — also what a **former** staff member with no seat left gets, O-24),
+  other app" + a link), `customer_only` ("this is a shopper account" + a link to the website — a
+  **former** staff member with no seat left, O-24, or anyone whose only account is a customer one),
   `no_workspace`, `suspended`, `business_unavailable` ("this business is unavailable right now":
   the owner's account is suspended, O-26). Full table:
   [workspaces.md § Errors](./auth/workspaces.md#errors).

@@ -259,6 +259,8 @@ export class WorkspaceService {
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'no_workspace' });
       case 'other_app':
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'other_app' });
+      case 'customer_only':
+        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'customer_only' });
       default:
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403);
     }

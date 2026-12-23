@@ -25,8 +25,12 @@ router.use(requireVendorKind('seller'));
  * GET /api/vendor/store
  * 
  * Get authenticated vendor's store profile
+ *
+ * Every member of the shop may READ it (`personal()`, owner decision 2026-12-23): the name and
+ * logo are what every staff screen shows, and the payload is the public store page's data only.
+ * EDITING (both PATCHes below) stays `store.edit`.
  */
-router.get('/', requirePermission('store.edit'), StoreProfileController.getStore);
+router.get('/', requirePermission.personal(), StoreProfileController.getStore);
 
 /**
  * PATCH /api/vendor/store

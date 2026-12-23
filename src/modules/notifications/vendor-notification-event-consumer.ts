@@ -86,6 +86,10 @@ export function initializeVendorNotificationEventConsumers(): void {
     // audience's (`role` / `closingRole`), the same pattern `connection.*` uses.
     eventBus.subscribe('role_closure.requested', handler.handleRoleClosureRequested.bind(handler));
     eventBus.subscribe('role_closure.relationships_ended', handler.handleRoleClosureRelationshipsEnded.bind(handler));
+    // Team accounts (owner decision 2026-12-23), published post-commit by team/. Shared by the
+    // vendor and agency stacks; each handler no-ops on a business type that is not its own.
+    eventBus.subscribe('team.invitation_accepted', handler.handleTeamInvitationAnswered.bind(handler));
+    eventBus.subscribe('team.invitation_declined', handler.handleTeamInvitationAnswered.bind(handler));
     // Service listings (SERVICE-LISTINGS-PLAN § C-5), published post-commit by `listings/`.
     // `listing.submitted` is deliberately absent: the provider is the one who just submitted.
     // `listing.review_published` comes from the reviews module (2026-11-08, owner RS-8).

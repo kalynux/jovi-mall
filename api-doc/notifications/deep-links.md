@@ -102,6 +102,7 @@ notification with no button, in an app that has not been rebuilt yet.
 | `agency-connections/{{connectionId}}` | `connection.request_received`, `connection.approved`, `connection.rejected`, `connection.reapproval_needed`, ⭐ `connection.ended_by_closure` | a Connection id (for `ended_by_closure` the connection has ENDED — the agency closed its account) |
 | ⭐ **`account/closure`** | **`account.closure_requested`** (ADR-A10, 2026-10-04) | — (one open closure request per role). An administrator asked to close this shop; the screen is where the owner **confirms or declines** while signed in. Must exist before the template is approved |
 | `stock-requests/{{requestId}}` | `storage.stock_request.{received,approved,rejected}` | a StockRequest id |
+| 🆕 **`team`** | **`team.invitation_accepted`, `team.invitation_declined`** (team accounts, 2026-12-23) | — the owner's **Team** screen (members and pending invitations). Owner-only notices; `aggregateId` is the `team_members` row id |
 | `tickets/{{ticketId}}` | `payout.requested`, `payout.paid`, `payout.rejected` | ⚠ a **Ticket** id — a payout is tracked as a support ticket, and `aggregateId` on these is the **PayoutRequest** id, which is a different thing |
 | `plans` | `plan.expiring`, `plan.expired` | — |
 | `settings/storage` | `storage.alert` | — |
@@ -131,6 +132,7 @@ saying so — that is correct, and the table above is why.
 | `vendor-connections/{{connectionId}}` | `connection.request_received`, `connection.approved`, `connection.rejected`, `connection.reapproval_needed`, ⭐ `connection.cod_terms_changed`, ⭐ `connection.ended_by_closure` (the vendor closed its account) | a Connection id |
 | `cod/deposits/{{depositId}}` | `cod.deposit.declared`, `cod.deposit.direct_to_platform` | an AgentDeposit id |
 | `stock-requests/{{requestId}}` | `storage.stock_request.{received,approved,rejected}` | a StockRequest id |
+| 🆕 **`team`** | **`team.invitation_accepted`, `team.invitation_declined`** (team accounts, 2026-12-23) | — the owner's **Team** screen (members and pending invitations). Owner-only notices; `aggregateId` is the `team_members` row id |
 | `tickets/{{ticketId}}` | `payout.requested`, `payout.paid`, `payout.rejected` | a Ticket id |
 | `plans` | `plan.expiring`, `plan.expired`, `shipment.cap.exceeded` | — |
 | `settings/storage` | `storage.alert` | — |

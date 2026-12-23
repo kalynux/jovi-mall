@@ -16,8 +16,14 @@ const router = Router();
 router.use(requireAuth);
 router.use(requireRole(['agency']));
 
-/** GET /api/agency/magazin — get authenticated agency's magazin */
-router.get('/', requirePermission('magazin.edit'), MagazinProfileController.getMagazin);
+/**
+ * GET /api/agency/magazin — get authenticated agency's magazin
+ *
+ * Every member of the agency may READ it (`personal()`, owner decision 2026-12-23): the name,
+ * logo and depots are what every staff screen shows, and the payload is business-page data only
+ * (no payout, KYC or prices — those live on `/profile`). EDITING stays `magazin.edit`.
+ */
+router.get('/', requirePermission.personal(), MagazinProfileController.getMagazin);
 
 /**
  * PATCH /api/agency/magazin — update authenticated agency's magazin

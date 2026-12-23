@@ -104,6 +104,10 @@ export function initializeAgencyNotificationEventConsumers(): void {
     // the four stacks; each handler no-ops on payloads that are not its audience's.
     eventBus.subscribe('role_closure.requested', handler.handleRoleClosureRequested.bind(handler));
     eventBus.subscribe('role_closure.relationships_ended', handler.handleRoleClosureRelationshipsEnded.bind(handler));
+    // Team accounts (owner decision 2026-12-23), published post-commit by team/. Shared by the
+    // vendor and agency stacks; each handler no-ops on a business type that is not its own.
+    eventBus.subscribe('team.invitation_accepted', handler.handleTeamInvitationAnswered.bind(handler));
+    eventBus.subscribe('team.invitation_declined', handler.handleTeamInvitationAnswered.bind(handler));
 
     console.log(
         `[AgencyNotifications] Event handlers registered successfully (FCM push: ${isFcmConfigured() ? 'enabled' : 'disabled'})`

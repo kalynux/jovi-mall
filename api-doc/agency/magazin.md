@@ -27,6 +27,11 @@ Each agency has exactly one magazin, **auto-created on first access** (and provi
 
 Retrieve the authenticated agency's magazin.
 
+**Team members (since 2026-12-23):** every staff member of the agency may read it, whatever their
+roles — it is the source of the agency's name, logo and depots on every staff screen. Use it rather
+than the session's depot list, which is deprecated. **Editing** (`PATCH` below) still needs
+`magazin.edit`; a staff member without it gets `403 AUTH_TEAM_PERMISSION_FORBIDDEN` (`details.required: "magazin.edit"`).
+
 #### Response
 
 **Success (200 OK)**:

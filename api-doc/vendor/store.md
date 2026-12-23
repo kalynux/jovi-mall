@@ -37,6 +37,10 @@ Retrieve the authenticated vendor's store profile.
 
 - **Required**: Yes
 - **Role**: `vendor`
+- **Team members (since 2026-12-23):** every staff member of the shop may read it, whatever their
+  roles — it is the source of the shop's name and logo on every staff screen. **Editing** (both
+  `PATCH` routes below) still needs `store.edit`; without it a staff member gets
+  `403 AUTH_TEAM_PERMISSION_FORBIDDEN` (`details.required: "store.edit"`).
 
 #### Headers
 

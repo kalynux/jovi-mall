@@ -139,7 +139,14 @@ export type AgencyNotificationType =
      */
     | 'account.closure_requested'
     | 'connection.ended_by_closure'
-    | 'agent_contract.ended_by_closure';
+    | 'agent_contract.ended_by_closure'
+    /**
+     * Team accounts (owner decision 2026-12-23): the person the OWNER invited accepted, or
+     * declined. OWNER-ONLY (topic null — staff are not told about hiring), gated by no preference.
+     * No WhatsApp template: in-window only, every other channel delivers.
+     */
+    | 'team.invitation_accepted'
+    | 'team.invitation_declined';
 export type AgencyAggregateType =
     | 'connection'
     /** An agent↔agency contract — NOT a vendor↔agency connection. */
@@ -159,7 +166,9 @@ export type AgencyAggregateType =
     /** The agency's own COD cash limit — `aggregateId` is the agency id. */
     | 'cod_limit'
     /** A role-closure request (ADR-A10) — `aggregateId` is the request id. */
-    | 'account';
+    | 'account'
+    /** A team seat (team accounts) — `aggregateId` is the `team_members` row id. */
+    | 'team';
 
 /**
  * Deep-link action for a notification, localized in the agency's language.
@@ -265,7 +274,10 @@ const AgencyNotificationSchema = new Schema<IAgencyNotification>(
                 // ⚠ Hand-kept: every member of the union above must be here too.
                 'account.closure_requested',
                 'connection.ended_by_closure',
-                'agent_contract.ended_by_closure'
+                'agent_contract.ended_by_closure',
+                // ⚠ Hand-kept: every member of the union above must be here too.
+                'team.invitation_accepted',
+                'team.invitation_declined'
             ],
             required: true
         },
@@ -274,7 +286,7 @@ const AgencyNotificationSchema = new Schema<IAgencyNotification>(
         aggregateType: {
             type: String,
             // ⚠ Hand-kept: every member of `AgencyAggregateType` must be here too.
-            enum: ['connection', 'contract', 'shipment', 'payout', 'deposit', 'plan', 'storage', 'stock_request', 'cod_limit', 'account'],
+            enum: ['connection', 'contract', 'shipment', 'payout', 'deposit', 'plan', 'storage', 'stock_request', 'cod_limit', 'account', 'team'],
             required: true
         },
         aggregateId: { type: Schema.Types.ObjectId, required: true },

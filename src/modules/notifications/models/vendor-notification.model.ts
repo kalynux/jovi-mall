@@ -119,7 +119,14 @@ export type NotificationType =
      * A customer's review of the provider's listing went public (2026-11-08, owner RS-8). No
      * WhatsApp template (RS-11): in-window only, every other channel delivers.
      */
-    | 'listing.review_published';
+    | 'listing.review_published'
+    /**
+     * Team accounts (owner decision 2026-12-23): the person the OWNER invited accepted, or
+     * declined. OWNER-ONLY (topic null — staff are not told about hiring), gated by no preference.
+     * No WhatsApp template: in-window only, every other channel delivers.
+     */
+    | 'team.invitation_accepted'
+    | 'team.invitation_declined';
 
 /**
  * Aggregate Types
@@ -144,7 +151,9 @@ export type AggregateType =
     /** A role-closure request (ADR-A10) — `aggregateId` is the request id. */
     | 'account'
     /** A provider's service listing — `aggregateId` is the listing id. */
-    | 'listing';
+    | 'listing'
+    /** A team seat (team accounts) — `aggregateId` is the `team_members` row id. */
+    | 'team';
 
 /**
  * Delivery Channels
@@ -263,7 +272,10 @@ const VendorNotificationSchema = new Schema<IVendorNotification>(
                 'listing.suspended',
                 'listing.resumed',
                 'listing.video_unavailable',
-                'listing.review_published'
+                'listing.review_published',
+                // ⚠ Hand-kept: every member of the union above must be here too.
+                'team.invitation_accepted',
+                'team.invitation_declined'
             ],
             required: true
         },
@@ -282,7 +294,7 @@ const VendorNotificationSchema = new Schema<IVendorNotification>(
         aggregateType: {
             type: String,
             // ⚠ Hand-kept: every member of `AggregateType` must be here too.
-            enum: ['order', 'booking', 'payment', 'storage', 'connection', 'payout', 'plan', 'stock_request', 'product', 'account', 'listing'],
+            enum: ['order', 'booking', 'payment', 'storage', 'connection', 'payout', 'plan', 'stock_request', 'product', 'account', 'listing', 'team'],
             required: true
         },
         aggregateId: {
