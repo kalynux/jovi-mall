@@ -80,6 +80,7 @@ import {
     META_LANGUAGE_CODE,
     templateLanguage
 } from '../../src/modules/notifications/catalog/notification-i18n';
+import { TEAM_INVITATION_TEMPLATE_NAMES } from '../../src/modules/team/domain/team-invitation-copy';
 
 let passed = 0;
 let failed = 0;
@@ -1247,8 +1248,16 @@ function main(): void {
     };
 
     const submittedNames = new Set(payloads.payloads.map(p => p.name));
+    /**
+     * The team invitation send (`team-invitation-delivery.ts`) picks its name from a per-business
+     * TABLE, `TEAM_INVITATION_TEMPLATE_NAMES[businessType]` — neither a catalogue nor a literal,
+     * so neither scan above sees it. Read the table itself (submitted 2026-12-23).
+     */
+    const teamInvitationTemplateNames = (): Map<string, string> =>
+        new Map(Object.entries(TEAM_INVITATION_TEMPLATE_NAMES).map(([business, name]) =>
+            [name, `team invitation table: ${business}`] as [string, string]));
     const sentNames = (): Map<string, string> =>
-        new Map([...catalogTemplateNames(), ...literalTemplateNames(moduleSources())]);
+        new Map([...catalogTemplateNames(), ...literalTemplateNames(moduleSources()), ...teamInvitationTemplateNames()]);
 
     // Non-vacuity first: an empty set on either side satisfies "every X is in Y" for nothing.
     // Six since 2026-11-07: the provider-message catalogue (`listing message catalogue: …`).
