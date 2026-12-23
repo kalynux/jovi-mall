@@ -601,7 +601,10 @@ export class AuthService {
         await CustomerModel.create(
           [{
             user_id: user._id,
-            name: seat?.display_name ?? '',
+            // `Customer.name` is required: a seat with no snapshot (an invitation accepted by an
+            // account with no named profile) used to fail this create, so the sign-in was a 500.
+            // Same placeholder the bot registration uses; the person can rename themselves.
+            name: seat?.display_name?.trim() || 'Customer',
             email: user.login_email,
             phone: user.login_phone,
             email_verified: false,
