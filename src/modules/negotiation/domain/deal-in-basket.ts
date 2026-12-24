@@ -27,7 +27,7 @@ import { WA_LIMITS } from '../../whatsapp/constants/whatsapp-limits';
  *
  *     «Va pour 10 500 l'unité 🤝»
  *
- *     Marché conclu — c'est dans votre panier à ce prix.
+ *     Marché conclu ! C'est dans votre panier à ce prix.
  *     [ Voir le panier ] [ Commander ] [ Continuer ]
  *
  * ⚠ **The basket claim is the platform's, never the model's.** The model writes its sentence BEFORE
@@ -80,7 +80,7 @@ export function composeDealText(lead: string | null | undefined, line: string): 
 }
 
 /**
- * The deal is in the basket: *"Deal — it's in your basket at that price."* and View basket ·
+ * The deal is in the basket: *"Deal! It's in your basket at that price."* and View basket ·
  * Checkout · Keep shopping.
  *
  * ⚠ **The three buttons are `addedToCartActions`, never a local list** — every door that adds to

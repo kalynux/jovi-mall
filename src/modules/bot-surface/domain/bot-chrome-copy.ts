@@ -117,11 +117,11 @@ const ACCEPT_TERMS_BUTTON: Copy = {
  * The consent is already on record, so this only says so.
  */
 const TERMS_ALREADY_ACCEPTED: Copy = {
-    en: 'You have already accepted the Terms of Service and Privacy Policy. Thank you!',
-    fr: "Vous avez déjà accepté les Conditions d'utilisation et la Politique de confidentialité. Merci !",
-    pt: 'Já aceitou os Termos de Serviço e a Política de Privacidade. Obrigado!',
-    es: 'Ya aceptaste los Términos de Servicio y la Política de Privacidad. ¡Gracias!',
-    ar: 'لقد وافقت بالفعل على شروط الخدمة وسياسة الخصوصية. شكرًا لك!',
+    en: "You've already accepted the Terms of Service and Privacy Policy, so you're all set. Thanks!",
+    fr: "Vous avez déjà accepté les Conditions d'utilisation et la Politique de confidentialité, donc tout est bon. Merci !",
+    pt: 'Já aceitou os Termos de Serviço e a Política de Privacidade, por isso está tudo certo. Obrigado!',
+    es: 'Ya aceptaste los Términos de Servicio y la Política de Privacidad, así que todo listo. ¡Gracias!',
+    ar: 'لقد وافقت بالفعل على شروط الخدمة وسياسة الخصوصية، فكل شيء جاهز. شكرًا!',
 };
 
 /** The body above a payment link. */
@@ -158,11 +158,11 @@ const PAY_BUTTON: Copy = {
  * in its place.
  */
 const ASSISTANT_UNAVAILABLE: Copy = {
-    en: 'Sorry, I could not answer that just now. Please try again in a moment.',
-    fr: "Désolé, je n'ai pas pu répondre à l'instant. Veuillez réessayer dans un moment.",
-    pt: 'Desculpe, não consegui responder agora. Tente novamente dentro de momentos.',
-    es: 'Lo siento, no he podido responder ahora. Inténtalo de nuevo en un momento.',
-    ar: 'عذرًا، لم أتمكّن من الإجابة الآن. يُرجى المحاولة بعد قليل.',
+    en: "Sorry, I couldn't answer that just now. Could you try again in a moment?",
+    fr: "Désolé, je n'ai pas pu vous répondre à l'instant. Vous pouvez réessayer dans un petit moment ?",
+    pt: 'Desculpe, não consegui responder agora. Pode tentar de novo daqui a um momento?',
+    es: 'Perdona, no he podido responder ahora mismo. ¿Lo intentas otra vez en un momento?',
+    ar: 'عذرًا، لم أستطع الرد الآن. هل يمكنك المحاولة مرة أخرى بعد قليل؟',
 };
 
 /**
@@ -192,10 +192,10 @@ const LOCATION_BUTTON: Copy = {
  * something a geocoder cannot use ("my address", "home") and the remedy is specificity.
  */
 const ADDRESS_NOT_FOUND: Copy = {
-    en: 'I could not find that. Try a street and city, or a nearby landmark.',
-    fr: "Je n'ai pas trouvé. Essayez une rue et une ville, ou un point de repère proche.",
-    pt: 'Não encontrei. Tente uma rua e cidade, ou um ponto de referência próximo.',
-    es: 'No lo he encontrado. Prueba con una calle y ciudad, o un punto de referencia cercano.',
+    en: "I couldn't find that one. Try a street and city, or a landmark nearby.",
+    fr: "Je ne l'ai pas trouvée. Essayez avec une rue et une ville, ou un repère juste à côté.",
+    pt: 'Não encontrei. Tente uma rua e uma cidade, ou um ponto de referência ali perto.',
+    es: 'No lo encuentro. Prueba con una calle y una ciudad, o algún sitio conocido cerca.',
     ar: 'لم أعثر على ذلك. جرّب اسم شارع ومدينة، أو معلمًا قريبًا.',
 };
 
@@ -213,11 +213,11 @@ const ADDRESS_NOT_FOUND: Copy = {
  * what to do. It stays true if reverse ever returns several: the top row is the nearest.
  */
 const CONFIRM_PIN_PROMPT: Copy = {
-    en: 'Here is the closest match to your pin. Not sure? Pick the first one.',
-    fr: "Voici l'adresse la plus proche de votre position. Vous hésitez ? Choisissez la première.",
-    pt: 'Esta é a morada mais próxima do seu ponto. Na dúvida, escolha a primeira.',
-    es: 'Esta es la dirección más cercana a tu ubicación. ¿No estás seguro? Elige la primera.',
-    ar: 'هذا أقرب عنوان إلى موقعك. إن لم تكن متأكدًا، اختر الأول.',
+    en: 'This is the closest address to your pin. Not sure? Just pick the first one.',
+    fr: "Voici l'adresse la plus proche de votre position. Vous hésitez ? Prenez simplement la première.",
+    pt: 'Esta é a morada mais próxima do seu ponto. Na dúvida, escolha simplesmente a primeira.',
+    es: 'Esta es la dirección más cercana a tu ubicación. ¿No estás seguro? Elige la primera, sin más.',
+    ar: 'هذا أقرب عنوان إلى موقعك. إن لم تكن متأكدًا، اختر الأول ببساطة.',
 };
 
 /**
@@ -233,10 +233,10 @@ const CONFIRM_PIN_PROMPT: Copy = {
  * they sign in — and then find the old address still works, which reads as a broken change.
  */
 const CONTACT_EMAIL_CHANGE_STARTED: Copy = {
-    en: 'I have sent a confirmation link to that address. Open it to finish the change — until you do, you still sign in with your current email.',
-    fr: "J'ai envoyé un lien de confirmation à cette adresse. Ouvrez-le pour terminer le changement — d'ici là, vous vous connectez toujours avec votre adresse actuelle.",
+    en: "I've sent a confirmation link to that address. Open it to finish the change — until then, you still sign in with your current email.",
+    fr: 'Je vous ai envoyé un lien de confirmation à cette adresse. Ouvrez-le pour terminer le changement — en attendant, vous vous connectez toujours avec votre adresse actuelle.',
     pt: 'Enviei um link de confirmação para esse endereço. Abra-o para concluir a alteração — até lá, continua a entrar com o seu e-mail atual.',
-    es: 'He enviado un enlace de confirmación a esa dirección. Ábrelo para completar el cambio — hasta entonces, sigues entrando con tu correo actual.',
+    es: 'Te he enviado un enlace de confirmación a esa dirección. Ábrelo para terminar el cambio — mientras tanto, sigues entrando con tu correo actual.',
     ar: 'أرسلت رابط تأكيد إلى ذلك العنوان. افتحه لإتمام التغيير — وحتى ذلك الحين تسجّل الدخول ببريدك الحالي.',
 };
 
@@ -254,20 +254,20 @@ const CONTACT_EMAIL_CHANGE_STARTED: Copy = {
  * `login_phone` does not move until it is proved.
  */
 const CONTACT_PHONE_CHANGE_STARTED: Copy = {
-    en: 'Now write to us on WhatsApp from that number and connect it, then confirm the change here. Until you do, you still sign in with your current number.',
-    fr: "Écrivez-nous maintenant sur WhatsApp depuis ce numéro et connectez-le, puis confirmez le changement ici. D'ici là, vous vous connectez toujours avec votre numéro actuel.",
-    pt: 'Agora escreva-nos no WhatsApp a partir desse número e ligue-o, depois confirme a alteração aqui. Até lá, continua a entrar com o seu número atual.',
-    es: 'Ahora escríbenos por WhatsApp desde ese número y conéctalo, luego confirma el cambio aquí. Hasta entonces, sigues entrando con tu número actual.',
+    en: 'Next, message us on WhatsApp from that number and connect it, then confirm the change here. Until you do, you still sign in with your current number.',
+    fr: 'Ensuite, écrivez-nous sur WhatsApp depuis ce numéro et connectez-le, puis confirmez le changement ici. En attendant, vous vous connectez toujours avec votre numéro actuel.',
+    pt: 'A seguir, escreva-nos no WhatsApp a partir desse número e ligue-o, depois confirme a alteração aqui. Até lá, continua a entrar com o seu número atual.',
+    es: 'Ahora escríbenos por WhatsApp desde ese número y conéctalo, y luego confirma el cambio aquí. Mientras tanto, sigues entrando con tu número actual.',
     ar: 'راسلنا الآن على واتساب من ذلك الرقم واربطه، ثم أكّد التغيير هنا. وحتى ذلك الحين تسجّل الدخول برقمك الحالي.',
 };
 
 /** What to say once `login_phone` has actually moved. */
 const CONTACT_PHONE_CHANGED: Copy = {
-    en: 'Your number has been changed. Use it to sign in from now on.',
-    fr: 'Votre numéro a été modifié. Utilisez-le pour vous connecter désormais.',
-    pt: 'O seu número foi alterado. Use-o para entrar a partir de agora.',
-    es: 'Tu número ha sido cambiado. Úsalo para entrar a partir de ahora.',
-    ar: 'تم تغيير رقمك. استخدمه لتسجيل الدخول من الآن فصاعدًا.',
+    en: "Done — your number's changed. Use it to sign in from now on.",
+    fr: "C'est fait, votre numéro est changé. Utilisez-le pour vous connecter désormais.",
+    pt: 'Feito — o seu número foi alterado. Use-o para entrar a partir de agora.',
+    es: 'Listo, tu número ya está cambiado. Úsalo para entrar a partir de ahora.',
+    ar: 'تم، تغيّر رقمك. استخدمه لتسجيل الدخول من الآن فصاعدًا.',
 };
 
 /**
@@ -278,20 +278,20 @@ const CONTACT_PHONE_CHANGED: Copy = {
  * stay in step is how one of them goes stale.
  */
 const CONTACT_CHANGE_CANCELLED: Copy = {
-    en: 'That change has been cancelled. Nothing about how you sign in has moved.',
-    fr: "Ce changement a été annulé. Rien n'a changé dans votre façon de vous connecter.",
-    pt: 'Essa alteração foi cancelada. Nada mudou na forma como entra na sua conta.',
-    es: 'Ese cambio se ha cancelado. Nada ha cambiado en cómo entras a tu cuenta.',
-    ar: 'تم إلغاء ذلك التغيير. لم يتغيّر شيء في طريقة تسجيل دخولك.',
+    en: "Okay, I've cancelled that change. How you sign in stays exactly the same.",
+    fr: "D'accord, j'ai annulé ce changement. Votre façon de vous connecter reste la même.",
+    pt: 'Certo, cancelei essa alteração. A forma como entra na sua conta fica igual.',
+    es: 'Vale, he cancelado ese cambio. Sigues entrando a tu cuenta igual que antes.',
+    ar: 'حسنًا، ألغيت ذلك التغيير. تبقى طريقة تسجيل دخولك كما هي تمامًا.',
 };
 
 /** What to say once a messaging app has been unbound from the account. */
 const CONNECTION_DISCONNECTED: Copy = {
-    en: 'That app is no longer connected to your account.',
-    fr: "Cette application n'est plus connectée à votre compte.",
-    pt: 'Essa aplicação já não está ligada à sua conta.',
-    es: 'Esa aplicación ya no está conectada a tu cuenta.',
-    ar: 'لم يعد ذلك التطبيق مرتبطًا بحسابك.',
+    en: "Done — that app isn't connected to your account any more.",
+    fr: "C'est fait, cette application n'est plus connectée à votre compte.",
+    pt: 'Feito — essa aplicação já não está ligada à sua conta.',
+    es: 'Listo, esa aplicación ya no está conectada a tu cuenta.',
+    ar: 'تم، لم يعد ذلك التطبيق مرتبطًا بحسابك.',
 };
 
 /**
@@ -310,7 +310,7 @@ const CONNECTION_DISCONNECTED: Copy = {
  * side of the wire, arriving for the fifth time on the one turn that cannot be taken back.
  */
 const ACCOUNT_CLOSURE_PROMPT: Copy = {
-    en: 'Closing your account removes your name, phone number, email address and saved addresses. Your past orders are kept as business records, without your details. This cannot be undone.',
+    en: "Closing your account removes your name, phone number, email address and saved addresses. Your past orders are kept as business records, without your details. This can't be undone.",
     fr: "La fermeture de votre compte supprime votre nom, votre numéro de téléphone, votre adresse e-mail et vos adresses enregistrées. Vos commandes passées sont conservées comme documents commerciaux, sans vos coordonnées. C'est irréversible.",
     pt: 'Encerrar a sua conta remove o seu nome, número de telefone, e-mail e moradas guardadas. As suas encomendas anteriores são mantidas como registos comerciais, sem os seus dados. Isto não pode ser desfeito.',
     es: 'Cerrar tu cuenta elimina tu nombre, número de teléfono, correo electrónico y direcciones guardadas. Tus pedidos anteriores se conservan como registros comerciales, sin tus datos. Esto no se puede deshacer.',
@@ -427,11 +427,11 @@ const MORE_PRODUCTS_PROMPT: Copy = {
 
 /** Confirmation after an `add:` tap. Names no product — see `contactChangeCancelled`. */
 const ADDED_TO_CART: Copy = {
-    en: 'Added to your basket.',
-    fr: 'Ajouté à votre panier.',
-    pt: 'Adicionado ao seu carrinho.',
-    es: 'Añadido a tu cesta.',
-    ar: 'أُضيف إلى سلتك.',
+    en: "Done — it's in your basket.",
+    fr: "Voilà, c'est dans votre panier.",
+    pt: 'Pronto, já está no seu carrinho.',
+    es: 'Listo, ya está en tu cesta.',
+    ar: 'تم، أصبح في سلتك.',
 };
 
 /**
@@ -444,11 +444,11 @@ const ADDED_TO_CART: Copy = {
  * the worst possible moment.
  */
 const ADDED_TO_CART_CHECKOUT: Copy = {
-    en: 'Added to your basket. Say "checkout" whenever you are ready and I will take you through it.',
-    fr: "Ajouté à votre panier. Dites « commander » quand vous êtes prêt et je m'occupe du reste.",
-    pt: 'Adicionado ao seu carrinho. Diga "finalizar" quando estiver pronto e eu trato do resto.',
-    es: 'Añadido a tu cesta. Di "pagar" cuando estés listo y te acompaño en el proceso.',
-    ar: 'أُضيف إلى سلتك. قل «إتمام الطلب» متى كنت مستعدًا وسأتولى الباقي.',
+    en: 'It\'s in your basket. Say "checkout" whenever you\'re ready and I\'ll take you through it.',
+    fr: "C'est dans votre panier. Dites « commander » quand vous êtes prêt, et je m'occupe du reste.",
+    pt: 'Já está no seu carrinho. Diga "finalizar" quando estiver pronto e eu trato do resto.',
+    es: 'Ya está en tu cesta. Di "pagar" cuando estés listo y te ayudo con el resto.',
+    ar: 'أصبح في سلتك. قل «إتمام الطلب» متى كنت مستعدًا وسأتولى الباقي.',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -496,11 +496,11 @@ const BOOK_BUTTON: Copy = {
  * string stays plainly translatable and no translator has to move a token through a clause.
  */
 const BARGAIN_INVITE_PROMPT: Copy = {
-    en: 'Make me an offer — what would you like to pay for this?',
-    fr: "Faites-moi une offre — combien voulez-vous payer pour cet article ?",
-    pt: 'Faça-me uma proposta — quanto gostaria de pagar por isto?',
-    es: '¿Cuánto te gustaría pagar por esto? Hazme una oferta.',
-    ar: 'اعرض عليّ سعرًا — كم تودّ أن تدفع مقابل هذا؟',
+    en: 'Go on, make me an offer. How much would you pay for it?',
+    fr: 'Allez, faites-moi une offre. Vous le prendriez à combien ?',
+    pt: 'Vá, faça-me uma proposta. Quanto daria por ele?',
+    es: 'Venga, hazme una oferta. ¿Cuánto pagarías por él?',
+    ar: 'تفضّل، اعرض عليّ سعرًا. بكم تأخذه؟',
 };
 
 /**
@@ -511,11 +511,11 @@ const BARGAIN_INVITE_PROMPT: Copy = {
  * replaced with it — never a second line.
  */
 const ADDED_THEN_BARGAIN_PROMPT: Copy = {
-    en: 'Added to your basket at {price}. Want to pay less? Make me an offer — what would you like to pay for it?',
-    fr: 'Ajouté à votre panier à {price}. Vous voulez payer moins ? Faites-moi une offre — combien voulez-vous payer ?',
-    pt: 'Adicionado ao seu carrinho por {price}. Quer pagar menos? Faça-me uma proposta — quanto gostaria de pagar?',
-    es: 'Añadido a tu cesta por {price}. ¿Quieres pagar menos? Hazme una oferta: ¿cuánto te gustaría pagar?',
-    ar: 'أُضيف إلى سلتك بسعر {price}. تريد أن تدفع أقل؟ اعرض عليّ سعرًا — كم تودّ أن تدفع مقابله؟',
+    en: "It's in your basket at {price}. Want it for less? Make me an offer — how much would you pay?",
+    fr: "C'est dans votre panier à {price}. Vous le voulez moins cher ? Faites-moi une offre — vous le prendriez à combien ?",
+    pt: 'Já está no seu carrinho por {price}. Quer mais barato? Faça-me uma proposta — quanto daria?',
+    es: 'Ya está en tu cesta por {price}. ¿Lo quieres más barato? Hazme una oferta: ¿cuánto pagarías?',
+    ar: 'أصبح في سلتك بسعر {price}. تريده بأقل؟ اعرض عليّ سعرًا — بكم تأخذه؟',
 };
 
 /**
@@ -541,29 +541,29 @@ const BARGAIN_AFTER_SETUP_PROMPT: Copy = {
  * never asked for is the one outcome they would read as the shop acting behind their back.
  */
 const BARGAIN_FIXED_PRICE_PROMPT: Copy = {
-    en: 'This one has a fixed price now, so there is nothing to haggle. Would you like it anyway?',
-    fr: "Cet article a désormais un prix fixe, il n'y a donc rien à négocier. Le voulez-vous quand même ?",
-    pt: 'Este artigo tem agora um preço fixo, por isso não há nada a negociar. Quer ficar com ele na mesma?',
-    es: 'Este artículo ahora tiene un precio fijo, así que no hay nada que negociar. ¿Lo quieres de todos modos?',
-    ar: 'أصبح لهذا المنتج سعر ثابت، فلا مجال للتفاوض. هل تريده على أي حال؟',
+    en: "This one's price is fixed now, so there's nothing to haggle on. Do you still want it?",
+    fr: 'Le prix de cet article est fixe maintenant, donc pas de négociation possible. Vous le voulez quand même ?',
+    pt: 'O preço deste artigo agora é fixo, por isso não há negociação. Quer ficar com ele na mesma?',
+    es: 'El precio de este artículo ahora es fijo, así que no hay nada que negociar. ¿Lo quieres igualmente?',
+    ar: 'سعر هذا المنتج أصبح ثابتًا، فلا مجال للتفاوض. هل ما زلت تريده؟',
 };
 
 /** Same case for a SERVICE: nothing to haggle, and it is booked rather than bought. */
 const BARGAIN_BOOK_INSTEAD_PROMPT: Copy = {
-    en: 'This is a service with a set price, so there is nothing to haggle. Would you like to book it?',
-    fr: "C'est un service à prix fixe, il n'y a donc rien à négocier. Voulez-vous le réserver ?",
-    pt: 'Este é um serviço com preço fixo, por isso não há nada a negociar. Quer reservá-lo?',
+    en: "This is a service with a set price, so there's nothing to haggle on. Want to book it?",
+    fr: "C'est un service à prix fixe, donc pas de négociation. Vous voulez le réserver ?",
+    pt: 'É um serviço com preço fixo, por isso não há negociação. Quer reservá-lo?',
     es: 'Es un servicio con precio fijo, así que no hay nada que negociar. ¿Quieres reservarlo?',
-    ar: 'هذه خدمة بسعر ثابت، فلا مجال للتفاوض. هل تريد حجزها؟',
+    ar: 'هذه خدمة بسعر ثابت، فلا مجال للتفاوض. تريد حجزها؟',
 };
 
 /** What the customer is asked after tapping **Book**. Same no-placeholder rule. */
 const BOOK_INVITE_PROMPT: Copy = {
-    en: 'When would you like this? Tell me a day and a time.',
-    fr: 'Quand le souhaitez-vous ? Indiquez-moi un jour et une heure.',
-    pt: 'Quando prefere? Diga-me um dia e uma hora.',
-    es: '¿Para cuándo lo quieres? Dime un día y una hora.',
-    ar: 'متى تريد ذلك؟ أخبرني باليوم والوقت.',
+    en: 'When suits you? Give me a day and a time.',
+    fr: 'Quand est-ce que ça vous arrange ? Donnez-moi un jour et une heure.',
+    pt: 'Quando lhe dá jeito? Diga-me um dia e uma hora.',
+    es: '¿Cuándo te viene bien? Dime un día y una hora.',
+    ar: 'متى يناسبك؟ أخبرني باليوم والوقت.',
 };
 
 // ── Orders and fulfilment ────────────────────────────────────────────────────
@@ -591,8 +591,8 @@ const CONFIRM_DELIVERY_PROMPT: Copy = {
 
 /** The confirm in front of a cancellation. Never cancels on the first tap. */
 const CANCEL_ORDER_PROMPT: Copy = {
-    en: 'Cancel this order? This cannot be undone.',
-    fr: 'Annuler cette commande ? Cette action est définitive.',
+    en: "Cancel this order? This can't be undone.",
+    fr: 'Annuler cette commande ? Ce sera définitif.',
     pt: 'Cancelar esta encomenda? Não é possível desfazer.',
     es: '¿Cancelar este pedido? No se puede deshacer.',
     ar: 'إلغاء هذا الطلب؟ لا يمكن التراجع عن ذلك.',
@@ -673,10 +673,10 @@ const BUY_AT_PRICE_BUTTON: Copy = {
  * the next press is on a figure that stands — the `deal:` superseded rule, for a shelf price.
  */
 const LIST_PRICE_CHANGED_PROMPT: Copy = {
-    en: 'The price has changed since that message. Here is the current one.',
-    fr: 'Le prix a changé depuis ce message. Voici le prix actuel.',
-    pt: 'O preço mudou desde essa mensagem. Aqui está o preço atual.',
-    es: 'El precio ha cambiado desde ese mensaje. Este es el precio actual.',
+    en: "The price has changed since that message — here's the current one.",
+    fr: 'Le prix a changé depuis ce message — voici le prix actuel.',
+    pt: 'O preço mudou desde essa mensagem — aqui está o atual.',
+    es: 'El precio ha cambiado desde ese mensaje: este es el actual.',
     ar: 'تغيّر السعر منذ تلك الرسالة. إليك السعر الحالي.',
 };
 
@@ -729,7 +729,7 @@ const CARD_SHOP_LABEL: Copy = {
 
 const BROWSE_CATEGORIES_PROMPT: Copy = {
     en: 'What kind of thing are you looking for?',
-    fr: "Quel genre d'article cherchez-vous ?",
+    fr: "Vous cherchez quel genre d'article ?",
     pt: 'Que tipo de artigo procura?',
     es: '¿Qué tipo de artículo buscas?',
     ar: 'ما نوع المنتج الذي تبحث عنه؟',
@@ -745,11 +745,11 @@ const NO_CATEGORIES_PROMPT: Copy = {
 
 /** A tapped category that has since emptied. The grid of everything follows. */
 const CATEGORY_GONE_PROMPT: Copy = {
-    en: "That category has nothing in it any more. Here's everything instead.",
-    fr: 'Cette catégorie est désormais vide. Voici tout le reste à la place.',
-    pt: 'Essa categoria já não tem nada. Aqui está tudo o resto.',
-    es: 'Esa categoría ya no tiene nada. Aquí tienes todo lo demás.',
-    ar: 'لم يعد في هذه الفئة أي منتج. إليك كل المنتجات بدلًا من ذلك.',
+    en: "That category's empty now — here's everything instead.",
+    fr: 'Cette catégorie est vide maintenant — voici tout le reste à la place.',
+    pt: 'Essa categoria agora está vazia — aqui está tudo o resto.',
+    es: 'Esa categoría ahora está vacía; aquí tienes todo lo demás.',
+    ar: 'هذه الفئة فارغة الآن — إليك كل المنتجات بدلًا من ذلك.',
 };
 
 /**
@@ -758,10 +758,10 @@ const CATEGORY_GONE_PROMPT: Copy = {
  * not for more of a list they were paging.
  */
 const SIMILAR_ITEMS_PROMPT: Copy = {
-    en: 'Here are some similar items.',
-    fr: 'Voici des articles similaires.',
-    pt: 'Aqui estão alguns artigos semelhantes.',
-    es: 'Aquí tienes algunos artículos similares.',
+    en: 'Here are a few similar ones.',
+    fr: 'Voici quelques articles similaires.',
+    pt: 'Aqui estão alguns parecidos.',
+    es: 'Aquí tienes algunos parecidos.',
     ar: 'إليك بعض المنتجات المشابهة.',
 };
 
@@ -775,54 +775,54 @@ const NO_SIMILAR_ITEMS_PROMPT: Copy = {
 
 /** ⛔ Must not imply a restock message will ever arrive (owner's decision). */
 const SAVED_FOR_LATER_PROMPT: Copy = {
-    en: "Saved. You'll find it in your saved items.",
-    fr: "C'est noté. Vous le retrouverez dans vos articles enregistrés.",
-    pt: 'Guardado. Vai encontrá-lo nos seus artigos guardados.',
-    es: 'Guardado. Lo encontrarás en tus artículos guardados.',
-    ar: 'تم الحفظ. ستجده ضمن المنتجات المحفوظة لديك.',
+    en: "Saved! You'll find it in your saved items.",
+    fr: "C'est noté ! Vous le retrouverez dans vos articles enregistrés.",
+    pt: 'Guardado! Vai encontrá-lo nos seus artigos guardados.',
+    es: '¡Guardado! Lo encontrarás en tus artículos guardados.',
+    ar: 'تم الحفظ! ستجده ضمن المنتجات المحفوظة لديك.',
 };
 
 const NO_REVIEWS_YET_PROMPT: Copy = {
-    en: 'No one has reviewed this yet.',
-    fr: "Personne n'a encore laissé d'avis sur cet article.",
-    pt: 'Ainda ninguém deixou uma opinião sobre este artigo.',
-    es: 'Nadie ha opinado todavía sobre este artículo.',
+    en: "Nobody's reviewed this one yet.",
+    fr: "Personne n'a encore donné son avis sur cet article.",
+    pt: 'Ainda ninguém deu a sua opinião sobre este artigo.',
+    es: 'Nadie ha opinado sobre este artículo todavía.',
     ar: 'لم يقيّم أحد هذا المنتج بعد.',
 };
 
 /** Followed by `addedToCartActions` — a won bargain lands exactly like an ordinary add. */
 const DEAL_LOCKED_PROMPT: Copy = {
-    en: "Deal — it's in your basket at that price.",
-    fr: 'Marché conclu — c\'est dans votre panier à ce prix.',
-    pt: 'Negócio fechado — está no seu cesto a esse preço.',
-    es: 'Trato hecho — ya está en tu cesta a ese precio.',
-    ar: 'تم الاتفاق — أُضيف إلى سلتك بهذا السعر.',
+    en: "Deal! It's in your basket at that price.",
+    fr: "Marché conclu ! C'est dans votre panier à ce prix.",
+    pt: 'Negócio fechado! Está no seu cesto a esse preço.',
+    es: '¡Trato hecho! Ya está en tu cesta a ese precio.',
+    ar: 'اتفقنا! أصبح في سلتك بهذا السعر.',
 };
 
 /** The pressed offer was replaced; the latest offer's button follows. */
 const DEAL_SUPERSEDED_PROMPT: Copy = {
-    en: "That offer has changed since. Here's the latest one.",
-    fr: 'Cette offre a changé depuis. Voici la plus récente.',
-    pt: 'Essa oferta mudou entretanto. Aqui está a mais recente.',
-    es: 'Esa oferta ha cambiado. Aquí tienes la más reciente.',
+    en: "That offer's changed since — here's the latest.",
+    fr: 'Cette offre a changé depuis — voici la dernière.',
+    pt: 'Essa oferta mudou entretanto — aqui está a mais recente.',
+    es: 'Esa oferta ha cambiado; aquí tienes la última.',
     ar: 'تغيّر هذا العرض منذ ذلك الحين. إليك أحدث عرض.',
 };
 
 const DEAL_ALREADY_ORDERED_PROMPT: Copy = {
-    en: "You've already ordered this at the agreed price.",
-    fr: 'Vous avez déjà commandé cet article au prix convenu.',
-    pt: 'Já encomendou este artigo ao preço combinado.',
-    es: 'Ya pediste este artículo al precio acordado.',
-    ar: 'لقد طلبت هذا المنتج بالفعل بالسعر المتفق عليه.',
+    en: "You've already ordered this one at the price we agreed.",
+    fr: "Vous avez déjà commandé cet article au prix qu'on avait convenu.",
+    pt: 'Já encomendou este artigo ao preço que combinámos.',
+    es: 'Ya pediste este artículo al precio que acordamos.',
+    ar: 'لقد طلبت هذا المنتج بالفعل بالسعر الذي اتفقنا عليه.',
 };
 
 /** Bargain again follows. */
 const DEAL_UNAVAILABLE_PROMPT: Copy = {
-    en: "I can't find that offer any more. Want to talk about the price again?",
-    fr: 'Je ne retrouve plus cette offre. Voulez-vous rediscuter du prix ?',
-    pt: 'Já não encontro essa oferta. Quer voltar a falar sobre o preço?',
-    es: 'Ya no encuentro esa oferta. ¿Quieres que volvamos a hablar del precio?',
-    ar: 'لم أعد أجد هذا العرض. هل تريد أن نتحدث عن السعر مرة أخرى؟',
+    en: "I can't find that offer any more. Want to talk price again?",
+    fr: 'Je ne retrouve plus cette offre. On reparle du prix ?',
+    pt: 'Já não encontro essa oferta. Voltamos a falar do preço?',
+    es: 'Ya no encuentro esa oferta. ¿Volvemos a hablar del precio?',
+    ar: 'لم أعد أجد هذا العرض. نتحدث عن السعر من جديد؟',
 };
 
 /**
@@ -835,19 +835,19 @@ const DEAL_UNAVAILABLE_PROMPT: Copy = {
  * seller and the prompt being rewritten to stop it; there is no human in this loop.
  */
 const BARGAIN_LOCK_EXPIRED_PROMPT: Copy = {
-    en: 'The price we agreed has run out. Want to talk about it again?',
-    fr: 'Le prix convenu a expiré. Voulez-vous en rediscuter ?',
-    pt: 'O preço combinado expirou. Quer voltar a falar sobre ele?',
-    es: 'El precio acordado ha caducado. ¿Quieres que lo hablemos otra vez?',
-    ar: 'انتهت صلاحية السعر الذي اتفقنا عليه. هل تريد أن نتحدث عنه مرة أخرى؟',
+    en: 'The price we agreed has run out. Shall we talk about it again?',
+    fr: "Le prix qu'on avait convenu a expiré. On en reparle ?",
+    pt: 'O preço que combinámos expirou. Voltamos a falar disso?',
+    es: 'El precio que acordamos ha caducado. ¿Lo hablamos otra vez?',
+    ar: 'انتهت صلاحية السعر الذي اتفقنا عليه. نتحدث عنه من جديد؟',
 };
 
 const BARGAIN_PRICE_CHANGED_PROMPT: Copy = {
-    en: 'This price has changed since we agreed it. Want to talk about it again?',
-    fr: 'Ce prix a changé depuis notre accord. Voulez-vous en rediscuter ?',
-    pt: 'Este preço mudou desde o nosso acordo. Quer voltar a falar sobre ele?',
-    es: 'Este precio ha cambiado desde nuestro acuerdo. ¿Quieres que lo hablemos otra vez?',
-    ar: 'تغيّر هذا السعر منذ اتفاقنا. هل تريد أن نتحدث عنه مرة أخرى؟',
+    en: 'This price has changed since we agreed on it. Shall we talk about it again?',
+    fr: 'Ce prix a changé depuis notre accord. On en reparle ?',
+    pt: 'Este preço mudou desde o nosso acordo. Voltamos a falar disso?',
+    es: 'Este precio ha cambiado desde que lo acordamos. ¿Lo hablamos otra vez?',
+    ar: 'تغيّر هذا السعر منذ اتفاقنا. نتحدث عنه من جديد؟',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -865,7 +865,7 @@ const BARGAIN_PRICE_CHANGED_PROMPT: Copy = {
 
 const ACCOUNT_MENU_PROMPT: Copy = {
     en: 'What would you like to see?',
-    fr: 'Que voulez-vous consulter ?',
+    fr: "Qu'est-ce que vous voulez voir ?",
     pt: 'O que quer ver?',
     es: '¿Qué quieres ver?',
     ar: 'ما الذي تريد الاطلاع عليه؟',
@@ -937,11 +937,11 @@ const ACCOUNT_ROW_CLOSE: Copy = {
 
 /** The answer to "Keep my account" — it must say that nothing happened, not merely stop. */
 const ACCOUNT_KEPT: Copy = {
-    en: 'Your account is staying open. Nothing has changed.',
-    fr: "Votre compte reste ouvert. Rien n'a changé.",
-    pt: 'A sua conta continua aberta. Nada mudou.',
-    es: 'Tu cuenta sigue abierta. No ha cambiado nada.',
-    ar: 'حسابك لا يزال مفتوحًا. لم يتغيّر شيء.',
+    en: "Okay, your account stays open. Nothing's changed.",
+    fr: "D'accord, votre compte reste ouvert. Rien n'a changé.",
+    pt: 'Certo, a sua conta continua aberta. Nada mudou.',
+    es: 'Vale, tu cuenta sigue abierta. No ha cambiado nada.',
+    ar: 'حسنًا، يبقى حسابك مفتوحًا. لم يتغيّر شيء.',
 };
 
 
@@ -965,7 +965,7 @@ const CLOSURE_REQUEST_INTRO: Copy = {
  * profile goes, and they still sign in. `ACCOUNT_CLOSURE_PROMPT` is right when it is the last.
  */
 const CLOSURE_REQUEST_PROMPT_OTHER_ROLES: Copy = {
-    en: 'Closing it removes your name, saved addresses and payment methods from your shopping account. Your past orders are kept as business records, without your details. Your other Wi-Mall accounts are not affected. Nothing happens unless you confirm, and this cannot be undone.',
+    en: "Closing it removes your name, saved addresses and payment methods from your shopping account. Your past orders are kept as business records, without your details. Your other Wi-Mall accounts aren't affected. Nothing happens unless you confirm, and this can't be undone.",
     fr: "Sa fermeture supprime votre nom, vos adresses et vos moyens de paiement enregistrés de votre compte client. Vos commandes passées sont conservées comme documents commerciaux, sans vos coordonnées. Vos autres comptes Wi-Mall ne sont pas concernés. Rien ne se passe sans votre confirmation, et c'est irréversible.",
     pt: 'Encerrá-la remove o seu nome, moradas e métodos de pagamento guardados da sua conta de cliente. As suas encomendas anteriores são mantidas como registos comerciais, sem os seus dados. As suas outras contas Wi-Mall não são afetadas. Nada acontece sem a sua confirmação, e isto não pode ser desfeito.',
     es: 'Cerrarla elimina tu nombre, direcciones y métodos de pago guardados de tu cuenta de cliente. Tus pedidos anteriores se conservan como registros comerciales, sin tus datos. Tus otras cuentas de Wi-Mall no se ven afectadas. No pasa nada si no confirmas, y no se puede deshacer.',
@@ -974,11 +974,11 @@ const CLOSURE_REQUEST_PROMPT_OTHER_ROLES: Copy = {
 
 /** After "Keep my account" on an administrator's request: it is DECLINED, and they are told. */
 const CLOSURE_REQUEST_DECLINED: Copy = {
-    en: 'You declined. Your account is staying open, and the administrator has been told.',
-    fr: "Vous avez refusé. Votre compte reste ouvert, et l'administrateur en a été informé.",
-    pt: 'Recusou. A sua conta continua aberta e o administrador foi informado.',
-    es: 'Has rechazado. Tu cuenta sigue abierta y se ha informado al administrador.',
-    ar: 'لقد رفضت. حسابك سيبقى مفتوحًا، وتم إبلاغ المسؤول.',
+    en: "Okay, you've declined. Your account stays open, and the administrator has been told.",
+    fr: "D'accord, vous avez refusé. Votre compte reste ouvert, et l'administrateur a été prévenu.",
+    pt: 'Certo, recusou. A sua conta continua aberta e o administrador foi avisado.',
+    es: 'Vale, has rechazado. Tu cuenta sigue abierta y se ha avisado al administrador.',
+    ar: 'حسنًا، لقد رفضت. يبقى حسابك مفتوحًا، وتم إبلاغ المسؤول.',
 };
 
 /** After confirming when other roles remain — the person is NOT signed out of those. */
@@ -991,11 +991,11 @@ const CLOSURE_REQUEST_ROLE_CLOSED: Copy = {
 };
 
 const CONNECTIONS_PROMPT: Copy = {
-    en: 'These apps can reach your account. Choose one to disconnect it.',
-    fr: 'Ces applications ont accès à votre compte. Choisissez-en une pour la déconnecter.',
-    pt: 'Estas aplicações têm acesso à sua conta. Escolha uma para a desligar.',
-    es: 'Estas apps tienen acceso a tu cuenta. Elige una para desconectarla.',
-    ar: 'هذه التطبيقات يمكنها الوصول إلى حسابك. اختر واحدًا لفصله.',
+    en: 'These apps are connected to your account. Pick one to disconnect it.',
+    fr: 'Ces applications sont connectées à votre compte. Choisissez-en une pour la déconnecter.',
+    pt: 'Estas aplicações estão ligadas à sua conta. Escolha uma para a desligar.',
+    es: 'Estas apps están conectadas a tu cuenta. Elige una para desconectarla.',
+    ar: 'هذه التطبيقات مرتبطة بحسابك. اختر واحدًا لفصله.',
 };
 
 /**
@@ -1013,11 +1013,11 @@ const CONNECTIONS_ONLY_CURRENT: Copy = {
 
 /** ⚠ Says what SURVIVES, because that is the question a customer is actually asking. */
 const CONNECTION_DISCONNECT_PROMPT: Copy = {
-    en: 'Disconnect this app? You can connect it again at any time. Your account and your orders stay exactly as they are.',
-    fr: "Déconnecter cette application ? Vous pourrez la reconnecter à tout moment. Votre compte et vos commandes restent inchangés.",
-    pt: 'Desligar esta aplicação? Pode voltar a ligá-la quando quiser. A sua conta e as suas encomendas ficam como estão.',
-    es: '¿Desconectar esta app? Puedes volver a conectarla cuando quieras. Tu cuenta y tus pedidos no cambian.',
-    ar: 'هل تريد فصل هذا التطبيق؟ يمكنك ربطه مرة أخرى في أي وقت. يبقى حسابك وطلباتك كما هي.',
+    en: 'Disconnect this app? You can connect it again any time — your account and your orders stay just as they are.',
+    fr: 'Déconnecter cette application ? Vous pourrez la reconnecter quand vous voulez — votre compte et vos commandes restent tels quels.',
+    pt: 'Desligar esta aplicação? Pode voltar a ligá-la quando quiser — a sua conta e as suas encomendas ficam como estão.',
+    es: '¿Desconectar esta app? Puedes volver a conectarla cuando quieras; tu cuenta y tus pedidos se quedan tal cual.',
+    ar: 'هل تريد فصل هذا التطبيق؟ يمكنك ربطه مرة أخرى متى شئت — يبقى حسابك وطلباتك كما هي.',
 };
 
 const DISCONNECT_BUTTON: Copy = {
@@ -1037,19 +1037,19 @@ const KEEP_CONNECTED_BUTTON: Copy = {
 };
 
 const CONNECTION_KEPT: Copy = {
-    en: 'Nothing has changed — that app is still connected.',
-    fr: "Rien n'a changé — cette application est toujours connectée.",
-    pt: 'Nada mudou — essa aplicação continua ligada.',
-    es: 'No ha cambiado nada: esa app sigue conectada.',
-    ar: 'لم يتغيّر شيء — لا يزال ذلك التطبيق مرتبطًا.',
+    en: "No problem — nothing's changed, that app is still connected.",
+    fr: "Pas de souci, rien n'a changé : cette application est toujours connectée.",
+    pt: 'Sem problema — nada mudou, essa aplicação continua ligada.',
+    es: 'Sin problema, no ha cambiado nada: esa app sigue conectada.',
+    ar: 'لا مشكلة — لم يتغيّر شيء، لا يزال ذلك التطبيق مرتبطًا.',
 };
 
 const LANGUAGE_PROMPT: Copy = {
-    en: 'Which language should I use?',
-    fr: 'Quelle langue dois-je utiliser ?',
-    pt: 'Que idioma devo usar?',
-    es: '¿Qué idioma debo usar?',
-    ar: 'ما اللغة التي أستخدمها؟',
+    en: 'Which language would you like me to use?',
+    fr: 'Dans quelle langue voulez-vous que je vous écrive ?',
+    pt: 'Em que idioma prefere que eu escreva?',
+    es: '¿En qué idioma prefieres que te escriba?',
+    ar: 'بأي لغة تفضّل أن أكتب لك؟',
 };
 
 /**
@@ -1059,27 +1059,27 @@ const LANGUAGE_PROMPT: Copy = {
  * deliberately NOT copy: a language's own name is not translated.
  */
 const LANGUAGE_SET: Copy = {
-    en: "I'll write in English from now on.",
-    fr: "Je vous écrirai en français à partir de maintenant.",
-    pt: 'A partir de agora escrevo em português.',
-    es: 'A partir de ahora te escribo en español.',
-    ar: 'سأكتب بالعربية من الآن فصاعدًا.',
+    en: "Got it — I'll write in English from now on.",
+    fr: "C'est noté, je vous écris en français à partir de maintenant.",
+    pt: 'Combinado — a partir de agora escrevo em português.',
+    es: 'Entendido, a partir de ahora te escribo en español.',
+    ar: 'حسنًا، سأكتب لك بالعربية من الآن فصاعدًا.',
 };
 
 const ADDRESS_BOOK_PROMPT: Copy = {
-    en: 'Your saved addresses. Choose one to make it your default or to remove it.',
-    fr: 'Vos adresses enregistrées. Choisissez-en une pour la définir par défaut ou la supprimer.',
-    pt: 'As suas moradas guardadas. Escolha uma para a tornar padrão ou removê-la.',
-    es: 'Tus direcciones guardadas. Elige una para hacerla predeterminada o eliminarla.',
-    ar: 'عناوينك المحفوظة. اختر واحدًا لجعله الافتراضي أو لحذفه.',
+    en: 'Here are your saved addresses. Pick one to make it your default or to remove it.',
+    fr: 'Voici vos adresses enregistrées. Choisissez-en une pour la mettre par défaut ou la supprimer.',
+    pt: 'Aqui estão as suas moradas guardadas. Escolha uma para a tornar padrão ou removê-la.',
+    es: 'Aquí tienes tus direcciones guardadas. Elige una para hacerla predeterminada o eliminarla.',
+    ar: 'إليك عناوينك المحفوظة. اختر واحدًا لجعله الافتراضي أو لحذفه.',
 };
 
 const PAYMENT_METHODS_PROMPT: Copy = {
-    en: 'Your saved payment methods. Choose one to make it your default or to remove it.',
-    fr: 'Vos moyens de paiement enregistrés. Choisissez-en un pour le définir par défaut ou le supprimer.',
-    pt: 'As suas formas de pagamento guardadas. Escolha uma para a tornar padrão ou removê-la.',
-    es: 'Tus métodos de pago guardados. Elige uno para hacerlo predeterminado o eliminarlo.',
-    ar: 'طرق الدفع المحفوظة لديك. اختر واحدة لجعلها الافتراضية أو لحذفها.',
+    en: 'Here are your saved payment methods. Pick one to make it your default or to remove it.',
+    fr: 'Voici vos moyens de paiement enregistrés. Choisissez-en un pour le mettre par défaut ou le supprimer.',
+    pt: 'Aqui estão as suas formas de pagamento guardadas. Escolha uma para a tornar padrão ou removê-la.',
+    es: 'Aquí tienes tus métodos de pago guardados. Elige uno para hacerlo predeterminado o eliminarlo.',
+    ar: 'إليك طرق الدفع المحفوظة لديك. اختر واحدة لجعلها الافتراضية أو لحذفها.',
 };
 
 const SET_DEFAULT_BUTTON: Copy = {
@@ -1100,11 +1100,11 @@ const REMOVE_BUTTON: Copy = {
 
 /** ⚠ Shared by addresses and payment methods — one sentence, no ambiguity, two fewer keys. */
 const DEFAULT_SET: Copy = {
-    en: 'That is your default now.',
-    fr: "C'est maintenant votre choix par défaut.",
-    pt: 'Passou a ser o seu padrão.',
-    es: 'Ahora es tu opción predeterminada.',
-    ar: 'أصبح هذا خيارك الافتراضي.',
+    en: "Done — that's your default now.",
+    fr: "C'est fait, c'est maintenant votre choix par défaut.",
+    pt: 'Feito — passou a ser o seu padrão.',
+    es: 'Listo, ahora es tu opción predeterminada.',
+    ar: 'تم، أصبح هذا خيارك الافتراضي.',
 };
 
 /** Shared, as `defaultSet` is. */
@@ -1141,11 +1141,11 @@ const CANCEL_CHANGE_BUTTON: Copy = {
 };
 
 const CONTACT_CODE_RESENT: Copy = {
-    en: 'I have sent it again.',
-    fr: "Je l'ai renvoyé.",
-    pt: 'Enviei de novo.',
-    es: 'Te lo he enviado de nuevo.',
-    ar: 'أعدت إرساله.',
+    en: "I've sent it again.",
+    fr: "Je vous l'ai renvoyé.",
+    pt: 'Enviei-o de novo.',
+    es: 'Te lo he vuelto a enviar.',
+    ar: 'أرسلته لك مرة أخرى.',
 };
 
 /**
@@ -1154,11 +1154,11 @@ const CONTACT_CODE_RESENT: Copy = {
  * they came to have.
  */
 const WELCOME_PROMPT: Copy = {
-    en: 'You are all set. What would you like to do?',
-    fr: 'Tout est prêt. Que souhaitez-vous faire ?',
-    pt: 'Está tudo pronto. O que quer fazer?',
-    es: 'Todo listo. ¿Qué quieres hacer?',
-    ar: 'كل شيء جاهز. ماذا تريد أن تفعل؟',
+    en: "You're all set! What would you like to do?",
+    fr: "Tout est prêt ! Qu'est-ce que je peux faire pour vous ?",
+    pt: 'Está tudo pronto! O que quer fazer?',
+    es: '¡Todo listo! ¿Qué quieres hacer?',
+    ar: 'كل شيء جاهز! ماذا تريد أن تفعل؟',
 };
 
 /**
@@ -1239,11 +1239,11 @@ const RATE_WHICH_PRODUCT_PROMPT: Copy = {
 };
 
 const RATE_THANKS_PROMPT: Copy = {
-    en: 'Thank you — your review is in.',
-    fr: 'Merci — votre avis est enregistré.',
-    pt: 'Obrigado — a sua opinião foi registada.',
-    es: 'Gracias — tu opinión quedó registrada.',
-    ar: 'شكرًا لك — تم تسجيل تقييمك.',
+    en: "Thanks — your review's in!",
+    fr: 'Merci, votre avis est bien enregistré !',
+    pt: 'Obrigado — a sua opinião ficou registada!',
+    es: '¡Gracias! Tu opinión ya está registrada.',
+    ar: 'شكرًا لك — تم تسجيل تقييمك!',
 };
 
 // ── Digital downloads ────────────────────────────────────────────────────────
@@ -1265,7 +1265,7 @@ const DOWNLOADS_PROMPT: Copy = {
 };
 
 const NO_DOWNLOADS_PROMPT: Copy = {
-    en: 'You have nothing to download yet.',
+    en: "You don't have anything to download yet.",
     fr: "Vous n'avez encore rien à télécharger.",
     pt: 'Ainda não tem nada para transferir.',
     es: 'Todavía no tienes nada que descargar.',
@@ -1283,11 +1283,11 @@ const NO_DOWNLOADS_PROMPT: Copy = {
  * customer who saves it for later finds it dead.
  */
 const DOWNLOAD_READY_PROMPT: Copy = {
-    en: 'Here it is. The link opens once and expires in 15 minutes — tap it now.',
-    fr: "Le voici. Le lien s'ouvre une seule fois et expire dans 15 minutes — appuyez maintenant.",
-    pt: 'Aqui está. O link abre uma única vez e expira em 15 minutos — toque agora.',
-    es: 'Aquí está. El enlace se abre una sola vez y caduca en 15 minutos — tócalo ahora.',
-    ar: 'تفضل. يفتح الرابط مرة واحدة فقط وتنتهي صلاحيته خلال 15 دقيقة — اضغط الآن.',
+    en: 'Here you go. The link opens once and expires in 15 minutes, so tap it now.',
+    fr: "Et voilà. Le lien ne s'ouvre qu'une seule fois et expire dans 15 minutes, alors appuyez dessus maintenant.",
+    pt: 'Aqui está. O link só abre uma vez e expira em 15 minutos, por isso toque agora.',
+    es: 'Aquí lo tienes. El enlace se abre una sola vez y caduca en 15 minutos, así que tócalo ahora.',
+    ar: 'تفضّل. يفتح الرابط مرة واحدة فقط وتنتهي صلاحيته خلال 15 دقيقة، فاضغط عليه الآن.',
 };
 
 /**
@@ -1380,20 +1380,20 @@ const SIGN_IN_SINGLE_USE: Copy = {
 };
 
 const SIGN_IN_IGNORE: Copy = {
-    en: 'If you did not ask to sign in, ignore this message.',
-    fr: "Si vous n'avez pas demandé à vous connecter, ignorez ce message.",
-    pt: 'Se não pediu para entrar, ignore esta mensagem.',
-    es: 'Si no pediste iniciar sesión, ignora este mensaje.',
-    ar: 'إن لم تطلب تسجيل الدخول، تجاهل هذه الرسالة.',
+    en: "Didn't ask to sign in? Just ignore this message.",
+    fr: "Vous n'avez pas demandé à vous connecter ? Ignorez simplement ce message.",
+    pt: 'Não pediu para entrar? Basta ignorar esta mensagem.',
+    es: '¿No pediste iniciar sesión? Ignora este mensaje sin más.',
+    ar: 'لم تطلب تسجيل الدخول؟ تجاهل هذه الرسالة فقط.',
 };
 
 // ── The notification inbox ───────────────────────────────────────────────────
 const INBOX_PROMPT: Copy = {
-    en: 'Your five most recent notifications.',
-    fr: 'Vos cinq notifications les plus récentes.',
-    pt: 'As suas cinco notificações mais recentes.',
-    es: 'Tus cinco notificaciones más recientes.',
-    ar: 'أحدث خمسة إشعارات لديك.',
+    en: 'Here are your five latest notifications.',
+    fr: 'Voici vos cinq dernières notifications.',
+    pt: 'Aqui estão as suas cinco notificações mais recentes.',
+    es: 'Aquí tienes tus cinco notificaciones más recientes.',
+    ar: 'إليك أحدث خمسة إشعارات لديك.',
 };
 
 const MARK_ALL_READ_BUTTON: Copy = {
@@ -1405,11 +1405,11 @@ const MARK_ALL_READ_BUTTON: Copy = {
 };
 
 const ALL_MARKED_READ: Copy = {
-    en: 'All marked as read.',
-    fr: 'Tout est marqué comme lu.',
-    pt: 'Tudo marcado como lido.',
-    es: 'Todo marcado como leído.',
-    ar: 'تم تعليم الكل كمقروء.',
+    en: 'Done — all marked as read.',
+    fr: "C'est fait, tout est marqué comme lu.",
+    pt: 'Feito — tudo marcado como lido.',
+    es: 'Listo, todo marcado como leído.',
+    ar: 'تم، عُلِّم الكل كمقروء.',
 };
 
 // ── Notification settings, in the chat ───────────────────────────────────────
@@ -1428,11 +1428,11 @@ const ALL_MARKED_READ: Copy = {
  * stale-button defect with a different name.
  */
 const NOTIFY_SETTINGS_PROMPT: Copy = {
-    en: 'What I send you, and where.',
-    fr: 'Ce que je vous envoie, et où.',
-    pt: 'O que lhe envio, e para onde.',
-    es: 'Lo que te envío, y dónde.',
-    ar: 'ما أرسله إليك، وإلى أين.',
+    en: "Here's what I send you, and where.",
+    fr: 'Voici ce que je vous envoie, et où.',
+    pt: 'Aqui está o que lhe envio, e para onde.',
+    es: 'Esto es lo que te envío, y dónde.',
+    ar: 'إليك ما أرسله إليك، وإلى أين.',
 };
 
 const NOTIFY_ROW_CHANNEL: Copy = {
@@ -1612,11 +1612,11 @@ const SUPPORT_FORM_PROMPT: Copy = {
 };
 
 const CANCEL_REASON_PROMPT: Copy = {
-    en: 'What went wrong? Tell me in your own words and I will pass it on.',
-    fr: "Que s'est-il passé ? Dites-le avec vos mots et je transmettrai.",
-    pt: 'O que correu mal? Diga-me por palavras suas e eu transmito.',
-    es: '¿Qué pasó? Cuéntamelo con tus palabras y lo transmito.',
-    ar: 'ما الذي حدث؟ أخبرني بكلماتك وسأنقل ذلك.',
+    en: "What went wrong? Tell me in your own words and I'll pass it on.",
+    fr: "Qu'est-ce qui ne va pas ? Dites-le-moi avec vos mots et je transmets.",
+    pt: 'O que correu mal? Diga-me por palavras suas e eu passo a mensagem.',
+    es: '¿Qué ha pasado? Cuéntamelo con tus palabras y lo paso.',
+    ar: 'ما الذي حدث؟ أخبرني بكلماتك وسأوصل ذلك.',
 };
 
 /**
@@ -1625,11 +1625,11 @@ const CANCEL_REASON_PROMPT: Copy = {
  * silence, which reads as something having gone wrong.
  */
 const HANDOVER_PROMPT: Copy = {
-    en: 'Your parcel is moving to a different delivery agent. It is still on its way.',
-    fr: "Votre colis passe à un autre livreur. Il est toujours en route.",
-    pt: 'A sua encomenda está a passar para outro estafeta. Continua a caminho.',
-    es: 'Tu paquete está pasando a otro repartidor. Sigue en camino.',
-    ar: 'طردك يُنقل إلى مندوب توصيل آخر. لا يزال في طريقه إليك.',
+    en: "Just so you know, your parcel is moving to a different delivery agent. It's still on its way.",
+    fr: 'Pour info, votre colis passe à un autre livreur. Il est toujours en route.',
+    pt: 'Só para saber: a sua encomenda está a passar para outro estafeta. Continua a caminho.',
+    es: 'Para que lo sepas: tu paquete está pasando a otro repartidor. Sigue en camino.',
+    ar: 'للعلم، طردك يُنقل إلى مندوب توصيل آخر. لا يزال في طريقه إليك.',
 };
 
 /** Opens the in-app product screen, where variants can actually be chosen. */
@@ -1816,11 +1816,11 @@ const NOT_NOW_BUTTON: Copy = {
 };
 
 const CHECKOUT_REVIEW_INTRO: Copy = {
-    en: 'Please check your order:',
-    fr: 'Vérifiez votre commande :',
-    pt: 'Verifique a sua encomenda:',
-    es: 'Revisa tu pedido:',
-    ar: 'يُرجى مراجعة طلبك:',
+    en: "Here's your order — have a quick look:",
+    fr: 'Voici votre commande, jetez un œil :',
+    pt: 'Aqui está a sua encomenda — dê uma vista de olhos:',
+    es: 'Aquí tienes tu pedido, échale un vistazo:',
+    ar: 'إليك طلبك — ألقِ نظرة سريعة:',
 };
 
 /**
@@ -1921,15 +1921,15 @@ const CHECKOUT_PARTIAL_PAYMENT_LINE: Copy = {
 };
 
 const CHECKOUT_PARTIAL_PAYMENT_PLACED: Copy = {
-    en: 'You pay the remaining {cash} in cash at delivery. You will receive a delivery code for each parcel — give it to the delivery agent at the door.',
-    fr: 'Vous payez les {cash} restants en espèces à la livraison. Vous recevrez un code de livraison pour chaque colis — donnez-le au livreur à la porte.',
-    pt: 'Paga os restantes {cash} em dinheiro na entrega. Vai receber um código de entrega para cada encomenda — entregue-o ao estafeta à porta.',
-    es: 'Pagas los {cash} restantes en efectivo en la entrega. Recibirás un código de entrega por cada paquete — dáselo al repartidor en la puerta.',
-    ar: 'تدفع المبلغ المتبقي {cash} نقدًا عند التسليم. ستتلقى رمز توصيل لكل طرد — أعطه لمندوب التوصيل عند الباب.',
+    en: "You'll pay the remaining {cash} in cash at delivery. You'll receive a delivery code for each parcel — give it to the delivery agent at the door.",
+    fr: 'Vous paierez les {cash} restants en espèces à la livraison. Vous recevrez un code de livraison pour chaque colis — donnez-le au livreur à la porte.',
+    pt: 'Vai pagar os restantes {cash} em dinheiro na entrega. Vai receber um código de entrega para cada encomenda — entregue-o ao estafeta à porta.',
+    es: 'Pagarás los {cash} restantes en efectivo en la entrega. Recibirás un código de entrega por cada paquete — dáselo al repartidor en la puerta.',
+    ar: 'ستدفع المبلغ المتبقي {cash} نقدًا عند التسليم. ستتلقى رمز توصيل لكل طرد — أعطه لمندوب التوصيل عند الباب.',
 };
 
 const CHECKOUT_DELIVERY_FEE_CASH_PLACED: Copy = {
-    en: 'The delivery fee, {toRider}, is paid in cash to the rider. You will receive a delivery code for each parcel — give it to the rider at the door.',
+    en: "The delivery fee, {toRider}, is paid in cash to the rider. You'll receive a delivery code for each parcel — give it to the rider at the door.",
     fr: 'Les frais de livraison, {toRider}, se paient en espèces au livreur. Vous recevrez un code de livraison pour chaque colis — donnez-le au livreur à la porte.',
     pt: 'A taxa de entrega, {toRider}, paga-se em dinheiro ao estafeta. Vai receber um código de entrega para cada encomenda — entregue-o ao estafeta à porta.',
     es: 'La tarifa de envío, {toRider}, se paga en efectivo al repartidor. Recibirás un código de entrega por cada paquete — dáselo al repartidor en la puerta.',
@@ -1938,7 +1938,7 @@ const CHECKOUT_DELIVERY_FEE_CASH_PLACED: Copy = {
 
 const CHECKOUT_HOW_TO_PAY_QUESTION: Copy = {
     en: 'How would you like to pay?',
-    fr: 'Comment souhaitez-vous payer ?',
+    fr: 'Comment voulez-vous payer ?',
     pt: 'Como quer pagar?',
     es: '¿Cómo quieres pagar?',
     ar: 'كيف تريد أن تدفع؟',
@@ -1952,7 +1952,7 @@ const CHECKOUT_HOW_TO_PAY_QUESTION: Copy = {
  * then email, then WhatsApp), which is not always this chat. It is also in their order details.
  */
 const CHECKOUT_CASH_ON_DELIVERY_PLACED: Copy = {
-    en: 'Pay the delivery agent in cash when it arrives. You will receive a delivery code for each parcel — give it to the agent at the door.',
+    en: "Pay the delivery agent in cash when it arrives. You'll receive a delivery code for each parcel — give it to the agent at the door.",
     fr: "Payez le livreur en espèces à la réception. Vous recevrez un code de livraison pour chaque colis — donnez-le au livreur à la porte.",
     pt: 'Pague ao estafeta em dinheiro quando chegar. Vai receber um código de entrega para cada encomenda — entregue-o ao estafeta à porta.',
     es: 'Paga al repartidor en efectivo cuando llegue. Recibirás un código de entrega por cada paquete — dáselo al repartidor en la puerta.',
@@ -1969,9 +1969,9 @@ const CHECKOUT_PLACE_QUESTION: Copy = {
 
 /** The question when the customer has several deliverable addresses: each option IS the answer. */
 const CHECKOUT_CHOOSE_ADDRESS_QUESTION: Copy = {
-    en: 'Where should it be delivered? Tap an address to place the order.',
-    fr: 'Où faut-il livrer ? Touchez une adresse pour passer la commande.',
-    pt: 'Onde devemos entregar? Toque numa morada para fazer a encomenda.',
+    en: 'Where should we deliver it? Tap an address to place the order.',
+    fr: 'On livre où ? Touchez une adresse pour passer la commande.',
+    pt: 'Onde entregamos? Toque numa morada para fazer a encomenda.',
     es: '¿Dónde lo entregamos? Toca una dirección para hacer el pedido.',
     ar: 'إلى أين نوصل الطلب؟ اضغط على عنوان لتأكيد الطلب.',
 };
@@ -2029,11 +2029,11 @@ const CHECKOUT_DELIVERY_MINIMUM_UNREACHABLE: Copy = {
 };
 
 const CHECKOUT_DELIVERY_MINIMUM_OUTRO: Copy = {
-    en: 'Add more from the same shop, then ask me to check out again.',
-    fr: 'Ajoutez des articles de la même boutique, puis demandez-moi de valider à nouveau.',
-    pt: 'Adicione mais artigos da mesma loja e depois peça-me para finalizar novamente.',
-    es: 'Añade más de la misma tienda y luego pídeme que finalice la compra de nuevo.',
-    ar: 'أضف المزيد من نفس المتجر، ثم اطلب مني إتمام الطلب مرة أخرى.',
+    en: 'Add a bit more from the same shop, then ask me to check out again.',
+    fr: 'Ajoutez-en un peu plus de la même boutique, puis redemandez-moi de commander.',
+    pt: 'Adicione um pouco mais da mesma loja e depois peça-me para finalizar de novo.',
+    es: 'Añade un poco más de la misma tienda y luego pídeme que finalice la compra de nuevo.',
+    ar: 'أضف القليل من نفس المتجر، ثم اطلب مني إتمام الطلب مرة أخرى.',
 };
 
 /** Stands in for `{shop}` when the shop has no Store name. */
@@ -2151,11 +2151,11 @@ const CHECKOUT_ORDER_PLACED_LABEL: Copy = {
  * common way a mobile-money payment fails.
  */
 const CHECKOUT_PAYMENT_REQUEST_SENT: Copy = {
-    en: 'A payment request for {amount} was sent to {phone}. Approve it on your phone with your PIN.',
-    fr: 'Une demande de paiement de {amount} a été envoyée au {phone}. Validez-la sur votre téléphone avec votre code PIN.',
-    pt: 'Foi enviado um pedido de pagamento de {amount} para {phone}. Aprove-o no seu telemóvel com o seu PIN.',
-    es: 'Se ha enviado una solicitud de pago de {amount} al {phone}. Apruébala en tu teléfono con tu PIN.',
-    ar: 'أُرسل طلب دفع بقيمة {amount} إلى {phone}. وافق عليه على هاتفك باستخدام رمز PIN.',
+    en: "I've sent a payment request for {amount} to {phone}. Approve it on your phone with your PIN.",
+    fr: "J'ai envoyé une demande de paiement de {amount} au {phone}. Validez-la sur votre téléphone avec votre code PIN.",
+    pt: 'Enviei um pedido de pagamento de {amount} para {phone}. Aprove-o no seu telemóvel com o seu PIN.',
+    es: 'He enviado una solicitud de pago de {amount} al {phone}. Apruébala en tu teléfono con tu PIN.',
+    ar: 'أرسلت طلب دفع بقيمة {amount} إلى {phone}. وافق عليه على هاتفك باستخدام رمز PIN.',
 };
 
 const CHECKOUT_PAYMENT_WAIT: Copy = {
@@ -2171,11 +2171,11 @@ const CHECKOUT_PAYMENT_WAIT: Copy = {
  * nothing was TAKEN and never that anything was cancelled.
  */
 const CHECKOUT_PAYMENT_NOT_SENT: Copy = {
-    en: 'The payment request could not be sent, so no money was taken.',
-    fr: "La demande de paiement n'a pas pu être envoyée, donc aucun argent n'a été prélevé.",
-    pt: 'Não foi possível enviar o pedido de pagamento, por isso não foi cobrado nenhum dinheiro.',
-    es: 'No se pudo enviar la solicitud de pago, así que no se ha cobrado nada.',
-    ar: 'تعذّر إرسال طلب الدفع، لذلك لم يُخصم أي مبلغ.',
+    en: "I couldn't send the payment request, so no money was taken.",
+    fr: "Je n'ai pas pu envoyer la demande de paiement, donc rien n'a été prélevé.",
+    pt: 'Não consegui enviar o pedido de pagamento, por isso não foi cobrado nenhum dinheiro.',
+    es: 'No he podido enviar la solicitud de pago, así que no se ha cobrado nada.',
+    ar: 'لم أتمكن من إرسال طلب الدفع، لذلك لم يُخصم أي مبلغ.',
 };
 
 const CHECKOUT_PAYMENT_RECEIVED: Copy = {

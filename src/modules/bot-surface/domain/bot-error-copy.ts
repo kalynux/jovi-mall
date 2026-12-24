@@ -89,67 +89,67 @@ export function toBotCopyLanguage(raw: string | null | undefined): BotCopyLangua
  */
 const CATEGORY_COPY: Readonly<Record<ErrorCategory, Copy>> = Object.freeze({
     [ERROR_CATEGORIES.AUTHENTICATION]: {
-        en: 'I could not confirm who you are. Please try again.',
-        fr: "Je n'ai pas pu confirmer votre identité. Veuillez réessayer.",
-        pt: 'Não consegui confirmar quem você é. Tente novamente.',
-        es: 'No pude confirmar quién eres. Inténtalo de nuevo.',
-        ar: 'لم أتمكن من التحقق من هويتك. يرجى المحاولة مرة أخرى.',
+        en: "I couldn't confirm who you are. Could you try again?",
+        fr: "Je n'ai pas pu confirmer votre identité. Vous pouvez réessayer ?",
+        pt: 'Não consegui confirmar quem você é. Pode tentar de novo?',
+        es: 'No pude confirmar quién eres. ¿Puedes intentarlo de nuevo?',
+        ar: 'لم أتمكن من التحقق من هويتك. هل يمكنك المحاولة مرة أخرى؟',
     },
     [ERROR_CATEGORIES.AUTHORIZATION]: {
-        en: 'You do not have access to that.',
-        fr: "Vous n'avez pas accès à cela.",
-        pt: 'Você não tem acesso a isso.',
-        es: 'No tienes acceso a eso.',
-        ar: 'ليس لديك حق الوصول إلى ذلك.',
+        en: "Sorry, that's not something you have access to.",
+        fr: "Désolé, vous n'avez pas accès à ça.",
+        pt: 'Desculpe, você não tem acesso a isso.',
+        es: 'Lo siento, no tienes acceso a eso.',
+        ar: 'عذرًا، ليس لديك حق الوصول إلى ذلك.',
     },
     [ERROR_CATEGORIES.VALIDATION]: {
-        en: "That does not look right. Could you send it again?",
-        fr: "Cela ne semble pas correct. Pouvez-vous le renvoyer ?",
-        pt: 'Isso não parece certo. Pode enviar novamente?',
-        es: 'Eso no parece correcto. ¿Puedes enviarlo de nuevo?',
-        ar: 'لا يبدو ذلك صحيحًا. هل يمكنك إرساله مرة أخرى؟',
+        en: "That doesn't look quite right. Could you send it again?",
+        fr: 'Ça ne semble pas tout à fait correct. Vous pouvez le renvoyer ?',
+        pt: 'Isso não parece estar certo. Pode enviar de novo?',
+        es: 'Eso no parece del todo correcto. ¿Puedes enviarlo otra vez?',
+        ar: 'لا يبدو ذلك صحيحًا تمامًا. هل يمكنك إرساله مرة أخرى؟',
     },
     [ERROR_CATEGORIES.NOT_FOUND]: {
-        en: "I could not find that.",
-        fr: "Je n'ai pas trouvé cela.",
+        en: "I couldn't find that.",
+        fr: "Je n'ai pas trouvé ça.",
         pt: 'Não consegui encontrar isso.',
         es: 'No pude encontrar eso.',
         ar: 'لم أتمكن من العثور على ذلك.',
     },
     [ERROR_CATEGORIES.CONFLICT]: {
-        en: 'That has already changed. Let me check where things stand and try again.',
-        fr: "Cela a déjà changé. Je vérifie la situation et réessaie.",
-        pt: 'Isso já mudou. Vou verificar a situação e tentar de novo.',
-        es: 'Eso ya ha cambiado. Voy a comprobarlo e intentarlo de nuevo.',
+        en: "That's already changed. Let me check where things stand and try again.",
+        fr: 'Ça a déjà changé. Je regarde où on en est et je réessaie.',
+        pt: 'Isso já mudou. Vou ver como estão as coisas e tento de novo.',
+        es: 'Eso ya ha cambiado. Déjame ver cómo está y lo intento otra vez.',
         ar: 'لقد تغيّر ذلك بالفعل. سأتحقق من الوضع وأحاول مرة أخرى.',
     },
     [ERROR_CATEGORIES.BUSINESS_RULE]: {
-        en: 'That is not possible right now.',
-        fr: "Ce n'est pas possible pour le moment.",
+        en: "That's not possible right now.",
+        fr: "Ce n'est pas possible pour l'instant.",
         pt: 'Isso não é possível neste momento.',
         es: 'Eso no es posible en este momento.',
         ar: 'هذا غير ممكن في الوقت الحالي.',
     },
     [ERROR_CATEGORIES.RATE_LIMIT]: {
-        en: 'That was a lot at once. Give me a moment and try again.',
-        fr: "Cela fait beaucoup d'un coup. Laissez-moi un instant et réessayez.",
-        pt: 'Foi muita coisa de uma vez. Aguarde um momento e tente de novo.',
-        es: 'Eso fue mucho de golpe. Dame un momento e inténtalo de nuevo.',
-        ar: 'كان ذلك كثيرًا دفعة واحدة. امهلني لحظة ثم حاول مرة أخرى.',
+        en: "That's a lot at once! Give me a moment, then try again.",
+        fr: "Ça fait beaucoup d'un coup ! Laissez-moi un instant, puis réessayez.",
+        pt: 'É muita coisa de uma vez! Me dê um momento e tente de novo.',
+        es: '¡Eso es mucho de golpe! Dame un momento y vuelve a intentarlo.',
+        ar: 'هذا كثير دفعة واحدة! أمهلني لحظة ثم حاول مرة أخرى.',
     },
     [ERROR_CATEGORIES.EXTERNAL_SERVICE]: {
-        en: 'Something went wrong on our side. Please try again in a moment.',
-        fr: "Un problème est survenu de notre côté. Réessayez dans un instant.",
-        pt: 'Algo deu errado do nosso lado. Tente novamente em instantes.',
-        es: 'Algo salió mal por nuestra parte. Inténtalo de nuevo en un momento.',
-        ar: 'حدث خطأ من جانبنا. يرجى المحاولة مرة أخرى بعد قليل.',
+        en: 'Sorry, something went wrong on our side. Try again in a moment.',
+        fr: 'Désolé, un souci de notre côté. Réessayez dans un instant.',
+        pt: 'Desculpe, algo deu errado do nosso lado. Tente de novo daqui a pouco.',
+        es: 'Perdona, algo ha fallado por nuestra parte. Inténtalo de nuevo en un momento.',
+        ar: 'عذرًا، حدث خطأ من جانبنا. حاول مرة أخرى بعد قليل.',
     },
     [ERROR_CATEGORIES.INTERNAL]: {
-        en: 'Something went wrong on our side. Please try again in a moment.',
-        fr: "Un problème est survenu de notre côté. Réessayez dans un instant.",
-        pt: 'Algo deu errado do nosso lado. Tente novamente em instantes.',
-        es: 'Algo salió mal por nuestra parte. Inténtalo de nuevo en un momento.',
-        ar: 'حدث خطأ من جانبنا. يرجى المحاولة مرة أخرى بعد قليل.',
+        en: 'Sorry, something went wrong on our side. Try again in a moment.',
+        fr: 'Désolé, un souci de notre côté. Réessayez dans un instant.',
+        pt: 'Desculpe, algo deu errado do nosso lado. Tente de novo daqui a pouco.',
+        es: 'Perdona, algo ha fallado por nuestra parte. Inténtalo de nuevo en un momento.',
+        ar: 'عذرًا، حدث خطأ من جانبنا. حاول مرة أخرى بعد قليل.',
     },
 });
 
@@ -191,18 +191,18 @@ const CATEGORY_COPY: Readonly<Record<ErrorCategory, Copy>> = Object.freeze({
  * came back and found it still closed does not report it.
  */
 const MAINTENANCE_GENERAL: Copy = {
-    en: 'We are doing a little maintenance right now. Please try again in a few minutes.',
-    fr: 'Nous effectuons une petite maintenance en ce moment. Réessayez dans quelques minutes.',
-    pt: 'Estamos a fazer uma pequena manutenção neste momento. Tente novamente daqui a alguns minutos.',
-    es: 'Estamos haciendo un pequeño mantenimiento en este momento. Inténtalo de nuevo en unos minutos.',
-    ar: 'نجري بعض أعمال الصيانة في الوقت الحالي. حاول مرة أخرى بعد بضع دقائق.',
+    en: "We're doing a bit of maintenance right now. Try again in a few minutes.",
+    fr: 'Nous faisons un peu de maintenance en ce moment. Réessayez dans quelques minutes.',
+    pt: 'Estamos a fazer uma pequena manutenção neste momento. Tente de novo daqui a alguns minutos.',
+    es: 'Estamos haciendo un poco de mantenimiento ahora mismo. Inténtalo de nuevo en unos minutos.',
+    ar: 'نجري بعض أعمال الصيانة الآن. حاول مرة أخرى بعد بضع دقائق.',
 };
 
 const MAINTENANCE_READONLY: Copy = {
-    en: 'We are doing a little maintenance, so I cannot place orders or save changes right now. You can still browse and check your orders.',
-    fr: "Nous effectuons une petite maintenance : je ne peux ni enregistrer de commande ni sauvegarder de modification pour le moment. Vous pouvez toujours parcourir la boutique et consulter vos commandes.",
-    pt: 'Estamos a fazer uma pequena manutenção, por isso não posso registar encomendas nem guardar alterações neste momento. Pode continuar a ver a loja e as suas encomendas.',
-    es: 'Estamos haciendo un pequeño mantenimiento, así que ahora no puedo registrar pedidos ni guardar cambios. Puedes seguir viendo la tienda y tus pedidos.',
+    en: "We're doing a bit of maintenance, so I can't place orders or save changes right now. You can still browse and check your orders.",
+    fr: "Nous faisons un peu de maintenance, donc je ne peux ni passer de commande ni enregistrer de modification pour l'instant. Vous pouvez quand même parcourir la boutique et voir vos commandes.",
+    pt: 'Estamos a fazer uma pequena manutenção, por isso não consigo registar encomendas nem guardar alterações agora. Pode continuar a ver a loja e as suas encomendas.',
+    es: 'Estamos haciendo un poco de mantenimiento, así que ahora no puedo hacer pedidos ni guardar cambios. Puedes seguir viendo la tienda y tus pedidos.',
     ar: 'نجري بعض أعمال الصيانة، لذلك لا يمكنني تسجيل الطلبات أو حفظ التغييرات الآن. لا يزال بإمكانك تصفح المتجر ومراجعة طلباتك.',
 };
 
@@ -214,48 +214,48 @@ const MAINTENANCE_COPY: Readonly<Record<'readonly' | 'down', Copy>> = Object.fre
 const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // ── Registration and onboarding (GAP-002) ────────────────────────────────
     [ERROR_CODES.BOT_IDENTITY_UNRESOLVED]: {
-        en: "I do not have an account for you yet. Send me a message and I will set one up.",
-        fr: "Je n'ai pas encore de compte pour vous. Écrivez-moi et je vais en créer un.",
-        pt: 'Ainda não tenho uma conta para você. Escreva-me e eu crio uma.',
+        en: "I don't have an account for you yet. Send me a message and I'll set one up.",
+        fr: "Je n'ai pas encore de compte à votre nom. Écrivez-moi et je vous en crée un.",
+        pt: 'Ainda não tenho uma conta para você. Me mande uma mensagem e eu crio uma.',
         es: 'Todavía no tengo una cuenta para ti. Escríbeme y te creo una.',
-        ar: 'ليس لديّ حساب لك بعد. راسلني وسأنشئ لك حسابًا.',
+        ar: 'ليس لديّ حساب لك بعد. راسلني وسأنشئ لك واحدًا.',
     },
     [ERROR_CODES.BOT_IDENTITY_NEEDS_CONTACT]: {
-        en: 'I need your phone number first. Tap the button below to share it.',
-        fr: "J'ai d'abord besoin de votre numéro de téléphone. Appuyez sur le bouton ci-dessous pour le partager.",
-        pt: 'Preciso primeiro do seu número de telefone. Toque no botão abaixo para compartilhá-lo.',
-        es: 'Primero necesito tu número de teléfono. Toca el botón de abajo para compartirlo.',
-        ar: 'أحتاج أولًا إلى رقم هاتفك. اضغط على الزر أدناه لمشاركته.',
+        en: 'I need your phone number first — tap the button below to share it.',
+        fr: "J'ai d'abord besoin de votre numéro de téléphone — appuyez sur le bouton ci-dessous pour le partager.",
+        pt: 'Preciso primeiro do seu número de telefone — toque no botão abaixo para compartilhá-lo.',
+        es: 'Primero necesito tu número de teléfono: toca el botón de abajo para compartirlo.',
+        ar: 'أحتاج أولًا إلى رقم هاتفك — اضغط على الزر أدناه لمشاركته.',
     },
     [ERROR_CODES.MAGIC_CONTACT_UNVERIFIED]: {
-        en: 'That contact is not yours. Please use the button to share your own number.',
+        en: "That contact isn't yours. Use the button to share your own number.",
         fr: "Ce contact n'est pas le vôtre. Utilisez le bouton pour partager votre propre numéro.",
         pt: 'Esse contato não é seu. Use o botão para compartilhar o seu próprio número.',
         es: 'Ese contacto no es tuyo. Usa el botón para compartir tu propio número.',
         ar: 'جهة الاتصال هذه ليست لك. استخدم الزر لمشاركة رقمك الخاص.',
     },
     [ERROR_CODES.BOT_REGISTRATION_IDENTITY_TAKEN]: {
-        en: 'This chat is already connected to a different account. Please contact support.',
-        fr: "Cette conversation est déjà liée à un autre compte. Veuillez contacter le support.",
-        pt: 'Esta conversa já está ligada a outra conta. Entre em contato com o suporte.',
-        es: 'Este chat ya está vinculado a otra cuenta. Ponte en contacto con soporte.',
-        ar: 'هذه المحادثة مرتبطة بالفعل بحساب آخر. يرجى التواصل مع الدعم.',
+        en: "This chat's already connected to a different account. Our support team can help you with that.",
+        fr: "Cette conversation est déjà liée à un autre compte. Notre équipe d'assistance peut vous aider.",
+        pt: 'Esta conversa já está ligada a outra conta. Nossa equipe de suporte pode ajudar você com isso.',
+        es: 'Este chat ya está vinculado a otra cuenta. Nuestro equipo de soporte puede ayudarte con eso.',
+        ar: 'هذه المحادثة مرتبطة بالفعل بحساب آخر. يمكن لفريق الدعم مساعدتك في ذلك.',
     },
     [ERROR_CODES.AUTH_ACCOUNT_SUSPENDED]: {
-        en: 'Your account is not active at the moment. Please contact support.',
-        fr: "Votre compte n'est pas actif pour le moment. Veuillez contacter le support.",
-        pt: 'Sua conta não está ativa no momento. Entre em contato com o suporte.',
-        es: 'Tu cuenta no está activa en este momento. Ponte en contacto con soporte.',
-        ar: 'حسابك غير نشط في الوقت الحالي. يرجى التواصل مع الدعم.',
+        en: "Your account isn't active at the moment. Our support team can help you with that.",
+        fr: "Votre compte n'est pas actif pour le moment. Notre équipe d'assistance peut vous aider.",
+        pt: 'Sua conta não está ativa no momento. Nossa equipe de suporte pode ajudar você com isso.',
+        es: 'Tu cuenta no está activa en este momento. Nuestro equipo de soporte puede ayudarte con eso.',
+        ar: 'حسابك غير نشط حاليًا. يمكن لفريق الدعم مساعدتك في ذلك.',
     },
 
     // ── The address flow (GAP-005) ───────────────────────────────────────────
     // Earns an entry because the remedy is an ACTION — search again — and the category
     // sentence ("that does not look right") would have the customer re-send the same thing.
     [ERROR_CODES.BOT_GEO_CANDIDATE_EXPIRED]: {
-        en: 'That address search has expired. Tell me the address again and I will look it up.',
-        fr: "Cette recherche d'adresse a expiré. Redonnez-moi l'adresse et je la rechercherai.",
-        pt: 'Essa busca de endereço expirou. Diga-me o endereço novamente e eu procuro.',
+        en: "That address search has timed out. Tell me the address again and I'll look it up.",
+        fr: "Cette recherche d'adresse a expiré. Redonnez-moi l'adresse et je la recherche.",
+        pt: 'Essa busca de endereço expirou. Me diga o endereço de novo e eu procuro.',
         es: 'Esa búsqueda de dirección ha caducado. Dime la dirección otra vez y la busco.',
         ar: 'انتهت صلاحية البحث عن هذا العنوان. أخبرني بالعنوان مرة أخرى وسأبحث عنه.',
     },
@@ -263,7 +263,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // we know — so no delivery agency could be matched to it. The remedy is a fuller
     // address, which is what the customer can actually give in a chat.
     [ERROR_CODES.ADDRESS_REGION_INVALID]: {
-        en: 'I could not tell which region that address is in. Send it again with the town or city, for example "Bastos, Yaoundé".',
+        en: 'I couldn\'t tell which region that address is in. Send it again with the town or city — for example "Bastos, Yaoundé".',
         fr: "Je n'arrive pas à savoir dans quelle région se trouve cette adresse. Renvoyez-la avec la ville, par exemple « Bastos, Yaoundé ».",
         pt: 'Não consegui perceber em que região fica esse endereço. Envie-o de novo com a cidade, por exemplo "Bastos, Yaoundé".',
         es: 'No pude saber en qué región está esa dirección. Envíala de nuevo con la ciudad, por ejemplo "Bastos, Yaoundé".',
@@ -280,11 +280,11 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * physical item and a tap on a digital one.
      */
     [ERROR_CODES.CART_MIXED_PRODUCT_TYPES]: {
-        en: 'Your basket already has a different kind of item in it. Check out with what is there, or empty it, and I will add this one.',
-        fr: "Votre panier contient déjà un autre type d'article. Terminez la commande en cours ou videz-le, et j'ajoute celui-ci.",
-        pt: 'O seu carrinho já tem um tipo de artigo diferente. Finalize o que lá está ou esvazie-o, e eu adiciono este.',
-        es: 'Tu cesta ya tiene otro tipo de artículo. Termina el pedido o vacíala, y añado este.',
-        ar: 'سلتك تحتوي بالفعل على نوع مختلف من المنتجات. أكمل الطلب الحالي أو أفرغ السلة وسأضيف هذا.',
+        en: "Your basket already has a different kind of item in it. Finish that order first, or empty the basket, and I'll add this one.",
+        fr: "Votre panier contient déjà un autre type d'article. Terminez d'abord cette commande ou videz le panier, et j'ajoute celui-ci.",
+        pt: 'O seu carrinho já tem um tipo de artigo diferente. Finalize primeiro essa encomenda ou esvazie o carrinho, e eu adiciono este.',
+        es: 'Tu cesta ya tiene otro tipo de artículo. Termina primero ese pedido o vacía la cesta, y añado este.',
+        ar: 'سلتك تحتوي بالفعل على نوع مختلف من المنتجات. أكمل ذلك الطلب أولًا أو أفرغ السلة، وسأضيف هذا.',
     },
 
     /**
@@ -298,7 +298,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * other door: the model can still reach `cart_add_item` with a service id.
      */
     [ERROR_CODES.CART_SERVICE_PRODUCT_NOT_ALLOWED]: {
-        en: 'That one is booked rather than bought — tell me when suits you and I will check what is free.',
+        en: "That one's booked rather than bought — tell me when suits you and I'll check what's free.",
         fr: "Celui-ci se réserve plutôt qu'il ne s'achète — dites-moi quand vous arrange et je regarde les disponibilités.",
         pt: 'Esse é reservado, não comprado — diga-me quando lhe dá jeito e vejo as disponibilidades.',
         es: 'Ese se reserva en vez de comprarse — dime cuándo te viene bien y miro la disponibilidad.',
@@ -311,7 +311,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // is false — nothing is missing, a window closed — and a customer tapping a stale button
     // has done nothing they can correct by repeating it.
     [ERROR_CODES.BOT_PRODUCT_LIST_EXPIRED]: {
-        en: 'That list is no longer available. Tell me what you are looking for and I will search again.',
+        en: "That list isn't available any more. Tell me what you're looking for and I'll search again.",
         fr: "Cette liste n'est plus disponible. Dites-moi ce que vous cherchez et je relance la recherche.",
         pt: 'Essa lista já não está disponível. Diga-me o que procura e volto a pesquisar.',
         es: 'Esa lista ya no está disponible. Dime qué buscas y vuelvo a buscar.',
@@ -328,28 +328,28 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * than that they are not allowed.
      */
     [ERROR_CODES.REVIEW_ALREADY_EXISTS]: {
-        en: 'You have already reviewed this one.',
+        en: "You've already reviewed this one.",
         fr: 'Vous avez déjà donné votre avis sur cet article.',
         pt: 'Já deixou a sua opinião sobre este artigo.',
         es: 'Ya has valorado este artículo.',
         ar: 'لقد قيّمت هذا المنتج من قبل.',
     },
     [ERROR_CODES.REVIEW_NOT_ELIGIBLE]: {
-        en: 'You can review this once the order has been confirmed as delivered.',
-        fr: 'Vous pourrez donner votre avis une fois la commande confirmée comme livrée.',
-        pt: 'Poderá avaliar assim que a encomenda for confirmada como entregue.',
-        es: 'Podrás valorarlo cuando el pedido esté confirmado como entregado.',
-        ar: 'يمكنك التقييم بعد تأكيد تسليم الطلب.',
+        en: "You'll be able to review it once the delivery is confirmed.",
+        fr: 'Vous pourrez donner votre avis dès que la livraison sera confirmée.',
+        pt: 'Poderá avaliar assim que a entrega for confirmada.',
+        es: 'Podrás valorarlo en cuanto se confirme la entrega.',
+        ar: 'يمكنك التقييم بمجرد تأكيد التسليم.',
     },
     [ERROR_CODES.REVIEW_SUBJECT_NOT_FOUND]: {
-        en: 'I could not find what that review was for.',
+        en: "I couldn't find what that review was for.",
         fr: "Je n'ai pas trouvé l'article concerné par cet avis.",
         pt: 'Não encontrei o artigo a que essa opinião se refere.',
         es: 'No encontré el artículo al que se refiere esa valoración.',
         ar: 'لم أجد المنتج الذي يخصّه هذا التقييم.',
     },
     [ERROR_CODES.REVIEW_SUBJECT_NOT_REVIEWABLE]: {
-        en: 'That one cannot be reviewed.',
+        en: "That one can't be reviewed.",
         fr: 'Cet article ne peut pas être noté.',
         pt: 'Esse artigo não pode ser avaliado.',
         es: 'Ese artículo no se puede valorar.',
@@ -369,7 +369,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * cheated. All four are 403s the digital service raises by name.
      */
     [ERROR_CODES.DIGITAL_DOWNLOAD_LIMIT_EXCEEDED]: {
-        en: 'You have used all the downloads for that item.',
+        en: "You've used all the downloads for that item.",
         fr: 'Vous avez utilisé tous les téléchargements de cet article.',
         pt: 'Já usou todas as transferências desse artigo.',
         es: 'Has usado todas las descargas de ese artículo.',
@@ -384,14 +384,14 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     /** ⚠ Invites the customer to say what happened: a revocation is usually somebody's mistake. */
     [ERROR_CODES.DIGITAL_ENTITLEMENT_REVOKED]: {
-        en: 'That download is no longer available. Tell me what happened and I will pass it on.',
-        fr: "Ce téléchargement n'est plus disponible. Dites-moi ce qui s'est passé et je transmettrai.",
+        en: "That download isn't available any more. Tell me what happened and I'll pass it on.",
+        fr: "Ce téléchargement n'est plus disponible. Dites-moi ce qui s'est passé et je transmets.",
         pt: 'Essa transferência já não está disponível. Diga-me o que aconteceu e eu transmito.',
         es: 'Esa descarga ya no está disponible. Cuéntame qué pasó y lo transmito.',
         ar: 'لم يعد هذا التنزيل متاحًا. أخبرني بما حدث وسأنقل ذلك.',
     },
     [ERROR_CODES.DIGITAL_ENTITLEMENT_NOT_FOUND]: {
-        en: 'I could not find that purchase.',
+        en: "I couldn't find that purchase.",
         fr: "Je n'ai pas trouvé cet achat.",
         pt: 'Não encontrei essa compra.',
         es: 'No encontré esa compra.',
@@ -412,9 +412,9 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * travels mechanically in `details.retryAfterSeconds`.
      */
     [ERROR_CODES.BOT_CONTACT_CODE_RESEND_TOO_SOON]: {
-        en: 'I sent that a moment ago. Please wait about two minutes before asking for it again.',
-        fr: "Je viens de l'envoyer. Veuillez patienter environ deux minutes avant de le redemander.",
-        pt: 'Acabei de o enviar. Aguarde cerca de dois minutos antes de pedir de novo.',
+        en: 'I sent that a moment ago. Give it about two minutes before asking again.',
+        fr: "Je viens de l'envoyer. Patientez environ deux minutes avant de le redemander.",
+        pt: 'Acabei de o enviar. Espere uns dois minutos antes de pedir de novo.',
         es: 'Acabo de enviarlo. Espera unos dos minutos antes de volver a pedirlo.',
         ar: 'أرسلته للتو. انتظر نحو دقيقتين قبل طلبه مرة أخرى.',
     },
@@ -424,18 +424,18 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * remedy for all four is "ask for it again" — the caller's own next turn names the thing.
      */
     [ERROR_CODES.BOT_SCREEN_SESSION_EXPIRED]: {
-        en: 'That screen is no longer open. Ask me again and I will open a fresh one.',
-        fr: "Cet écran n'est plus ouvert. Demandez-le-moi à nouveau et j'en ouvrirai un autre.",
-        pt: 'Esse ecrã já não está aberto. Peça-me outra vez e abro um novo.',
-        es: 'Esa pantalla ya no está abierta. Pídemelo otra vez y abro una nueva.',
-        ar: 'لم تعد هذه الشاشة مفتوحة. اطلب مني ذلك مرة أخرى وسأفتح واحدة جديدة.',
+        en: "That screen's closed now. Ask me again and I'll open a fresh one.",
+        fr: 'Cet écran est fermé maintenant. Redemandez-le-moi et je vous en ouvre un nouveau.',
+        pt: 'Esse ecrã já fechou. Peça-me outra vez e abro um novo.',
+        es: 'Esa pantalla ya se ha cerrado. Pídemelo otra vez y te abro una nueva.',
+        ar: 'أُغلقت هذه الشاشة. اطلب مني ذلك مرة أخرى وسأفتح لك واحدة جديدة.',
     },
     [ERROR_CODES.BOT_ACTION_TOKEN_UNKNOWN]: {
-        en: 'That button is no longer active. Tell me what you would like to do and I will help.',
-        fr: "Ce bouton n'est plus actif. Dites-moi ce que vous souhaitez faire et je vous aide.",
-        pt: 'Esse botão já não está ativo. Diga-me o que pretende fazer e eu ajudo.',
-        es: 'Ese botón ya no está activo. Dime qué quieres hacer y te ayudo.',
-        ar: 'لم يعد هذا الزر فعّالًا. أخبرني بما تريد فعله وسأساعدك.',
+        en: "That button doesn't work any more. Tell me what you'd like to do and I'll help.",
+        fr: 'Ce bouton ne marche plus. Dites-moi ce que vous voulez faire et je vous aide.',
+        pt: 'Esse botão já não funciona. Diga-me o que pretende fazer e eu ajudo.',
+        es: 'Ese botón ya no funciona. Dime qué quieres hacer y te ayudo.',
+        ar: 'لم يعد هذا الزر يعمل. أخبرني بما تريد فعله وسأساعدك.',
     },
     /**
      * `chat_answer_question` with nothing to answer. ⚠ **It points at the buttons**, because the
@@ -443,11 +443,11 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * account closure, or a checkout offering several addresses — where a tap is the only answer.
      */
     [ERROR_CODES.BOT_NO_PENDING_QUESTION]: {
-        en: 'There is no question waiting for your answer right now. If a message above has buttons, tap the one you want, or tell me what you would like to do.',
-        fr: "Aucune question n'attend votre réponse pour le moment. Si un message ci-dessus comporte des boutons, appuyez sur celui que vous voulez, ou dites-moi ce que vous souhaitez faire.",
-        pt: 'Não há nenhuma pergunta à espera da sua resposta neste momento. Se uma mensagem acima tiver botões, toque no que pretende, ou diga-me o que quer fazer.',
-        es: 'Ahora mismo no hay ninguna pregunta esperando tu respuesta. Si un mensaje de arriba tiene botones, toca el que quieras, o dime qué quieres hacer.',
-        ar: 'لا يوجد سؤال بانتظار إجابتك الآن. إذا كانت في رسالة أعلاه أزرار، فاضغط على الزر الذي تريده، أو أخبرني بما تريد فعله.',
+        en: "I'm not waiting on an answer from you right now. If a message above has buttons, just tap the one you want — or tell me what you'd like to do.",
+        fr: "Je n'attends pas de réponse de votre part pour l'instant. Si un message plus haut a des boutons, appuyez simplement sur celui que vous voulez — ou dites-moi ce que vous voulez faire.",
+        pt: 'Não estou à espera de nenhuma resposta sua agora. Se uma mensagem acima tiver botões, toque no que quiser — ou diga-me o que quer fazer.',
+        es: 'Ahora mismo no espero ninguna respuesta tuya. Si un mensaje de arriba tiene botones, toca el que quieras, o dime qué quieres hacer.',
+        ar: 'لا أنتظر منك أي إجابة الآن. إذا كانت في رسالة أعلاه أزرار، فاضغط على الزر الذي تريده — أو أخبرني بما تريد فعله.',
     },
 
     // ── Inbound files and ticket attachments (Step 7b) ───────────────────────
@@ -457,11 +457,11 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // file handle — nothing is missing, the window closed — and the `conflict` fallback
     // ("try again") is wrong for a full ticket, where trying again fails identically.
     [ERROR_CODES.BOT_INBOUND_FILE_EXPIRED]: {
-        en: 'I no longer have that file. Please send the photo again.',
-        fr: "Je n'ai plus ce fichier. Veuillez renvoyer la photo.",
-        pt: 'Já não tenho esse ficheiro. Envie a foto novamente, por favor.',
-        es: 'Ya no tengo ese archivo. Envía la foto otra vez, por favor.',
-        ar: 'لم يعد هذا الملف متاحًا لديّ. من فضلك أرسل الصورة مرة أخرى.',
+        en: "I don't have that file any more. Could you send the photo again?",
+        fr: "Je n'ai plus ce fichier. Vous pouvez renvoyer la photo ?",
+        pt: 'Já não tenho esse ficheiro. Pode enviar a foto de novo?',
+        es: 'Ya no tengo ese archivo. ¿Puedes enviar la foto otra vez?',
+        ar: 'لم يعد هذا الملف لديّ. هل يمكنك إرسال الصورة مرة أخرى؟',
     },
     [ERROR_CODES.TICKET_ATTACHMENT_LIMIT_EXCEEDED]: {
         en: 'That request already has the maximum of five files. Open a new one if you need to send more.',
@@ -476,14 +476,14 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // and both category sentences ("I could not find that" / "that has already
     // changed") would send them back to repeat the same question.
     [ERROR_CODES.BOT_SUPPORT_NO_CONTEXT]: {
-        en: 'Tell me which order or item this is about and I will point you to the right person — or I can pass you to our support team.',
+        en: "Tell me which order or item this is about and I'll point you to the right person — or I can pass you to our support team.",
         fr: "Dites-moi de quelle commande ou de quel article il s'agit et je vous orienterai vers la bonne personne — ou je peux vous mettre en relation avec notre support.",
         pt: 'Diga-me a que encomenda ou artigo se refere e eu indico a pessoa certa — ou posso encaminhá-lo para o nosso apoio ao cliente.',
         es: 'Dime a qué pedido o artículo se refiere y te indicaré con quién hablar — o puedo pasarte con nuestro soporte.',
         ar: 'أخبرني بالطلب أو المنتج المقصود وسأرشدك إلى الشخص المناسب، أو يمكنني تحويلك إلى فريق الدعم.',
     },
     [ERROR_CODES.BOT_SUPPORT_SCOPE_UNAVAILABLE]: {
-        en: 'I do not have those contact details for this one yet. I can share the contacts I do have, or pass you to our support team.',
+        en: "I don't have those contact details for this one yet. I can share the ones I do have, or pass you to our support team.",
         fr: "Je n'ai pas encore ces coordonnées pour celui-ci. Je peux vous donner celles que j'ai, ou vous mettre en relation avec notre support.",
         pt: 'Ainda não tenho esses contactos para este caso. Posso partilhar os que tenho, ou encaminhá-lo para o nosso apoio ao cliente.',
         es: 'Todavía no tengo esos datos de contacto para este caso. Puedo darte los que sí tengo, o pasarte con nuestro soporte.',
@@ -499,35 +499,35 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // somebody's handset. Both earn an entry by the test above: the customer does
     // something different, and what the fallback tells them to do is the wrong thing.
     [ERROR_CODES.BOOKING_SLOT_UNAVAILABLE]: {
-        en: 'That time was taken while we were talking. Shall I show you what is still free?',
-        fr: "Ce créneau a été pris pendant notre conversation. Voulez-vous voir ce qui reste ?",
-        pt: 'Esse horário foi ocupado enquanto conversávamos. Quer ver o que ainda está livre?',
-        es: 'Esa hora se ocupó mientras hablábamos. ¿Le muestro lo que queda libre?',
-        ar: 'حُجز هذا الموعد أثناء حديثنا. هل أعرض عليك المواعيد المتاحة؟',
+        en: "That time got taken while we were talking. Want me to show you what's still free?",
+        fr: "Ce créneau a été pris pendant qu'on discutait. Je vous montre ce qui reste ?",
+        pt: 'Esse horário foi ocupado enquanto conversávamos. Quer que eu mostre o que ainda está livre?',
+        es: 'Esa hora se ocupó mientras hablábamos. ¿Te enseño lo que queda libre?',
+        ar: 'حُجز هذا الموعد أثناء حديثنا. أعرض عليك المواعيد المتاحة؟',
     },
     [ERROR_CODES.BOOKING_SLOT_LOCKED]: {
-        en: 'Someone else is booking that time right now. Shall I show you another?',
-        fr: "Quelqu'un d'autre est en train de réserver ce créneau. Voulez-vous en voir un autre ?",
-        pt: 'Outra pessoa está reservando esse horário agora. Quer ver outro?',
-        es: 'Otra persona está reservando esa hora ahora mismo. ¿Le muestro otra?',
+        en: 'Someone else is booking that time right now. Want me to show you another?',
+        fr: "Quelqu'un d'autre est en train de réserver ce créneau. Je vous en montre un autre ?",
+        pt: 'Outra pessoa está reservando esse horário agora. Quer que eu mostre outro?',
+        es: 'Otra persona está reservando esa hora ahora mismo. ¿Te enseño otra?',
         ar: 'هناك شخص آخر يحجز هذا الموعد الآن. هل أعرض عليك موعدًا آخر؟',
     },
     [ERROR_CODES.BOOKING_SLOT_FULL]: {
-        en: 'The last place at that time has gone. Shall I show you another?',
-        fr: "La dernière place à ce créneau est partie. Voulez-vous en voir un autre ?",
-        pt: 'A última vaga nesse horário acabou. Quer ver outro?',
-        es: 'Se ha ido la última plaza a esa hora. ¿Le muestro otra?',
+        en: 'The last place at that time has just gone. Want me to show you another?',
+        fr: 'La dernière place sur ce créneau vient de partir. Je vous en montre un autre ?',
+        pt: 'A última vaga nesse horário acabou de sair. Quer que eu mostre outro?',
+        es: 'Acaba de irse la última plaza a esa hora. ¿Te enseño otra?',
         ar: 'نفد آخر مكان في هذا الموعد. هل أعرض عليك موعدًا آخر؟',
     },
     [ERROR_CODES.BOOKING_NOT_RESCHEDULABLE]: {
-        en: 'That appointment can no longer be moved. I can help you book a new one.',
-        fr: "Ce rendez-vous ne peut plus être déplacé. Je peux vous aider à en réserver un nouveau.",
-        pt: 'Esse agendamento não pode mais ser movido. Posso ajudar a marcar um novo.',
-        es: 'Esa cita ya no se puede mover. Puedo ayudarle a reservar una nueva.',
-        ar: 'لم يعد بالإمكان تغيير موعد هذا الحجز. يمكنني مساعدتك في حجز موعد جديد.',
+        en: "That appointment can't be moved any more, but I can help you book a new one.",
+        fr: 'Ce rendez-vous ne peut plus être déplacé, mais je peux vous aider à en réserver un nouveau.',
+        pt: 'Esse agendamento não pode mais ser movido, mas posso ajudar a marcar um novo.',
+        es: 'Esa cita ya no se puede mover, pero puedo ayudarte a reservar una nueva.',
+        ar: 'لم يعد بالإمكان تغيير موعد هذا الحجز، لكن يمكنني مساعدتك في حجز موعد جديد.',
     },
     [ERROR_CODES.BOOKING_PRICE_PROPOSAL_NOT_FOUND]: {
-        en: 'That price is no longer waiting for an answer. Your booking is as shown in your bookings.',
+        en: "That price isn't waiting for an answer any more. Your booking is as shown in your bookings.",
         fr: "Ce prix n'attend plus de réponse. Votre réservation est celle affichée dans vos réservations.",
         pt: 'Esse preço já não aguarda resposta. A sua marcação é a que aparece nas suas reservas.',
         es: 'Ese precio ya no espera respuesta. Tu cita es la que aparece en tus reservas.',
@@ -537,7 +537,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // ⚠ LISTING_UNREACHABLE is NEUTRAL by decision: the same sentence for "not live", "blocked
     // on this listing" (L-29) and "out of credits". A drainer must learn nothing from it.
     [ERROR_CODES.LISTING_UNREACHABLE]: {
-        en: 'This business can’t be reached right now. Please try again later.',
+        en: 'This business can’t be reached right now. Try again later.',
         fr: 'Cette entreprise ne peut pas être jointe pour le moment. Réessayez plus tard.',
         pt: 'Esta empresa não pode ser contactada neste momento. Tente mais tarde.',
         es: 'No se puede contactar con este negocio en este momento. Inténtalo más tarde.',
@@ -572,36 +572,36 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
         ar: 'هذا الإعلان لم يعد متاحًا.',
     },
     [ERROR_CODES.BOOKING_REMINDER_ALREADY_SENT]: {
-        en: 'You have already sent the provider your one reminder for this appointment.',
+        en: "You've already sent the provider your one reminder for this appointment.",
         fr: "Vous avez déjà envoyé au prestataire votre unique rappel pour ce rendez-vous.",
         pt: 'Já enviou ao prestador o seu único lembrete para este agendamento.',
         es: 'Ya enviaste al proveedor tu único recordatorio para esta cita.',
         ar: 'لقد أرسلت بالفعل إلى مقدم الخدمة تذكيرك الوحيد لهذا الموعد.',
     },
     [ERROR_CODES.BOOKING_REMINDER_NOT_APPLICABLE]: {
-        en: 'A reminder can only be sent for a confirmed appointment that has not started yet.',
-        fr: "Un rappel ne peut être envoyé que pour un rendez-vous confirmé qui n'a pas encore commencé.",
-        pt: 'Só é possível enviar um lembrete para um agendamento confirmado que ainda não começou.',
-        es: 'Solo se puede enviar un recordatorio para una cita confirmada que aún no ha empezado.',
-        ar: 'لا يمكن إرسال تذكير إلا لموعد مؤكد لم يبدأ بعد.',
+        en: "I can only send a reminder for a confirmed appointment that hasn't started yet.",
+        fr: "Je ne peux envoyer un rappel que pour un rendez-vous confirmé qui n'a pas encore commencé.",
+        pt: 'Só posso enviar um lembrete para um agendamento confirmado que ainda não começou.',
+        es: 'Solo puedo enviar un recordatorio para una cita confirmada que aún no ha empezado.',
+        ar: 'لا يمكنني إرسال تذكير إلا لموعد مؤكد لم يبدأ بعد.',
     },
     // ⚠ The dangerous one. "Try again" here is a second charge on a real handset.
     [ERROR_CODES.PAYMENT_BOOKING_IN_PROGRESS]: {
-        en: 'A payment for that is already going through. Please check your phone rather than paying again.',
-        fr: "Un paiement est déjà en cours pour cela. Vérifiez votre téléphone plutôt que de payer à nouveau.",
-        pt: 'Já existe um pagamento em andamento para isso. Verifique o seu telefone em vez de pagar de novo.',
-        es: 'Ya hay un pago en curso para eso. Revise su teléfono en lugar de volver a pagar.',
-        ar: 'هناك عملية دفع جارية بالفعل لهذا الحجز. يرجى التحقق من هاتفك بدلًا من الدفع مرة أخرى.',
+        en: 'A payment for that is already going through — check your phone rather than paying again.',
+        fr: 'Un paiement est déjà en cours pour ça — vérifiez votre téléphone plutôt que de payer à nouveau.',
+        pt: 'Já existe um pagamento em andamento para isso — verifique o seu telefone em vez de pagar de novo.',
+        es: 'Ya hay un pago en curso para eso: revisa tu teléfono en lugar de volver a pagar.',
+        ar: 'هناك عملية دفع جارية بالفعل لهذا الحجز — تحقق من هاتفك بدلًا من الدفع مرة أخرى.',
     },
     [ERROR_CODES.PAYMENT_BOOKING_ALREADY_PAID]: {
-        en: 'That appointment is already paid for. There is nothing left to pay.',
-        fr: "Ce rendez-vous est déjà payé. Il n'y a plus rien à régler.",
-        pt: 'Esse agendamento já está pago. Não há mais nada a pagar.',
-        es: 'Esa cita ya está pagada. No queda nada por pagar.',
-        ar: 'تم دفع قيمة هذا الحجز بالفعل. لا يوجد ما يستوجب الدفع.',
+        en: "That appointment's already paid for, so there's nothing left to pay.",
+        fr: "Ce rendez-vous est déjà payé, il n'y a plus rien à régler.",
+        pt: 'Esse agendamento já está pago, por isso não há mais nada a pagar.',
+        es: 'Esa cita ya está pagada, así que no queda nada por pagar.',
+        ar: 'تم دفع قيمة هذا الحجز بالفعل، فلا يوجد ما يستوجب الدفع.',
     },
     [ERROR_CODES.BOOKING_NO_BALANCE_DUE]: {
-        en: 'There is nothing outstanding on that appointment.',
+        en: "There's nothing left to pay on that appointment.",
         fr: "Il n'y a rien à régler sur ce rendez-vous.",
         pt: 'Não há nada pendente nesse agendamento.',
         es: 'No hay nada pendiente en esa cita.',
@@ -612,51 +612,51 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // the appointment was paid or cancelled — and the category fallbacks ("check what you
     // sent" / "let me check and try again") both invite a retry that cannot succeed.
     [ERROR_CODES.BOOKING_BALANCE_ALREADY_SETTLED]: {
-        en: 'The balance on that appointment is already paid. There is nothing left to pay.',
-        fr: "Le solde de ce rendez-vous est déjà payé. Il n'y a plus rien à régler.",
-        pt: 'O saldo desse agendamento já está pago. Não há mais nada a pagar.',
-        es: 'El saldo de esa cita ya está pagado. No queda nada por pagar.',
-        ar: 'تم دفع الرصيد المستحق على هذا الحجز بالفعل. لا يوجد ما يستوجب الدفع.',
+        en: "The balance on that appointment is already paid, so there's nothing left to pay.",
+        fr: "Le solde de ce rendez-vous est déjà payé, il n'y a plus rien à régler.",
+        pt: 'O saldo desse agendamento já está pago, por isso não há mais nada a pagar.',
+        es: 'El saldo de esa cita ya está pagado, así que no queda nada por pagar.',
+        ar: 'تم دفع الرصيد المستحق على هذا الحجز بالفعل، فلا يوجد ما يستوجب الدفع.',
     },
     // Owed, but the shop has not accepted the appointment yet — paying now could mean a refund.
     [ERROR_CODES.BOOKING_NOT_PAYABLE_NOW]: {
-        en: 'The shop has not accepted that appointment yet. You can pay once they do — I will tell you.',
-        fr: "Le salon n'a pas encore accepté ce rendez-vous. Vous pourrez payer dès qu'il l'aura fait — je vous préviendrai.",
+        en: "The shop hasn't accepted that appointment yet. You can pay once they do — I'll let you know.",
+        fr: "La boutique n'a pas encore accepté ce rendez-vous. Vous pourrez payer dès qu'elle l'aura fait — je vous préviendrai.",
         pt: 'A loja ainda não aceitou essa marcação. Poderá pagar assim que aceitar — eu aviso.',
         es: 'La tienda todavía no ha aceptado esa cita. Podrás pagar en cuanto lo haga — te avisaré.',
         ar: 'لم يقبل المتجر هذا الموعد بعد. يمكنك الدفع بمجرد أن يقبله — سأخبرك.',
     },
     [ERROR_CODES.PAYMENT_BOOKING_CANCELLED]: {
-        en: 'That appointment was cancelled, so there is nothing to pay.',
+        en: "That appointment was cancelled, so there's nothing to pay.",
         fr: "Ce rendez-vous a été annulé, il n'y a donc rien à payer.",
         pt: 'Esse agendamento foi cancelado, por isso não há nada a pagar.',
         es: 'Esa cita se canceló, así que no hay nada que pagar.',
         ar: 'تم إلغاء هذا الحجز، لذلك لا يوجد ما يستوجب الدفع.',
     },
     [ERROR_CODES.PAYMENT_BOOKING_NO_PAYMENT_REQUIRED]: {
-        en: 'That appointment does not need paying in advance. There is nothing to pay.',
-        fr: "Ce rendez-vous n'a pas besoin d'être payé à l'avance. Il n'y a rien à payer.",
-        pt: 'Esse agendamento não precisa de ser pago antecipadamente. Não há nada a pagar.',
-        es: 'Esa cita no necesita pagarse por adelantado. No hay nada que pagar.',
-        ar: 'لا يحتاج هذا الحجز إلى الدفع مسبقًا. لا يوجد ما يستوجب الدفع.',
+        en: "That appointment doesn't need paying in advance, so there's nothing to pay.",
+        fr: "Ce rendez-vous n'a pas besoin d'être payé à l'avance, il n'y a donc rien à payer.",
+        pt: 'Esse agendamento não precisa de ser pago antecipadamente, por isso não há nada a pagar.',
+        es: 'Esa cita no necesita pagarse por adelantado, así que no hay nada que pagar.',
+        ar: 'لا يحتاج هذا الحجز إلى الدفع مسبقًا، فلا يوجد ما يستوجب الدفع.',
     },
     // ── Retryable machinery ──────────────────────────────────────────────────
     // The three idempotency refusals are the automation layer's business, not the
     // customer's — but if one does reach a chat window it must not read as a rejection of
     // something they did. "Still working on it" is true of all three.
     [ERROR_CODES.BOT_IDEMPOTENCY_IN_PROGRESS]: {
-        en: 'I am still working on that. Give me a moment.',
-        fr: "Je m'en occupe encore. Un instant.",
-        pt: 'Ainda estou tratando disso. Um momento.',
-        es: 'Todavía estoy con eso. Un momento.',
+        en: "I'm still on it — give me a moment.",
+        fr: "J'y suis encore, un petit instant.",
+        pt: 'Ainda estou tratando disso — só um momento.',
+        es: 'Todavía estoy con ello, un momento.',
         ar: 'ما زلت أعمل على ذلك. لحظة من فضلك.',
     },
     [ERROR_CODES.BOT_IDEMPOTENCY_STORE_UNAVAILABLE]: {
-        en: 'I could not complete that just now. Please try again in a moment.',
-        fr: "Je n'ai pas pu terminer cela maintenant. Réessayez dans un instant.",
-        pt: 'Não consegui concluir isso agora. Tente novamente em instantes.',
-        es: 'No he podido completar eso ahora. Inténtalo de nuevo en un momento.',
-        ar: 'لم أتمكن من إتمام ذلك الآن. يرجى المحاولة مرة أخرى بعد قليل.',
+        en: "I couldn't finish that just now. Try again in a moment.",
+        fr: "Je n'ai pas pu terminer à l'instant. Réessayez dans un petit moment.",
+        pt: 'Não consegui terminar isso agora. Tente de novo daqui a pouco.',
+        es: 'No he podido terminarlo ahora mismo. Inténtalo de nuevo en un momento.',
+        ar: 'لم أتمكن من إتمام ذلك الآن. حاول مرة أخرى بعد قليل.',
     },
 
     // ── Contact changes (MCP parity step 6) ──────────────────────────────────
@@ -675,7 +675,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * CONNECTING it, and nothing happens until the customer does.
      */
     [ERROR_CODES.CONTACT_CHANGE_PHONE_UNPROVEN]: {
-        en: 'I cannot confirm that number yet. Write to us on WhatsApp from it and connect it first, then ask me again.',
+        en: "I can't confirm that number yet. Message us on WhatsApp from it and connect it first, then ask me again.",
         fr: "Je ne peux pas encore confirmer ce numéro. Écrivez-nous sur WhatsApp depuis ce numéro et connectez-le, puis redemandez-moi.",
         pt: 'Ainda não posso confirmar esse número. Escreva-nos no WhatsApp a partir dele e ligue-o primeiro, depois peça-me de novo.',
         es: 'Todavía no puedo confirmar ese número. Escríbenos por WhatsApp desde él y conéctalo primero, luego pídemelo de nuevo.',
@@ -687,15 +687,15 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * so the remedy is to START one.
      */
     [ERROR_CODES.CONTACT_CHANGE_NOT_PENDING]: {
-        en: 'There is no change waiting on your account. Tell me the new address or number and I will start one.',
+        en: "There's no change waiting on your account. Tell me the new address or number and I'll start one.",
         fr: "Aucun changement n'est en attente sur votre compte. Donnez-moi la nouvelle adresse ou le nouveau numéro et je le lance.",
         pt: 'Não há nenhuma alteração pendente na sua conta. Diga-me o novo e-mail ou número e eu inicio uma.',
         es: 'No hay ningún cambio pendiente en tu cuenta. Dime el nuevo correo o número y lo empiezo.',
         ar: 'لا يوجد تغيير قيد الانتظار على حسابك. أخبرني بالبريد أو الرقم الجديد وسأبدأ العملية.',
     },
     [ERROR_CODES.CONTACT_CHANGE_EXPIRED]: {
-        en: 'That change took too long and has expired. Tell me the new address or number again and I will start over.',
-        fr: "Ce changement a expiré. Redonnez-moi la nouvelle adresse ou le nouveau numéro et je recommence.",
+        en: "That change took too long and has lapsed. Tell me the new address or number again and I'll start over.",
+        fr: 'Ce changement a pris trop de temps et a expiré. Redonnez-moi la nouvelle adresse ou le nouveau numéro et je recommence.',
         pt: 'Essa alteração demorou demasiado e expirou. Diga-me de novo o e-mail ou número e eu recomeço.',
         es: 'Ese cambio ha tardado demasiado y ha caducado. Dime otra vez el correo o el número y vuelvo a empezar.',
         ar: 'استغرق ذلك التغيير وقتًا طويلًا وانتهت صلاحيته. أخبرني بالبريد أو الرقم الجديد مرة أخرى وسأبدأ من جديد.',
@@ -709,7 +709,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * on the connection being removed — and no category sentence can say that.
      */
     [ERROR_CODES.BOT_CONNECTION_ACTIVE_CHANNEL]: {
-        en: 'I cannot disconnect the app we are talking in — I would not be able to reach you. You can do it from your account page on the website.',
+        en: "I can't disconnect the app we're talking in — I wouldn't be able to reach you any more. You can do it from your account page on the website.",
         fr: "Je ne peux pas déconnecter l'application dans laquelle nous discutons — je ne pourrais plus vous joindre. Vous pouvez le faire depuis votre compte sur le site.",
         pt: 'Não posso desligar a aplicação em que estamos a falar — deixaria de conseguir contactá-lo. Pode fazê-lo na sua conta no site.',
         es: 'No puedo desconectar la aplicación en la que estamos hablando — dejaría de poder contactarte. Puedes hacerlo desde tu cuenta en la web.',
@@ -724,14 +724,14 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * needs five plural rules.
      */
     [ERROR_CODES.ACCOUNT_CLOSURE_ROLE_NOT_ELIGIBLE]: {
-        en: 'This account also sells or delivers on the platform, so I cannot close it from here. Our support team can help.',
+        en: "This account also sells or delivers on the platform, so I can't close it from here. Our support team can help.",
         fr: "Ce compte sert aussi à vendre ou à livrer sur la plateforme, je ne peux donc pas le fermer d'ici. Notre support peut vous aider.",
         pt: 'Esta conta também vende ou entrega na plataforma, por isso não a posso encerrar aqui. A nossa equipa de apoio pode ajudar.',
         es: 'Esta cuenta también vende o entrega en la plataforma, así que no puedo cerrarla desde aquí. Nuestro equipo de soporte puede ayudarte.',
         ar: 'يُستخدم هذا الحساب أيضًا للبيع أو التوصيل على المنصة، لذا لا يمكنني إغلاقه من هنا. يمكن لفريق الدعم مساعدتك.',
     },
     [ERROR_CODES.ACCOUNT_CLOSURE_ORDERS_IN_FLIGHT]: {
-        en: 'You still have orders on the way. I can close your account once they have arrived — otherwise we would have no way to reach you about them.',
+        en: "You've still got orders on the way. I can close your account once they've arrived — otherwise we'd have no way to reach you about them.",
         fr: "Vous avez encore des commandes en cours. Je pourrai fermer votre compte une fois qu'elles seront arrivées — sinon nous n'aurions aucun moyen de vous joindre à leur sujet.",
         pt: 'Ainda tem encomendas a caminho. Posso encerrar a sua conta assim que chegarem — de outro modo não teríamos como o contactar sobre elas.',
         es: 'Todavía tienes pedidos en camino. Puedo cerrar tu cuenta cuando hayan llegado — de lo contrario no tendríamos forma de contactarte sobre ellos.',
@@ -741,21 +741,21 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // ── Administrator-requested closure (ADR-A10) ──────────────────────────────
     // The customer role was closed while the person keeps others; the bot will not reopen it.
     [ERROR_CODES.AUTH_ROLE_CLOSED]: {
-        en: 'Your Wi-Mall shopping account has been closed, so I can no longer help with shopping here.',
+        en: "Your Wi-Mall shopping account has been closed, so I can't help with shopping here any more.",
         fr: "Votre compte client Wi-Mall a été fermé, je ne peux donc plus vous aider à faire des achats ici.",
         pt: 'A sua conta de cliente Wi-Mall foi encerrada, por isso já não posso ajudar com compras aqui.',
         es: 'Tu cuenta de cliente de Wi-Mall se ha cerrado, así que ya no puedo ayudarte con compras aquí.',
         ar: 'تم إغلاق حساب التسوّق الخاص بك على Wi-Mall، لذلك لم يعد بإمكاني مساعدتك في التسوّق هنا.',
     },
     [ERROR_CODES.ROLE_CLOSURE_BLOCKED]: {
-        en: 'You still have orders or bookings in progress. Your account can be closed once they are finished — otherwise we would have no way to reach you about them.',
+        en: "You've still got orders or bookings in progress. Your account can be closed once they're finished — otherwise we'd have no way to reach you about them.",
         fr: "Vous avez encore des commandes ou des réservations en cours. Votre compte pourra être fermé une fois qu'elles seront terminées — sinon nous n'aurions aucun moyen de vous joindre à leur sujet.",
         pt: 'Ainda tem encomendas ou reservas em curso. A sua conta pode ser encerrada quando terminarem — de outro modo não teríamos como o contactar sobre elas.',
         es: 'Todavía tienes pedidos o reservas en curso. Tu cuenta podrá cerrarse cuando terminen — de lo contrario no tendríamos forma de contactarte sobre ellos.',
         ar: 'لا تزال لديك طلبات أو حجوزات قيد التنفيذ. يمكن إغلاق حسابك بعد انتهائها — وإلا فلن تكون لدينا وسيلة للتواصل معك بشأنها.',
     },
     [ERROR_CODES.ROLE_CLOSURE_REQUEST_EXPIRED]: {
-        en: 'That closure request is no longer waiting for an answer, so nothing was changed.',
+        en: "That closure request isn't waiting for an answer any more, so nothing's been changed.",
         fr: "Cette demande de fermeture n'attend plus de réponse, donc rien n'a été modifié.",
         pt: 'Esse pedido de encerramento já não aguarda resposta, por isso nada foi alterado.',
         es: 'Esa solicitud de cierre ya no espera respuesta, así que no se ha cambiado nada.',
@@ -770,14 +770,14 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // 409s again. ⚠ There is no refund tool on the bot surface, so none of these promises a refund
     // flow; they offer support, which exists.
     [ERROR_CODES.ORDER_CANCEL_REQUIRES_REFUND]: {
-        en: 'This order is already paid, so it cannot be cancelled here. Tell me what is wrong and I will get you help.',
-        fr: "Cette commande est déjà payée, elle ne peut donc pas être annulée ici. Dites-moi ce qui ne va pas et je vous trouve de l'aide.",
-        pt: 'Esta encomenda já está paga, por isso não pode ser cancelada aqui. Diga-me o que está errado e eu arranjo-lhe ajuda.',
-        es: 'Este pedido ya está pagado, así que no se puede cancelar aquí. Dime qué va mal y te consigo ayuda.',
-        ar: 'هذا الطلب مدفوع بالفعل، لذا لا يمكن إلغاؤه هنا. أخبرني بما هو الخطأ وسأوفّر لك المساعدة.',
+        en: "This order's already paid, so I can't cancel it here. Tell me what's wrong and I'll get you help.",
+        fr: "Cette commande est déjà payée, je ne peux donc pas l'annuler ici. Dites-moi ce qui ne va pas et je vous trouve de l'aide.",
+        pt: 'Esta encomenda já está paga, por isso não a posso cancelar aqui. Diga-me o que se passa e eu arranjo-lhe ajuda.',
+        es: 'Este pedido ya está pagado, así que no puedo cancelarlo aquí. Dime qué pasa y te consigo ayuda.',
+        ar: 'هذا الطلب مدفوع بالفعل، لذا لا يمكنني إلغاؤه هنا. أخبرني بما حدث وسأوفّر لك المساعدة.',
     },
     [ERROR_CODES.ORDER_NOT_CANCELLABLE]: {
-        en: 'This order can no longer be cancelled. If something is wrong with it, tell me and I will get you help.',
+        en: "This order can't be cancelled any more. If something's wrong with it, tell me and I'll get you help.",
         fr: "Cette commande ne peut plus être annulée. Si quelque chose ne va pas, dites-le-moi et je vous trouve de l'aide.",
         pt: 'Esta encomenda já não pode ser cancelada. Se algo estiver errado, diga-me e eu arranjo-lhe ajuda.',
         es: 'Este pedido ya no se puede cancelar. Si algo va mal, dímelo y te consigo ayuda.',
@@ -785,7 +785,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     /** The SELLER's own cancellation policy refused it (`assertCancellationAllowed`). */
     [ERROR_CODES.CANCELLATION_NOT_ALLOWED]: {
-        en: "The seller's cancellation policy does not allow cancelling this order. Tell me what is wrong and I will get you help.",
+        en: "The seller's cancellation policy doesn't allow cancelling this order. Tell me what's wrong and I'll get you help.",
         fr: "La politique d'annulation du vendeur ne permet pas d'annuler cette commande. Dites-moi ce qui ne va pas et je vous trouve de l'aide.",
         pt: 'A política de cancelamento do vendedor não permite cancelar esta encomenda. Diga-me o que está errado e eu arranjo-lhe ajuda.',
         es: 'La política de cancelación del vendedor no permite cancelar este pedido. Dime qué va mal y te consigo ayuda.',
@@ -793,7 +793,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     /** The likeliest trigger is a double tap on Yes — so this states the outcome, never "try again". */
     [ERROR_CODES.SHIPMENT_ALREADY_CONFIRMED]: {
-        en: 'You have already confirmed this parcel as received.',
+        en: "You've already confirmed this parcel as received.",
         fr: 'Vous avez déjà confirmé la réception de ce colis.',
         pt: 'Já confirmou a receção desta encomenda.',
         es: 'Ya has confirmado que recibiste este paquete.',
@@ -818,11 +818,11 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * "Card" option; the answer names what DOES work rather than only refusing.
      */
     [ERROR_CODES.PAYMENT_GATEWAY_NOT_SUPPORTED]: {
-        en: 'Card payments are not available right now. You can pay with mobile money (MTN or Orange) instead.',
-        fr: "Le paiement par carte n'est pas disponible pour le moment. Vous pouvez payer par mobile money (MTN ou Orange).",
-        pt: 'Os pagamentos com cartão não estão disponíveis de momento. Pode pagar com mobile money (MTN ou Orange).',
-        es: 'Los pagos con tarjeta no están disponibles por ahora. Puedes pagar con mobile money (MTN u Orange).',
-        ar: 'الدفع بالبطاقة غير متاح حاليًا. يمكنك الدفع عبر المحفظة المحمولة (MTN أو Orange).',
+        en: "Card payments aren't available right now, but you can pay with mobile money (MTN or Orange) instead.",
+        fr: "Le paiement par carte n'est pas disponible pour le moment, mais vous pouvez payer par mobile money (MTN ou Orange).",
+        pt: 'Os pagamentos com cartão não estão disponíveis de momento, mas pode pagar com mobile money (MTN ou Orange).',
+        es: 'Los pagos con tarjeta no están disponibles por ahora, pero puedes pagar con mobile money (MTN u Orange).',
+        ar: 'الدفع بالبطاقة غير متاح حاليًا، لكن يمكنك الدفع عبر المحفظة المحمولة (MTN أو Orange).',
     },
     /**
      * ⚠ **Most often a SECOND tap on Place order**, after the first one placed the order and the
@@ -832,7 +832,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * other reasons, so it points at where the answer is.
      */
     [ERROR_CODES.CART_EMPTY_CHECKOUT]: {
-        en: 'Your basket is empty now. If you have just placed an order, ask me for your orders to see it.',
+        en: "Your basket's empty now. If you've just placed an order, ask me for your orders to see it.",
         fr: 'Votre panier est vide maintenant. Si vous venez de passer une commande, demandez-moi vos commandes pour la voir.',
         pt: 'O seu cesto está vazio agora. Se acabou de fazer uma encomenda, peça-me as suas encomendas para a ver.',
         es: 'Tu carrito está vacío ahora. Si acabas de hacer un pedido, pídeme tus pedidos para verlo.',
@@ -860,7 +860,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * note, and a chat is not where a customer should first read an accusation.
      */
     [ERROR_CODES.COD_CUSTOMER_RESTRICTED]: {
-        en: 'Pay on delivery is not available on your account right now. You can pay online instead, or contact our support team if you have a question about it.',
+        en: "Pay on delivery isn't available on your account right now. You can pay online instead, or ask our support team if you have a question about it.",
         fr: "Le paiement à la livraison n'est pas disponible sur votre compte pour le moment. Vous pouvez payer en ligne, ou contacter notre équipe d'assistance pour toute question.",
         pt: 'O pagamento na entrega não está disponível na sua conta neste momento. Pode pagar online, ou contactar a nossa equipa de apoio se tiver alguma questão.',
         es: 'El pago contra reembolso no está disponible en tu cuenta por ahora. Puedes pagar en línea, o contactar con nuestro equipo de soporte si tienes alguna duda.',
@@ -868,7 +868,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     [ERROR_CODES.PAYMENT_PAYER_NUMBER_REQUIRED]: {
         en: 'I need a mobile money number to take this payment. Send me the number you want to pay with.',
-        fr: "J'ai besoin d'un numéro mobile money pour ce paiement. Envoyez-moi le numéro avec lequel vous souhaitez payer.",
+        fr: "J'ai besoin d'un numéro mobile money pour ce paiement. Envoyez-moi le numéro avec lequel vous voulez payer.",
         pt: 'Preciso de um número de mobile money para este pagamento. Envie-me o número com que quer pagar.',
         es: 'Necesito un número de mobile money para este pago. Envíame el número con el que quieres pagar.',
         ar: 'أحتاج إلى رقم محفظة محمولة لإتمام هذا الدفع. أرسل لي الرقم الذي تريد الدفع به.',
@@ -876,7 +876,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     // ── Delivery-fee changes after checkout (ADR-A11, W-H) — each changes what the customer DOES.
     /** A top-up prompt is live on their handset: approve or let it lapse, do not decline yet. */
     [ERROR_CODES.DELIVERY_FEE_TOPUP_IN_PROGRESS]: {
-        en: 'A payment request for this delivery is already waiting on your phone. Approve it, or wait a few minutes for it to lapse before answering again.',
+        en: "There's already a payment request for this delivery waiting on your phone. Approve it, or wait a few minutes for it to lapse before answering again.",
         fr: 'Une demande de paiement pour cette livraison attend déjà sur votre téléphone. Validez-la, ou attendez quelques minutes qu’elle expire avant de répondre à nouveau.',
         pt: 'Já há um pedido de pagamento desta entrega à espera no seu telemóvel. Aprove-o, ou aguarde alguns minutos até expirar antes de responder de novo.',
         es: 'Ya hay una solicitud de pago de este envío esperando en tu teléfono. Apruébala, o espera unos minutos a que caduque antes de responder otra vez.',
@@ -884,7 +884,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     /** Nothing to pay: never accepted, already paid, or the change was withdrawn. */
     [ERROR_CODES.DELIVERY_FEE_TOPUP_NOT_DUE]: {
-        en: 'There is nothing to pay for this delivery right now.',
+        en: "There's nothing to pay for this delivery right now.",
         fr: 'Il n’y a rien à payer pour cette livraison pour le moment.',
         pt: 'Não há nada a pagar por esta entrega neste momento.',
         es: 'No hay nada que pagar por este envío en este momento.',
@@ -898,9 +898,9 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
         ar: 'يتطلب سعر التوصيل المجمّع طردين على الأقل من الطلب نفسه، مع شركة التوصيل نفسها، لم يُستلما بعد ولا ينتظران تغييرًا آخر في الرسوم.',
     },
     [ERROR_CODES.COMBINED_DELIVERY_REQUEST_ALREADY_OPEN]: {
-        en: 'You have already asked this delivery company for a combined price on these parcels. You will be told here when they answer.',
-        fr: 'Vous avez déjà demandé un prix groupé à cette société de livraison pour ces colis. Vous serez prévenu ici de leur réponse.',
-        pt: 'Já pediu a esta empresa de entregas um preço conjunto para estas encomendas. Será avisado aqui quando responderem.',
+        en: "You've already asked this delivery company for a combined price on these parcels. You'll hear back here as soon as they answer.",
+        fr: 'Vous avez déjà demandé un prix groupé à cette société de livraison pour ces colis. Vous aurez leur réponse ici dès qu’elle arrive.',
+        pt: 'Já pediu a esta empresa de entregas um preço conjunto para estas encomendas. Vai saber aqui assim que responderem.',
         es: 'Ya pediste a esta empresa de envíos un precio combinado para estos paquetes. Te avisaremos aquí cuando respondan.',
         ar: 'لقد طلبت بالفعل من شركة التوصيل هذه سعرًا مجمّعًا لهذه الطرود. سنخبرك هنا عند الرد.',
     },
@@ -910,7 +910,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * can never succeed; the change stays until the delivery company withdraws it.
      */
     [ERROR_CODES.DELIVERY_FEE_PROPOSAL_STALE]: {
-        en: 'This delivery fee change can no longer be answered — the parcel has already moved on. The delivery company will withdraw it, and your fee stays as it was.',
+        en: "This delivery fee change can't be answered any more — the parcel has already moved on. The delivery company will withdraw it, and your fee stays as it was.",
         fr: 'Ce changement de frais de livraison ne peut plus être accepté — le colis a déjà avancé. La société de livraison va le retirer, et vos frais restent inchangés.',
         pt: 'Esta alteração da taxa de entrega já não pode ser respondida — a encomenda já seguiu. A empresa de entregas vai retirá-la e a sua taxa mantém-se.',
         es: 'Este cambio de tarifa de envío ya no se puede responder: el paquete ya avanzó. La empresa de envíos lo retirará y tu tarifa se mantiene.',
@@ -918,7 +918,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     /** The order's online payment is being refunded or disputed: no fee change can move its money. */
     [ERROR_CODES.DELIVERY_FEE_PROPOSAL_ORDER_NOT_PAID]: {
-        en: 'The payment for this order is being refunded or reviewed, so its delivery fee cannot change right now. Contact support if you need help.',
+        en: "The payment for this order is being refunded or reviewed, so its delivery fee can't change right now. Our support team can help if you need anything.",
         fr: 'Le paiement de cette commande est en cours de remboursement ou d’examen : ses frais de livraison ne peuvent pas changer pour le moment. Contactez le support si besoin.',
         pt: 'O pagamento desta encomenda está a ser reembolsado ou analisado, por isso a taxa de entrega não pode mudar agora. Contacte o apoio se precisar de ajuda.',
         es: 'El pago de este pedido se está reembolsando o revisando, así que su tarifa de envío no puede cambiar ahora. Contacta con soporte si necesitas ayuda.',
@@ -931,7 +931,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * ("only the one who pays… can propose") left the customer wondering who that was.
      */
     [ERROR_CODES.DELIVERY_FEE_PROPOSAL_NOT_PAYER]: {
-        en: 'The shop pays the delivery of this parcel, so you have no delivery fee to pay on it — and nothing to propose. The shop and the delivery company settle it between them.',
+        en: "The shop pays the delivery on this parcel, so there's no delivery fee for you to pay — and nothing to propose. The shop and the delivery company settle it between them.",
         fr: 'La boutique paie la livraison de ce colis : vous n’avez donc aucuns frais de livraison à payer dessus — ni rien à proposer. La boutique et la société de livraison s’arrangent entre elles.',
         pt: 'A loja paga a entrega desta encomenda, por isso não tem taxa de entrega a pagar — nem nada a propor. A loja e a empresa de entregas acertam isso entre si.',
         es: 'La tienda paga el envío de este paquete, así que no tienes tarifa de envío que pagar — ni nada que proponer. La tienda y la empresa de envíos lo arreglan entre ellas.',
@@ -942,7 +942,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * in cash since the review, or no shop charges delivery. Before the spend: Pay now still works.
      */
     [ERROR_CODES.DELIVERY_FEE_CASH_NOT_AVAILABLE]: {
-        en: 'The delivery fee can no longer be paid in cash for this order. You can still pay everything now.',
+        en: "The delivery fee can't be paid in cash for this order any more. You can still pay everything now.",
         fr: 'Les frais de livraison ne peuvent plus être payés en espèces pour cette commande. Vous pouvez toujours tout payer maintenant.',
         pt: 'A taxa de entrega já não pode ser paga em dinheiro nesta encomenda. Ainda pode pagar tudo agora.',
         es: 'La tarifa de envío ya no se puede pagar en efectivo en este pedido. Aún puedes pagarlo todo ahora.',
@@ -963,7 +963,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * disclosure, so this copy must never hint which one it was.
      */
     [ERROR_CODES.PAYMENT_TRANSACTION_NOT_FOUND]: {
-        en: 'I could not find that payment on your account. Ask me about your latest order and I will look it up.',
+        en: "I couldn't find that payment on your account. Ask me about your latest order and I'll look it up.",
         fr: "Je n'ai pas trouvé ce paiement sur votre compte. Demandez-moi votre dernière commande et je la retrouverai.",
         pt: 'Não encontrei esse pagamento na sua conta. Pergunte-me pela sua última encomenda e eu procuro-a.',
         es: 'No encontré ese pago en tu cuenta. Pregúntame por tu último pedido y lo busco.',
@@ -978,7 +978,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * being gone. It names what to do next, because the customer's question is "so now what?".
      */
     [ERROR_CODES.CATALOG_VARIANT_INSUFFICIENT_STOCK]: {
-        en: 'That one is sold out just now. Pick another option, or ask me for something similar.',
+        en: "That one's sold out just now. Pick another option, or ask me for something similar.",
         fr: "Celui-ci est épuisé pour le moment. Choisissez une autre option ou demandez-moi quelque chose de similaire.",
         pt: 'Esse está esgotado de momento. Escolha outra opção ou peça-me algo parecido.',
         es: 'Ese está agotado ahora mismo. Elige otra opción o pídeme algo parecido.',
@@ -991,7 +991,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * acts on by ordering again.
      */
     [ERROR_CODES.PAYMENT_OPERATOR_UNDETERMINED]: {
-        en: 'I could not tell which mobile money network that number belongs to. Check it, or send me a different number.',
+        en: "I couldn't tell which mobile money network that number is on. Check it, or send me a different number.",
         fr: "Je n'ai pas pu déterminer l'opérateur mobile money de ce numéro. Vérifiez-le ou envoyez-moi un autre numéro.",
         pt: 'Não consegui identificar a operadora de mobile money desse número. Verifique-o ou envie-me outro número.',
         es: 'No pude identificar el operador de mobile money de ese número. Revísalo o envíame otro número.',
@@ -1015,7 +1015,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * must read correctly for one method or for all of them.
      */
     [ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE]: {
-        en: 'That way of paying is not available right now. Try another one, or try again a little later.',
+        en: "That way of paying isn't available right now. Try another one, or try again a little later.",
         fr: "Ce moyen de paiement n'est pas disponible pour le moment. Essayez-en un autre ou réessayez un peu plus tard.",
         pt: 'Essa forma de pagamento não está disponível de momento. Experimente outra ou tente novamente daqui a pouco.',
         es: 'Ese medio de pago no está disponible ahora mismo. Prueba con otro o vuelve a intentarlo un poco más tarde.',
@@ -1035,7 +1035,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     },
     /** The operator refused the code. Nothing was charged; a fresh code is the whole remedy. */
     [ERROR_CODES.PAYMENT_CODE_REJECTED]: {
-        en: 'Orange Money did not accept that payment code, and nothing was charged. Dial {ussd} for a new code and send it to me.',
+        en: "Orange Money didn't accept that payment code, and nothing was charged. Dial {ussd} for a new code and send it to me.",
         fr: "Orange Money n'a pas accepté ce code de paiement et rien n'a été débité. Composez {ussd} pour obtenir un nouveau code et envoyez-le-moi.",
         pt: 'A Orange Money não aceitou esse código de pagamento e nada foi cobrado. Marque {ussd} para obter um novo código e envie-mo.',
         es: 'Orange Money no aceptó ese código de pago y no se cobró nada. Marca {ussd} para obtener un código nuevo y envíamelo.',
@@ -1047,7 +1047,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
      * the limit, and about whether anything was placed.
      */
     [ERROR_CODES.PAYMENT_AMOUNT_OUT_OF_RANGE]: {
-        en: 'Mobile money cannot take this amount right now. Contact support and we will help you complete this payment.',
+        en: "Mobile money can't take this amount right now. Contact support and we'll help you complete this payment.",
         fr: "Le mobile money ne peut pas accepter ce montant pour le moment. Contactez le support et nous vous aiderons à finaliser ce paiement.",
         pt: 'O mobile money não pode aceitar este valor de momento. Contacte o apoio e ajudamos a concluir este pagamento.',
         es: 'El mobile money no puede aceptar este importe ahora mismo. Contacta con soporte y te ayudaremos a completar este pago.',
@@ -1056,7 +1056,7 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
     /** Nothing said which network the customer pays with, and the number did not tell either. */
     [ERROR_CODES.PAYMENT_PROVIDER_REQUIRED]: {
         en: 'Tell me how you want to pay: MTN Mobile Money or Orange Money.',
-        fr: 'Dites-moi comment vous souhaitez payer : MTN Mobile Money ou Orange Money.',
+        fr: 'Dites-moi comment vous voulez payer : MTN Mobile Money ou Orange Money.',
         pt: 'Diga-me como quer pagar: MTN Mobile Money ou Orange Money.',
         es: 'Dime cómo quieres pagar: MTN Mobile Money u Orange Money.',
         ar: 'أخبرني كيف تريد الدفع: MTN Mobile Money أو Orange Money.',

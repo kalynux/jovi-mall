@@ -837,7 +837,7 @@ async function main(): Promise<void> {
     && replyRecord.expiresInSeconds === 600);
 
   assert('the reply tells an unintended recipient to ignore it', () =>
-    /did not ask to sign in/i.test(replyRecord.message));
+    /didn't ask to sign in\?.*ignore this message/i.test(replyRecord.message));
 
   // ═══════════════════════════════════════════════════════════════════════════
   console.log('\n▶ Redemption — the gates are re-checked HERE, not at mint');

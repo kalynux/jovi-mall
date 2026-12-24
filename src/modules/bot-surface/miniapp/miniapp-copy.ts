@@ -108,16 +108,16 @@ const ADDED: Copy = {
  * specific remedy is written, in the customer's language, by the same table the chat uses.
  */
 const FAILED: Copy = {
-    en: 'That did not work. Please try again.',
-    fr: "Cela n’a pas fonctionné. Veuillez réessayer.",
-    pt: 'Não resultou. Tente novamente.',
-    es: 'No ha funcionado. Inténtalo de nuevo.',
-    ar: 'لم تنجح العملية. يُرجى المحاولة مرة أخرى.',
+    en: "That didn't work. Could you try again?",
+    fr: 'Ça n’a pas marché. Vous pouvez réessayer ?',
+    pt: 'Não resultou. Pode tentar de novo?',
+    es: 'No ha funcionado. ¿Lo intentas otra vez?',
+    ar: 'لم تنجح العملية. هل يمكنك المحاولة مرة أخرى؟',
 };
 
 /** Every product in the set went off sale between the message and the tap. Rare, and real. */
 const EMPTY: Copy = {
-    en: 'These are no longer available. Ask me again and I will look for something else.',
+    en: "These aren't available any more. Ask me again and I'll look for something else.",
     fr: 'Ceux-ci ne sont plus disponibles. Redemandez-moi et je chercherai autre chose.',
     pt: 'Estes já não estão disponíveis. Pergunte-me outra vez e procuro outra coisa.',
     es: 'Estos ya no están disponibles. Pregúntame otra vez y buscaré otra cosa.',
