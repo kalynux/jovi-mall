@@ -245,6 +245,7 @@ export class WorkspaceService {
 
   /** Map a refused decision to its error (see `WorkspaceRefusal`). Never returns. */
   refuse(decision: Extract<WorkspaceDecision, { kind: 'refuse' }>, role?: string): never {
+    const apps = appLinks(decision.apps ?? [], process.env);
     switch (decision.refusal) {
       case 'role_not_found':
         throw createAppError(ERROR_CODES.AUTH_ROLE_NOT_FOUND, 403, undefined, { role });
@@ -260,9 +261,9 @@ export class WorkspaceService {
       case 'no_workspace':
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'no_workspace' });
       case 'other_app':
-        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'other_app', apps: appLinks(decision.apps ?? [], process.env) });
+        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'other_app', apps });
       case 'customer_only':
-        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'customer_only', apps: appLinks(decision.apps ?? [], process.env) });
+        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'customer_only', apps });
       default:
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403);
     }

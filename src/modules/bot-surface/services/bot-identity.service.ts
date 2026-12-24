@@ -169,7 +169,7 @@ export const botIdentityService = new BotIdentityService();
  * reads to decide whether to offer an account.
  *
  * The two **403s do not**. `AUTHORIZATION_DETAIL_KEYS` admits only `required`,
- * `requiredAny`, `resource` and `hint`, because an authorization failure that echoes facts
+ * `requiredAny`, `resource`, `hint` and `apps` (the wrong-app sign-in list), because an authorization failure that echoes facts
  * about the caller is a leak — that allowlist exists to stop `requireRole` sending `actual`
  * back. `state` and `reason` are dropped there, and nothing is lost: `BOT_IDENTITY_NOT_CUSTOMER`
  * already says the whole of what a client may know, and `reason` is precisely the field this

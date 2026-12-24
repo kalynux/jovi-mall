@@ -29,7 +29,7 @@ import { VendorKind, vendorKindOf } from '../../modules/vendors/domain/vendor-ki
  * the scan enforces it.
  *
  * Refusal: `403 AUTH_VENDOR_KIND_FORBIDDEN`, `details: { required }` (a 403's `details` are
- * allowlisted to `required` / `requiredAny` / `resource` / `hint`).
+ * allowlisted to `required` / `requiredAny` / `resource` / `hint` / `apps`).
  */
 export function requireVendorKind(kind: VendorKind | 'both'): RequestHandler {
   if (kind === 'both') {

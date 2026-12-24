@@ -159,7 +159,8 @@ assert('the other refusals carry no refillUrl, even if one is sent', () => {
     const o = readAnswerOutcome(true, { ok: false, code: 'bad_text', refill_url: 'https://vt.example.com' });
     return o.kind === 'refused' && !('refillUrl' in o);
 });
-const alertSvc = code('modules/vendor-tools/services/assistant-alert.service.ts');
+const alertSvc = code('modules/vendor-tools/services/assistant-alert.service.ts')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); // comments cannot satisfy the scan
 assert('the app is told as details.refillUrl on 422 ASSISTANT_ALERT_NO_CREDIT', () =>
     /ERROR_CODES\.ASSISTANT_ALERT_NO_CREDIT, 422, undefined, \{ refillUrl: outcome\.refillUrl \}/.test(alertSvc));
 assert('a non-2xx, a null body, or an unknown code is failed (retry), never answered', () =>

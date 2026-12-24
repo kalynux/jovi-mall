@@ -15,7 +15,7 @@
  *
  * Run: npm run test:team
  */
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { Types } from 'mongoose';
 import {
@@ -1462,9 +1462,18 @@ section('17. Per-app workspaces (owner decision O-4)');
                 return at > -1 && at < src.indexOf('const { user, role, role_entity, accessToken, refreshToken } = result;');
             }));
     assert('the other_app and customer_only refusals carry `hint` + `apps` (both allowlisted) and nothing else', () =>
-        /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app', apps: appLinks\(decision\.apps \?\? \[\], process\.env\) \}/.test(service)
-        && /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'customer_only', apps: appLinks\(decision\.apps \?\? \[\], process\.env\) \}/.test(service)
+        /const apps = appLinks\(decision\.apps \?\? \[\], process\.env\);/.test(service)
+        && /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app', apps \}/.test(service)
+        && /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'customer_only', apps \}/.test(service)
         && /new Set\(\['required', 'requiredany', 'resource', 'hint', 'apps'\]\)/.test(code('core/error-detail-policy.ts')));
+    assert('no other file raises a 401/403 carrying `apps` (the allowlist is per category; its reason holds for the sign-in refusal only)', () => {
+        const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+            e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []);
+        const offenders = walk(SRC).filter((f) => !f.endsWith(join('auth', 'services', 'workspace.service.ts')))
+            .filter((f) => /createAppError\([^;]*?\b40[13]\b[^;]*?\bapps\b/.test(stripComments(readFileSync(f, 'utf8'))));
+        if (offenders.length) console.log('      offenders:', offenders);
+        return offenders.length === 0;
+    });
 
     // ── TEAM-ACCOUNTS-PLAN § 2.4 D-3 (owner, 2026-12-24): name the app and give its address ──
     const appsOf = (d: ReturnType<typeof decideLogin>) => (d.kind === 'refuse' ? d.apps : undefined);

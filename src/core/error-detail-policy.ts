@@ -40,6 +40,9 @@ export const MAX_DETAILS_DEPTH = 4;
  * `{ app, url }` — the apps where the person DOES have a workspace, each with its plain sign-in
  * address. It is only ever sent after the person's own credential was accepted, and it names
  * their own account's apps, so it tells nobody anything they could not already see.
+ * ⚠ The allowlist is per CATEGORY, so it would pass `apps` on any 403 — this file cannot hold
+ * that justification for another call site. `test:team` therefore fails if any other file
+ * raises a 401/403 with an `apps` key.
  */
 const AUTHORIZATION_DETAIL_KEYS: ReadonlySet<string> = Object.freeze(
     new Set(['required', 'requiredany', 'resource', 'hint', 'apps']),

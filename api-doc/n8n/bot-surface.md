@@ -173,7 +173,8 @@ a verified contact.
 
 ⚠ **`details` is ABSENT on `BOT_IDENTITY_NOT_CUSTOMER`, and that is the error system rather
 than an omission.** Phase 16 filters `details` at the boundary by category, and
-`authorization` admits only `required` / `requiredAny` / `resource` / `hint` — an
+`authorization` admits only `required` / `requiredAny` / `resource` / `hint` (plus `apps`,
+which only the wrong-app sign-in refusal sends) — an
 authorization failure that echoes facts about the caller is the leak that allowlist exists
 to close. Nothing is lost: the code says everything a client may know, and the two 403 rows
 above deliberately share one code so a caller cannot learn that *some other account* owns

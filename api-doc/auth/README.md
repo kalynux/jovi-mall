@@ -535,8 +535,9 @@ Sets cookies `access_token` and `refresh_token`.
 > Both this table and [`GET /auth/auth-me/:role`](#get-authauth-merole) said *"`details.role`
 > echoes it"*, and **it never arrives.** The service does raise the code with `{ role }`
 > (`auth.service.ts:364` and `:431`), but a 403 puts it in the **`authorization`** category, and
-> that category's `details` is cut down at the response boundary to a four-key allowlist —
-> `required`, `requiredAny`, `resource`, `hint` and nothing else
+> that category's `details` is cut down at the response boundary to a short allowlist —
+> `required`, `requiredAny`, `resource`, `hint`, and (since 2026-12-24) `apps`, the wrong-app
+> sign-in refusal's list ([workspaces.md](./workspaces.md)) — and nothing else
 > (`core/error-detail-policy.ts:29-33`). `role` is not on the list, so the projected object is
 > empty and, per ADR-005 D-9, **`details` is omitted from the response entirely.**
 >

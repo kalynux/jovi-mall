@@ -236,6 +236,8 @@ export class VendorOrderRepository {
                     _id: orderId,
                     vendor_id: vendorId,
                     location_parts: { $elemMatch: part },
+                    // `$eq`: a READ of the order's state, spelled so test:team-scope's census of
+                    // WRITES to 'processing' (which matches the bare literal) does not count it.
                     ...(fromSystemConfirmed ? { fulfillment_status: { $eq: 'processing' } } : {})
                 },
                 {

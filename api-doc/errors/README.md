@@ -83,7 +83,7 @@ keys**, and anything else is dropped (`core/error-detail-policy.ts:29-40`).
 
 | Category | Keys that survive | Everything else |
 |---|---|---|
-| `authorization` | `required` · `requiredAny` · `resource` · `hint` | dropped |
+| `authorization` | `required` · `requiredAny` · `resource` · `hint` · `apps` | dropped |
 | `rate_limit` | `retryAfterSeconds` · `limit` · `windowSeconds` | dropped |
 
 Two consequences a client must plan for:
