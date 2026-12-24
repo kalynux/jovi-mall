@@ -141,6 +141,27 @@ assert('bad_text / bad_button / no_credit are refusals that keep it open', () =>
         const o = readAnswerOutcome(true, { ok: false, code });
         return o.kind === 'refused' && o.code === code;
     }));
+// TEAM-ACCOUNTS-PLAN § 2.4 D-2 (owner, 2026-12-24): the no-credit refusal carries where to top up.
+const refill = (body: Record<string, unknown>) => {
+    const o = readAnswerOutcome(true, { ok: false, code: 'no_credit', ...body });
+    return o.kind === 'refused' && o.code === 'no_credit' ? o.refillUrl : 'not a no_credit refusal';
+};
+assert('no_credit with an https refill_url relays it (trimmed)', () =>
+    refill({ refill_url: ' https://vt.example.com/ ' }) === 'https://vt.example.com/');
+assert('no_credit without one (an older Vendor Tools) is still a refusal, refillUrl null', () =>
+    refill({}) === null && refill({ refill_url: null }) === null && refill({ refill_url: '' }) === null);
+assert('a refill_url that is not https, not a URL, not a string or over 500 characters is dropped (never relayed to an app)', () =>
+    [
+        'http://vt.example.com', 'javascript:alert(1)', 'vt.example.com', 'https://', 42, { url: 'https://x' },
+        `https://vt.example.com/${'a'.repeat(500)}`,
+    ].every((v) => refill({ refill_url: v }) === null));
+assert('the other refusals carry no refillUrl, even if one is sent', () => {
+    const o = readAnswerOutcome(true, { ok: false, code: 'bad_text', refill_url: 'https://vt.example.com' });
+    return o.kind === 'refused' && !('refillUrl' in o);
+});
+const alertSvc = code('modules/vendor-tools/services/assistant-alert.service.ts');
+assert('the app is told as details.refillUrl on 422 ASSISTANT_ALERT_NO_CREDIT', () =>
+    /ERROR_CODES\.ASSISTANT_ALERT_NO_CREDIT, 422, undefined, \{ refillUrl: outcome\.refillUrl \}/.test(alertSvc));
 assert('a non-2xx, a null body, or an unknown code is failed (retry), never answered', () =>
     readAnswerOutcome(false, { ok: true }).kind === 'failed'
     && readAnswerOutcome(true, null).kind === 'failed'

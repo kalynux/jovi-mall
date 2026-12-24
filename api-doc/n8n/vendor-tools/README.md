@@ -192,7 +192,7 @@ What the answer route can return:
 | 200 | Taken. Returns the alert with `status: "answered"`. | Show it as done. |
 | 409 `ASSISTANT_ALERT_CLOSED` | Already answered, or over (`details.reason`: `already`, `expired`, `alert_unknown`). | Refresh. The alert is now closed. |
 | 422 `ASSISTANT_ALERT_BAD_TEXT` | The "Edit" text is empty or too long. | Let the vendor fix it. |
-| 422 `ASSISTANT_ALERT_NO_CREDIT` | Not enough credit for the AI to answer. | Offer the refill. The alert stays open. |
+| 422 `ASSISTANT_ALERT_NO_CREDIT` | Not enough credit for the AI to answer. `details.refillUrl` is where the vendor tops up (their Vendor Tools page), or `null` when Vendor Tools sent none (since 2026-12-24, TEAM-ACCOUNTS-PLAN § 2.4 D-2). | Show "Top up" opening `refillUrl` when it is set. The alert stays open. |
 | 422 `ASSISTANT_ALERT_BAD_BUTTON` | Not a button of this alert, or a link button. | Should not happen from the UI. |
 | 502 `VENDOR_TOOLS_ANSWER_FAILED` | Vendor Tools did not take it. The alert stays open. | Offer to retry. |
 | 503 `VENDOR_TOOLS_ANSWER_NOT_CONFIGURED` | Answering is off on this server. | Show an error. |
@@ -214,7 +214,8 @@ The webhook must:
 
 1. Check the secret, using a constant-time compare.
 2. Call `assist_alert_answer(alert_id, phone, button, text)`.
-3. Reply `200` with its result: `{ ok: true, … }` or `{ ok: false, code }`.
+3. Reply `200` with its result: `{ ok: true, … }` or `{ ok: false, code }`. On `no_credit` it adds
+   `refill_url`: the vendor's Vendor Tools page (`https://…`, at most 500 characters).
 
 How Wi-Mall reads the reply:
 
@@ -222,7 +223,7 @@ How Wi-Mall reads the reply:
 |---|---|
 | `ok: true` | Marks the alert answered. |
 | `code` is `already`, `expired` or `alert_unknown` | Closes the alert and tells the app (409). |
-| `code` is `bad_text`, `bad_button` or `no_credit` | Puts the alert back to open and tells the app (422). |
+| `code` is `bad_text`, `bad_button` or `no_credit` | Puts the alert back to open and tells the app (422). On `no_credit`, `refill_url` is relayed as `details.refillUrl` when it is an https URL of at most 500 characters, else `null` (an older webhook sends none). |
 | Anything else: non-2xx, timeout after 10 s, or no JSON | Puts the alert back to open and tells the app to retry (502). |
 
 The webhook then continues on its own. On `next: 'think'` it runs the AI; on `next: 'act'` it

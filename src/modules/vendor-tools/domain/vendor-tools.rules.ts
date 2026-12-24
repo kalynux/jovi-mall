@@ -134,13 +134,37 @@ export type AnswerOutcome =
     /** The alert is over on the Vendor Tools side: close it here too, tell the app. */
     | { kind: 'closed'; reason: 'already' | 'expired' | 'alert_unknown' }
     /** A refusal the vendor can fix; the alert stays open. */
-    | { kind: 'refused'; code: 'bad_text' | 'bad_button' | 'no_credit' }
+    | { kind: 'refused'; code: 'bad_text' | 'bad_button' }
+    /**
+     * Not enough credit (§ 2.4 D-2, owner 2026-12-24): `refillUrl` is where the vendor tops up —
+     * their Vendor Tools page — or null when Vendor Tools sent none (one built before 2026-12-24).
+     */
+    | { kind: 'refused'; code: 'no_credit'; refillUrl: string | null }
     /** Not an answer at all (network, 5xx, garbage): the alert stays open, the app may retry. */
     | { kind: 'failed' };
 
+/** The longest top-up address relayed — the same ceiling as a button's `link`. */
+const REFILL_URL_MAX = 500;
+
+/**
+ * Vendor Tools' `refill_url`, if it is one an app may open: an https URL of at most 500
+ * characters. Anything else is dropped, never relayed — the app opens it as a link.
+ */
+function refillUrlOf(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const url = value.trim();
+    if (url.length === 0 || url.length > REFILL_URL_MAX || !/^https:\/\//i.test(url)) return null;
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' && parsed.hostname !== '' ? url : null;
+    } catch {
+        return null;
+    }
+}
+
 export function readAnswerOutcome(httpOk: boolean, body: unknown): AnswerOutcome {
     if (!httpOk || typeof body !== 'object' || body === null) return { kind: 'failed' };
-    const b = body as { ok?: unknown; code?: unknown };
+    const b = body as { ok?: unknown; code?: unknown; refill_url?: unknown };
     if (b.ok === true) return { kind: 'answered' };
     switch (b.code) {
         case 'already':
@@ -149,8 +173,9 @@ export function readAnswerOutcome(httpOk: boolean, body: unknown): AnswerOutcome
             return { kind: 'closed', reason: b.code };
         case 'bad_text':
         case 'bad_button':
-        case 'no_credit':
             return { kind: 'refused', code: b.code };
+        case 'no_credit':
+            return { kind: 'refused', code: 'no_credit', refillUrl: refillUrlOf(b.refill_url) };
         default:
             return { kind: 'failed' };
     }

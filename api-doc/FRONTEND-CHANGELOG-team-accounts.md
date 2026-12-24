@@ -37,6 +37,14 @@ difference: their sign-in, their screens and their notifications are unchanged.
 | Local test accounts | [`team-accounts-seed.md`](./team-accounts-seed.md) (`npm run seed:team`) |
 | The file library for staff (O-25) | [`vendor/storage.md`](./vendor/storage.md#team-members-owner-decision-o-25) · [`agency/storage.md`](./agency/storage.md#team-members-owner-decision-o-25) |
 
+## Added 2026-12-24 — the three items kept for later (TEAM-ACCOUNTS-PLAN § 2.4)
+
+| Change | What the server does | Who builds what |
+|---|---|---|
+| **D-1 "Cannot fulfil" on a paid order** | Payment confirms every part with `decidedByUserId: null`. Such a part can now still be marked "cannot fulfil" while the order is `processing`; the order stays `processing` and no money moves; the owner and managers get the usual `order.part_cannot_fulfil` alert. A part a **person** confirmed, and every part once anything has shipped, still answers `409 ORDER_PART_ALREADY_DECIDED`. [vendor/orders.md](./vendor/orders.md) | Vendor app: show "Cannot fulfil" when `status === 'pending'`, **or** `status === 'confirmed' && decidedByUserId === null && fulfillmentStatus === 'processing'`. On the alert, offer the owner Refund (that part) / Change agency / Cancel as today |
+| **D-3 The wrong-app answer names the app** | `403 AUTH_WORKSPACE_UNAVAILABLE` with `hint: "other_app"` or `"customer_only"` now also carries `details.apps: [{ app, url }]` — the apps where the person has a workspace, each with its plain sign-in address (`url: null` when not configured). Never the app that asked. [auth/workspaces.md](./auth/workspaces.md) | Vendor and agency apps: one button per entry ("Open the agency app", "Shop on the website"), plain text when `url` is null |
+| **D-2 Out of credit: a top-up link** | `422 ASSISTANT_ALERT_NO_CREDIT` now carries `details.refillUrl` — the vendor's Vendor Tools page, where they top up — or `null` when Vendor Tools sent none. [n8n/vendor-tools/README.md](./n8n/vendor-tools/README.md) | Vendor app and Wi-Mall app: on this error, show "Top up" opening `refillUrl` when it is set |
+
 ## Added 2026-12-23 — answers to the agency dashboard's questions
 
 Three owner decisions, one change each. All three apply to the **vendor** dashboard too.
@@ -79,7 +87,7 @@ Three behaviours the apps must handle; each is also written into the app section
   `choose_workspace` instead. Remove any client branch that relied on it (`auth-me` without a role
   still answers it).
 - `403 AUTH_WORKSPACE_UNAVAILABLE` carries `details.hint`: `other_app` ("your workspaces are in the
-  other app" + a link), `customer_only` ("this is a shopper account" + a link to the website — a
+  other app"; since 2026-12-24 `details.apps` names each app with its sign-in address), `customer_only` ("this is a shopper account" + a link to the website — a
   **former** staff member with no seat left, O-24, or anyone whose only account is a customer one),
   `no_workspace`, `suspended`, `business_unavailable` ("this business is unavailable right now":
   the owner's account is suspended, O-26). Full table:
@@ -186,7 +194,12 @@ The link in the invitation email / WhatsApp message. Treat the token like a pass
   `403 ORDER_CANCEL_NEEDS_ALL_LOCATIONS`. Disable those buttons when any part has `inScope: false`.
   Dispatch and change of agency need only one part (O-10).
 - A paid-online order still moves to processing at payment, and its parts are confirmed
-  automatically (O-8); "cannot fulfil" stays available.
+  automatically (O-8), with `decidedByUserId: null`. **Since 2026-12-24 "cannot fulfil" stays
+  available on such a part while the order is `processing`** (TEAM-ACCOUNTS-PLAN § 2.4 D-1): show it
+  when `status === 'pending'`, or `status === 'confirmed' && decidedByUserId === null &&
+  fulfillmentStatus === 'processing'`. A part a person confirmed, and every part once anything has
+  shipped, answers `409 ORDER_PART_ALREADY_DECIDED`. Marking a part moves no money — the owner or a
+  manager then refunds that part, changes the agency or cancels.
 - An order with no part at the member's locations is `404 ORDER_NOT_FOUND` (never 403).
 
 ### 8. Products, stock, customers, reviews for location-limited staff

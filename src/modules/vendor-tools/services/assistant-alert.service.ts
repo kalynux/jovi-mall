@@ -190,10 +190,13 @@ export class AssistantAlertService {
                 throw createAppError(ERROR_CODES.ASSISTANT_ALERT_CLOSED, 409, undefined, { reason: outcome.reason });
             case 'refused':
                 await AssistantAlertModel.updateOne(ours, { $set: { status: 'open', answer: null } });
+                // Out of credit: tell the app where the vendor tops up (§ 2.4 D-2; null when
+                // Vendor Tools sent no address). A 422 is `business_rule`, whose details reach the app.
+                if (outcome.code === 'no_credit') {
+                    throw createAppError(ERROR_CODES.ASSISTANT_ALERT_NO_CREDIT, 422, undefined, { refillUrl: outcome.refillUrl });
+                }
                 throw createAppError(
-                    outcome.code === 'no_credit' ? ERROR_CODES.ASSISTANT_ALERT_NO_CREDIT
-                        : outcome.code === 'bad_text' ? ERROR_CODES.ASSISTANT_ALERT_BAD_TEXT
-                            : ERROR_CODES.ASSISTANT_ALERT_BAD_BUTTON,
+                    outcome.code === 'bad_text' ? ERROR_CODES.ASSISTANT_ALERT_BAD_TEXT : ERROR_CODES.ASSISTANT_ALERT_BAD_BUTTON,
                     422,
                 );
             case 'failed':
