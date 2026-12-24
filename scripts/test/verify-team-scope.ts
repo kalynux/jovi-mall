@@ -13,6 +13,8 @@
  *   - a part decision is a compare-and-set (409 the second time);
  *   - the LAST part's confirm (by the clerk at B) moves the order to processing;
  *   - cannot-fulfil records the answer and publishes `order.part_cannot_fulfil`;
+ *   - (§ 2.4 D-1) …also on a part payment confirmed, while the order is processing; a part a
+ *     person confirmed, and a shipped order's, stay final (409);
  *   - deleting an address in someone's scope is refused (409 TEAM_LOCATION_IN_USE, names);
  *   - the owner sees everything, and a whole-order confirm marks every pending part;
  *   - (O-9) a limited member's new draft starts at their location — an address, or a depot
@@ -406,6 +408,55 @@ async function run(): Promise<void> {
   const ownerCancel = await call('PATCH', `/api/vendor/orders/${ids.ownerCancel}/status`, owner, { status: 'cancelled' });
   await assert(`the owner cancels a mixed order (${show(ownerCancel)})`, async () =>
     ownerCancel.status === 200 && (await OrderModel.findById(ids.ownerCancel).lean())?.fulfillment_status === 'cancelled');
+
+  console.log('\n▶ 6b. Cannot fulfil after payment (TEAM-ACCOUNTS-PLAN § 2.4 D-1)');
+
+  // Payment moved these orders to processing and confirmed every part with nobody's name on it
+  // (`confirmPendingPartsInPlace(…, null)`); part B of the paid order was then confirmed by a
+  // PERSON. Inserted here and deleted at the end of the section, so the counts and the paid-sales
+  // rollups the other sections read are untouched.
+  const paidId = new Types.ObjectId(); const shippedId = new Types.ObjectId();
+  const paidPartA = new Types.ObjectId(); const paidPartB = new Types.ObjectId(); const shippedPartA = new Types.ObjectId();
+  const pa = line(ids.addrA); const pb = line(ids.addrB); const sa = line(ids.addrA);
+  const paidAt = new Date(Date.now() - 60_000);
+  const asPaid = (o: ReturnType<typeof order>, status: string) => ({
+    ...o, payment_method: 'mobile_money', payment_status: 'paid', fulfillment_status: status,
+    location_parts: (o.location_parts ?? []).map((p) => ({ ...p, status: 'confirmed', decided_at: paidAt, decided_by_user_id: null })),
+  });
+  const paid = asPaid(order(paidId, [pa, pb], [{ _id: paidPartA, at: ids.addrA, items: [pa] }, { _id: paidPartB, at: ids.addrB, items: [pb] }]), 'processing');
+  paid.location_parts[1] = { ...paid.location_parts[1], decided_by_user_id: ids.clerkB } as never;
+  await OrderModel.collection.insertMany([
+    paid,
+    asPaid(order(shippedId, [sa], [{ _id: shippedPartA, at: ids.addrA, items: [sa] }]), 'shipped'),
+  ] as never[]);
+
+  published.length = 0;
+  const afterPay = await call('POST', `/api/vendor/orders/${paidId}/parts/${paidPartA}/cannot-fulfil`, clerkA, { reason: 'Last one broke' });
+  for (let i = 0; i < 20 && published.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  await assert(`a part the SYSTEM confirmed at payment can still be declined → 200; the order stays processing (${show(afterPay)})`, async () => {
+    const doc = await OrderModel.findById(paidId).lean();
+    const p = doc?.location_parts?.find((x) => String(x._id) === String(paidPartA));
+    return afterPay.status === 200 && p?.status === 'cannot_fulfil' && p?.reason === 'Last one broke'
+      && String(p?.decided_by_user_id) === String(ids.clerkA) && doc?.fulfillment_status === 'processing'
+      && doc?.payment_status === 'paid';
+  });
+  await assert('…and the owner\'s alert is published exactly as for an unpaid order', () =>
+    published.length === 1 && published[0].orderId === String(paidId) && published[0].partId === String(paidPartA)
+    && published[0].reason === 'Last one broke' && published[0].decidedByUserId === String(ids.clerkA));
+  const afterPayAgain = await call('POST', `/api/vendor/orders/${paidId}/parts/${paidPartA}/cannot-fulfil`, clerkA, { reason: 'Again' });
+  await assert(`declining it a second time → 409 ORDER_PART_ALREADY_DECIDED (${show(afterPayAgain)})`, () =>
+    afterPayAgain.status === 409 && codeOf(afterPayAgain) === 'ORDER_PART_ALREADY_DECIDED');
+  const byPerson = await call('POST', `/api/vendor/orders/${paidId}/parts/${paidPartB}/cannot-fulfil`, clerkB, { reason: 'Changed my mind' });
+  await assert(`a part a PERSON confirmed stays final → 409, untouched (${show(byPerson)})`, async () => {
+    const p = (await OrderModel.findById(paidId).lean())?.location_parts?.find((x) => String(x._id) === String(paidPartB));
+    return byPerson.status === 409 && codeOf(byPerson) === 'ORDER_PART_ALREADY_DECIDED' && p?.status === 'confirmed';
+  });
+  const shipped = await call('POST', `/api/vendor/orders/${shippedId}/parts/${shippedPartA}/cannot-fulfil`, clerkA, { reason: 'Too late' });
+  await assert(`once the order has shipped, a system-confirmed part is final → 409, untouched (${show(shipped)})`, async () => {
+    const p = (await OrderModel.findById(shippedId).lean())?.location_parts?.find((x) => String(x._id) === String(shippedPartA));
+    return shipped.status === 409 && codeOf(shipped) === 'ORDER_PART_ALREADY_DECIDED' && p?.status === 'confirmed';
+  });
+  await OrderModel.collection.deleteMany({ _id: { $in: [paidId, shippedId] } });
 
   console.log('\n▶ 7. A limited member\'s new draft starts at their location (owner decision O-9)');
 

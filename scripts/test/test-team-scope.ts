@@ -31,6 +31,7 @@ import {
     assertPickupTargetInScope,
     assertProductInScope,
     buildLocationParts,
+    canDeclinePart,
     confirmPendingPartsInPlace,
     coversAllParts,
     depotInScope,
@@ -335,6 +336,24 @@ assert('confirmPendingPartsInPlace: pending → confirmed (system: by null), can
 assert('confirmPendingPartsInPlace on an order with no parts is a no-op (old orders)', () =>
     confirmPendingPartsInPlace(undefined, new Date(), null) === 0);
 
+// TEAM-ACCOUNTS-PLAN § 2.4 D-1 (owner, 2026-12-24): payment confirms every part with no person's
+// name on it, so "cannot fulfil" must stay open on such a part while the order is being prepared.
+const USER = String(new Types.ObjectId());
+assert('canDeclinePart: an unanswered part can be declined (any order state — the terminal check is separate)', () =>
+    canDeclinePart({ status: 'pending', decidedByUserId: null }, 'pending')
+    && canDeclinePart({ status: 'pending', decidedByUserId: null }, 'processing'));
+assert('canDeclinePart: a part the SYSTEM confirmed (payment) can be declined while the order is processing', () =>
+    canDeclinePart({ status: 'confirmed', decidedByUserId: null }, 'processing'));
+assert('canDeclinePart: a part a PERSON confirmed is final', () =>
+    !canDeclinePart({ status: 'confirmed', decidedByUserId: USER }, 'processing')
+    && !canDeclinePart({ status: 'confirmed', decidedByUserId: USER }, 'pending'));
+assert('canDeclinePart: once anything shipped (or the order ended) a system-confirmed part is final', () =>
+    ['partially_shipped', 'shipped', 'partially_delivered', 'delivered', 'cancelled', 'returned', 'fulfilled', 'pending']
+        .every((s) => !canDeclinePart({ status: 'confirmed', decidedByUserId: null }, s)));
+assert('canDeclinePart: a part already marked cannot-fulfil cannot be marked again', () =>
+    !canDeclinePart({ status: 'cannot_fulfil', decidedByUserId: null }, 'processing')
+    && !canDeclinePart({ status: 'cannot_fulfil', decidedByUserId: USER }, 'pending'));
+
 const productAt = (pickup: Record<string, unknown> | null, extra: Record<string, unknown> = {}) =>
     ({ type: 'physical', delivery: { agency_id: AGENCY, pickup_location: pickup, ...extra } });
 assert('productInScope: A sees A, not B; a null depot is the primary depot clerk\'s', () =>
@@ -546,6 +565,10 @@ assert('⛔ confirmPart: CAS via decideLocationPart (409 on a miss), then the EX
     && /this\.updateFulfillmentStatus\(orderId, vendorId, 'processing', \{[^}]*viaParts: true/.test(confirmBody)
     && /this\.assertVendorTransition\(order, 'processing'\)/.test(confirmBody));
 const cannotBody = bodyOf(orderSvc, 'async cannotFulfilPart(');
+assert('⛔ cannotFulfilPart: judged by canDeclinePart (D-1), and the CAS is told which state it found', () =>
+    /if \(!canDeclinePart\(part, order\.fulfillment_status\)\) throw createAppError\(ERROR_CODES\.ORDER_PART_ALREADY_DECIDED, 409\)/.test(cannotBody)
+    && !/part\.status !== 'pending'/.test(cannotBody)
+    && /\{ fromSystemConfirmed \}/.test(cannotBody));
 assert('⛔ cannotFulfilPart: CAS, then order.part_cannot_fulfil published with the WP-9 payload', () =>
     /decideLocationPart\(orderId, vendorId, partId, 'cannot_fulfil'/.test(cannotBody)
     && /eventBus\.publish\('order\.part_cannot_fulfil'/.test(cannotBody)
@@ -570,8 +593,15 @@ assert('the list builds locationParts in ONE batch for the page, never a lookup 
 });
 
 const orderRepo = code('src/modules/orders/vendor-order.repository.ts');
+const decideBody = bodyOf(orderRepo, 'async decideLocationPart(');
 assert('⛔ decideLocationPart is a compare-and-set on the part being pending', () =>
-    /location_parts: \{ \$elemMatch: \{ _id: new Types\.ObjectId\(partId\), status: 'pending' \} \}/.test(bodyOf(orderRepo, 'async decideLocationPart(')));
+    /\{ _id: new Types\.ObjectId\(partId\), status: 'pending' \}/.test(decideBody)
+    && /location_parts: \{ \$elemMatch: part \}/.test(decideBody));
+assert('⛔ D-1: …or, for a decline, on the part still being SYSTEM-confirmed on a processing order', () =>
+    /\{ _id: new Types\.ObjectId\(partId\), status: 'confirmed', decided_by_user_id: null \}/.test(decideBody)
+    // a READ of the order's state (`$eq`), so the census of writes to processing below ignores it
+    && /fromSystemConfirmed \? \{ fulfillment_status: \{ \$eq: 'processing' \} \} : \{\}/.test(decideBody)
+    && /status === 'cannot_fulfil' && opts\.fromSystemConfirmed/.test(decideBody));
 assert('⛔ the repository\'s move to processing confirms pending parts in the SAME update', () => {
     const body = bodyOf(orderRepo, 'async updateFulfillmentStatus(');
     return /newStatus === 'processing'/.test(body) && /'location_parts\.\$\[p\]\.status': 'confirmed'/.test(body)

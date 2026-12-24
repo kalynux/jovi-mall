@@ -50,6 +50,7 @@ import {
     allPartsConfirmed,
     assertCoversAllParts,
     assertOrderVisible,
+    canDeclinePart,
     isAllLocations,
     partInScope,
 } from '../team/domain/team-scope';
@@ -929,19 +930,24 @@ export class VendorOrderService {
     ): Promise<any> {
         const team = opts.team ?? ownerTeamContext('vendor');
         const { order, part } = await this.loadPartForDecision(orderId, vendorId, partId, team);
-        if (part.status !== 'pending') throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
+        // A pending part, or one the SYSTEM confirmed at payment while the order is still being
+        // prepared (§ 2.4 D-1). A part a person confirmed, or anything past processing, is final.
+        if (!canDeclinePart(part, order.fulfillment_status)) throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
         if (FULFILLMENT_STATE_MACHINE[order.fulfillment_status].length === 0) {
             throw createAppError(ERROR_CODES.ORDER_TERMINAL_STATE, 422, undefined, { status: order.fulfillment_status });
         }
 
-        const updated = await this.vendorOrderRepo.decideLocationPart(orderId, vendorId, partId, 'cannot_fulfil', opts.userId ?? null, reason);
+        const fromSystemConfirmed = part.status === 'confirmed';
+        const updated = await this.vendorOrderRepo.decideLocationPart(orderId, vendorId, partId, 'cannot_fulfil', opts.userId ?? null, reason, { fromSystemConfirmed });
         if (!updated) throw createAppError(ERROR_CODES.ORDER_PART_ALREADY_DECIDED, 409);
 
         await this.timelineRepo.appendEvent({
             orderId,
             eventType: 'fulfillment.part_cannot_fulfil',
-            description: 'A location cannot fulfil its part of the order',
-            metadata: { partId, location: part.locations[0] ?? null, reason },
+            description: fromSystemConfirmed
+                ? 'A location cannot fulfil its part of the order (after payment)'
+                : 'A location cannot fulfil its part of the order',
+            metadata: { partId, location: part.locations[0] ?? null, reason, afterPayment: fromSystemConfirmed },
             actorType: 'vendor',
             actorId: vendorId
         });

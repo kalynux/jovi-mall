@@ -454,6 +454,23 @@ export function allPartsConfirmed(parts: Array<{ status: OrderPartStatus }>): bo
 }
 
 /**
+ * May a location still say "cannot fulfil" for this part? (TEAM-ACCOUNTS-PLAN § 2.4 D-1, owner
+ * 2026-12-24.) An unanswered part always may — whether the ORDER can still take it is the
+ * caller's separate terminal-state check. A part the SYSTEM confirmed (payment success moves a
+ * paid-online order to `processing` and confirms every pending part with
+ * `decided_by_user_id: null`) may too, while the order is still `processing`: nobody at that
+ * location ever answered it. A part a PERSON confirmed is final, and so is everything once the
+ * order has moved past `processing` — goods are on their way.
+ */
+export function canDeclinePart(
+  part: { status: OrderPartStatus; decidedByUserId: string | null },
+  fulfillmentStatus: string,
+): boolean {
+  if (part.status === 'pending') return true;
+  return part.status === 'confirmed' && part.decidedByUserId === null && fulfillmentStatus === 'processing';
+}
+
+/**
  * A system or whole-order move to `processing` marks every PENDING part confirmed (in memory,
  * on a loaded document). `cannot_fulfil` parts keep their answer. Returns how many it changed.
  */

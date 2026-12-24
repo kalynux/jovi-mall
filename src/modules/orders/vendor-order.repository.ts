@@ -210,6 +210,11 @@ export class VendorOrderRepository {
      * being `pending`, scoped to the vendor. `null` = no such pending part — the caller tells
      * "already decided" (409) from "no such part" (404) by re-reading. The positional `$` is the
      * element the `$elemMatch` matched, so only that part is written.
+     *
+     * `fromSystemConfirmed` (a decline only — § 2.4 D-1): the part the caller read was confirmed
+     * by the SYSTEM at payment, so the CAS is on it still being exactly that — confirmed, nobody's
+     * name on it — AND on the order still being `processing`. A person confirming it, or a parcel
+     * moving the order on, between the read and this write makes it a miss (409).
      */
     async decideLocationPart(
         orderId: string,
@@ -217,15 +222,21 @@ export class VendorOrderRepository {
         partId: string,
         status: 'confirmed' | 'cannot_fulfil',
         byUserId: string | null,
-        reason: string | null
+        reason: string | null,
+        opts: { fromSystemConfirmed?: boolean } = {}
     ): Promise<IOrder | null> {
         if (!Types.ObjectId.isValid(orderId) || !Types.ObjectId.isValid(partId)) return null;
+        const fromSystemConfirmed = status === 'cannot_fulfil' && opts.fromSystemConfirmed === true;
+        const part = fromSystemConfirmed
+            ? { _id: new Types.ObjectId(partId), status: 'confirmed', decided_by_user_id: null }
+            : { _id: new Types.ObjectId(partId), status: 'pending' };
         return await OrderModel
             .findOneAndUpdate(
                 {
                     _id: orderId,
                     vendor_id: vendorId,
-                    location_parts: { $elemMatch: { _id: new Types.ObjectId(partId), status: 'pending' } }
+                    location_parts: { $elemMatch: part },
+                    ...(fromSystemConfirmed ? { fulfillment_status: { $eq: 'processing' } } : {})
                 },
                 {
                     $set: {

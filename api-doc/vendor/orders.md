@@ -1323,6 +1323,22 @@ members holding `orders.manage` who cover every location of the order are alerte
 [notifications.md](./notifications.md); the member who marked the part is not). Same `409` / `404` as above;
 `422 ORDER_TERMINAL_STATE` on a cancelled or finished order.
 
+**Which parts can be marked** (owner decision 2026-12-24, TEAM-ACCOUNTS-PLAN § 2.4 D-1):
+
+| Part | Order | Result |
+|---|---|---|
+| `pending` | not cancelled / finished | marked |
+| `confirmed` by the **system** (`decidedByUserId: null`) — payment confirms every part of a paid-online order | `processing` | marked; the order stays `processing` and the payment is untouched |
+| `confirmed` by the system | anything else (shipped, delivered, …) | `409 ORDER_PART_ALREADY_DECIDED` |
+| `confirmed` by a **person** (`decidedByUserId` set) | any | `409 ORDER_PART_ALREADY_DECIDED` |
+| `cannot_fulfil` | any | `409 ORDER_PART_ALREADY_DECIDED` |
+
+Show "Cannot fulfil" when `status === 'pending'`, or when `status === 'confirmed'`,
+`decidedByUserId === null` and the order's `fulfillmentStatus === 'processing'`. Marking a part
+**moves no money**: on a paid order the owner or a manager decides what happens next — refund that
+part (`POST /orders/:id/refund`), change the agency, or cancel. A cancel on a paid order refunds
+nothing by itself; it pauses the earnings and opens a refund ticket for an administrator.
+
 A part marked "cannot fulfil" stops the order advancing through parts. The owner (or a manager
 covering all its locations) decides: confirm the whole order, change the agency, or cancel.
 
