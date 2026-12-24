@@ -64,10 +64,25 @@ that app.
 **Counting with `app`.** `login` counts only the workspaces the calling app lists: exactly one →
 signed in; several → `choose_workspace` with the filtered list; none, while the person has
 workspaces in another app → `403 AUTH_WORKSPACE_UNAVAILABLE` with `details.hint: "other_app"`
-(show "your workspaces are in the other app" and a link to it) — or, **since 2026-12-23**,
-`details.hint: "customer_only"` when the only thing the person has is their **customer** account
-(show "this is a shopper account" and a link to the website). The ticket remembers the app it was
-issued to, so `POST …/workspace` behaves as that app would.
+— or, **since 2026-12-23**, `details.hint: "customer_only"` when the only thing the person has is
+their **customer** account (a shopper account). The ticket remembers the app it was issued to, so
+`POST …/workspace` behaves as that app would.
+
+**Both refusals say where to go** *(since 2026-12-24, TEAM-ACCOUNTS-PLAN § 2.4 D-3)*:
+`details.apps` lists the apps where the person **does** have a workspace, each with its plain
+sign-in address — business apps first, the website (`customer`) last, each once, never the app
+that asked:
+
+```json
+{ "hint": "other_app", "apps": [{ "app": "vendor", "url": "https://vendor.wi-mall.com" }, { "app": "customer", "url": "https://wi-mall.com" }] }
+{ "hint": "customer_only", "apps": [{ "app": "customer", "url": "https://wi-mall.com" }] }
+```
+
+`app` is `vendor` · `agency` · `agent` · `customer` (the website). `url` is that app's base address
+(`VENDOR_APP_URL`, `AGENCY_APP_URL`, `AGENT_APP_URL`, `STOREFRONT_URL`), **`null`** when this server
+has none configured — then name the app without a link. The link carries no code: the person signs
+in again there. Show "your workspaces are in the {app} app" with a button per entry for `other_app`,
+and "this is a shopper account — shop on the website" for `customer_only`.
 
 `app` is never a permission: whatever a client claims to be, it can only ever reach the caller's own
 workspaces.
@@ -146,11 +161,11 @@ handed off when it belongs to another app:
 | `role` held, its app = the calling app | own profile (as today) |
 | `role` held, another app | `{ step: "handoff", handoff }` |
 | `role` not held, seats of it in the calling app | one → it; several → `choose_workspace` (filtered) |
-| `role` not held, seats of it only in another app | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` |
+| `role` not held, seats of it only in another app | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"`, `details.apps` = the apps of those seats |
 | neither, **one** workspace the app lists | that workspace (`app=website`: signed in only if it is the customer one, else handoff) |
 | neither, **several** the app lists | `choose_workspace` with those only (`app=website`: all of them) |
-| neither, **none** the app lists, some elsewhere — a business or agent workspace among them | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"` |
-| neither, **none** the app lists, and the **only** workspace is the customer one *(since 2026-12-23)* | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "customer_only"` — a shopper account: point them at the website |
+| neither, **none** the app lists, some elsewhere — a business or agent workspace among them | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "other_app"`, `details.apps` = where they are |
+| neither, **none** the app lists, and the **only** workspace is the customer one *(since 2026-12-23)* | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "customer_only"`, `details.apps: [{ app: "customer", url }]` — a shopper account: point them at the website |
 | no workspace at all | `403 AUTH_WORKSPACE_UNAVAILABLE`, `details.hint: "no_workspace"` — **except** for a person with no role of their own (below) |
 
 ### Former staff become shoppers (O-24)
@@ -334,7 +349,7 @@ switched), reload into the picker.
 |---|---|---|
 | `AUTH_WORKSPACE_TICKET_INVALID` | 401 | the ticket is unknown, already used, or expired — sign in again |
 | `AUTH_HANDOFF_CODE_INVALID` | 401 | the handoff code is unknown, already used, or expired |
-| `AUTH_WORKSPACE_UNAVAILABLE` | 403 | the workspace is not one of the person's, or the seat is suspended (`details.hint: "suspended"`), or there is nothing to sign in to (`details.hint: "no_workspace"`), or nothing in the calling app while the person has workspaces in another (`details.hint: "other_app"`), or nothing in the calling app and the person's only workspace is their customer one (`details.hint: "customer_only"`, since 2026-12-23), or the business **owner's** account is suspended (`details.hint: "business_unavailable"`, message "This business is unavailable right now" — on every request, refresh and sign-in of that team until the owner is reinstated) |
+| `AUTH_WORKSPACE_UNAVAILABLE` | 403 | the workspace is not one of the person's, or the seat is suspended (`details.hint: "suspended"`), or there is nothing to sign in to (`details.hint: "no_workspace"`), or nothing in the calling app while the person has workspaces in another (`details.hint: "other_app"`, with `details.apps`), or nothing in the calling app and the person's only workspace is their customer one (`details.hint: "customer_only"`, since 2026-12-23; with `details.apps` since 2026-12-24), or the business **owner's** account is suspended (`details.hint: "business_unavailable"`, message "This business is unavailable right now" — on every request, refresh and sign-in of that team until the owner is reinstated) |
 | `AUTH_TEAM_SESSION_INVALID` | 401 | the session names a seat that does not exist, is not this person's, or is of another business type — sign in again |
 | `AUTH_TEAM_MEMBER_SUSPENDED` | 403 | the seat is suspended |
 | `AUTH_TEAM_MEMBER_REMOVED` | 403 | the person was removed from the business |

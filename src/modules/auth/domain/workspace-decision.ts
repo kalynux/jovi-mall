@@ -188,7 +188,11 @@ export type WorkspaceDecision =
    * Only produced when the caller named its `app`.
    */
   | { kind: 'handoff'; workspaceId: string; app: WorkspaceApp }
-  | { kind: 'refuse'; refusal: WorkspaceRefusal };
+  /**
+   * `apps` — only on `other_app` / `customer_only` (§ 2.4 D-3): the apps the person's workspaces
+   * ARE in, once each, never the calling one. The service turns them into `{ app, url }`.
+   */
+  | { kind: 'refuse'; refusal: WorkspaceRefusal; apps?: WorkspaceApp[] };
 
 // ─── The calling app (owner decision O-4) ───────────────────────────────────────
 
@@ -272,6 +276,31 @@ export function becomesShopper(
  */
 export function elsewhereRefusal(workspaces: readonly Workspace[]): 'customer_only' | 'other_app' {
   return workspaces.every((workspace) => workspace.app === 'customer') ? 'customer_only' : 'other_app';
+}
+
+/** The order the wrong-app refusal names apps in: the business apps first, the website last. */
+const APP_ORDER: readonly WorkspaceApp[] = ['vendor', 'agency', 'agent', 'customer'];
+
+/**
+ * Where to send someone refused with `other_app` / `customer_only` (§ 2.4 D-3, owner 2026-12-24):
+ * every app one of these workspaces is in, once each, never the app that is asking. A suspended
+ * seat still counts — that app is where they will be told about it.
+ */
+export function appsElsewhere(workspaces: readonly Workspace[], app: CallingApp | undefined): WorkspaceApp[] {
+  const present = new Set(workspaces.map((workspace) => workspace.app));
+  return APP_ORDER.filter((candidate) => present.has(candidate) && candidate !== app);
+}
+
+/**
+ * `[{ app, url }]` for the wrong-app refusal: each app's plain sign-in address (its configured base
+ * URL, no code — the person signs in again there), `url: null` when that app's URL is not set.
+ * `env` is passed in so the rule stays pure.
+ */
+export function appLinks(
+  apps: readonly WorkspaceApp[],
+  env: Readonly<Record<string, string | undefined>>,
+): Array<{ app: WorkspaceApp; url: string | null }> {
+  return apps.map((app) => ({ app, url: handoffUrl(env[APP_URL_ENV[app]], null) }));
 }
 
 /** The refusal for an unavailable listed workspace (a missing reason is the seat's own suspension). */
@@ -364,13 +393,14 @@ export function decideLogin(input: LoginDecisionInput): WorkspaceDecision {
     const asStaff = listed.filter(isStaffOfRole);
     if (asStaff.length === 1) return route(enter(asStaff[0]));
     if (asStaff.length > 1) return { kind: 'choose', workspaces: asStaff };
-    if (input.workspaces.some(isStaffOfRole)) return { kind: 'refuse', refusal: 'other_app' };
+    const elsewhere = input.workspaces.filter(isStaffOfRole);
+    if (elsewhere.length > 0) return { kind: 'refuse', refusal: 'other_app', apps: appsElsewhere(elsewhere, app) };
     return { kind: 'refuse', refusal: 'role_not_found' };
   }
 
   if (listed.length === 0) {
     if (input.workspaces.length === 0) return { kind: 'refuse', refusal: 'no_workspace' };
-    return { kind: 'refuse', refusal: elsewhereRefusal(input.workspaces) };
+    return { kind: 'refuse', refusal: elsewhereRefusal(input.workspaces), apps: appsElsewhere(input.workspaces, app) };
   }
   if (listed.length === 1) return route(enter(listed[0]));
   return { kind: 'choose', workspaces: listed };

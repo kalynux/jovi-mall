@@ -34,6 +34,7 @@ import {
   Workspace,
   WorkspaceApp,
   WorkspaceDecision,
+  appLinks,
   buildWorkspaceList,
   currentWorkspaceId,
   decideNamedForApp,
@@ -252,15 +253,16 @@ export class WorkspaceService {
       case 'business_unavailable':
         throw businessUnavailableError();
       // `hint`, not `reason`: a 403 is the `authorization` category, whose `details` reach the
-      // client through a four-key allowlist (`core/error-detail-policy.ts`) — `hint` is on it.
+      // client through a short allowlist (`core/error-detail-policy.ts`) — `hint` is on it, and
+      // so is `apps`, the wrong-app refusal's `[{ app, url }]` (§ 2.4 D-3).
       case 'suspended':
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'suspended' });
       case 'no_workspace':
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'no_workspace' });
       case 'other_app':
-        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'other_app' });
+        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'other_app', apps: appLinks(decision.apps ?? [], process.env) });
       case 'customer_only':
-        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'customer_only' });
+        throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, { hint: 'customer_only', apps: appLinks(decision.apps ?? [], process.env) });
       default:
         throw createAppError(ERROR_CODES.AUTH_WORKSPACE_UNAVAILABLE, 403);
     }

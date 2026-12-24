@@ -452,6 +452,13 @@ function census(): Map<string, CensusRow> {
         return out?.required !== undefined && out?.actual === undefined;
     });
 
+    // TEAM-ACCOUNTS-PLAN § 2.4 D-3 (2026-12-24): the wrong-app sign-in refusal names the apps.
+    assert('authorization keeps `apps` (the wrong-app refusal\'s list) beside `hint`, still dropping the rest', () => {
+        const apps = [{ app: 'agency', url: 'https://agency.wi-mall.com' }, { app: 'customer', url: null }];
+        const out = projectDetails(ERROR_CATEGORIES.AUTHORIZATION, { hint: 'other_app', apps, actual: 'vendor' });
+        return out?.hint === 'other_app' && JSON.stringify(out?.apps) === JSON.stringify(apps) && out?.actual === undefined;
+    });
+
     assert('an oversized details payload is replaced, not sent', () => {
         const out = projectDetails(ERROR_CATEGORIES.VALIDATION, { blob: 'x'.repeat(20_000) });
         return out?.truncated === true;

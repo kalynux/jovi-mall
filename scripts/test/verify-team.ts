@@ -465,12 +465,16 @@ async function run(): Promise<void> {
   await assert('nothing in the calling app but workspaces elsewhere → 403 AUTH_WORKSPACE_UNAVAILABLE, hint other_app', () =>
     otherApp.status === 403 && codeOf(otherApp) === 'AUTH_WORKSPACE_UNAVAILABLE'
     && otherApp.body.error?.details?.hint === 'other_app');
+  await assert('…and names the app and its sign-in address, through the real error boundary (§ 2.4 D-3)', () =>
+    JSON.stringify(otherApp.body.error?.details?.apps) === JSON.stringify([{ app: 'vendor', url: 'https://vendor.verify.test' }]));
   const formerStaff = await call('POST', '/api/auth/mobile/login', { body: { identifier: PHONE.F, password: PASSWORD, app: 'agency' } });
   const formerRow = await UserModel.findById(ids.formerF).lean<{ roles?: string[] }>();
   await assert('a former staff member in a business app is made a shopper and told so → hint customer_only (2026-12-23)', () =>
     formerStaff.status === 403 && codeOf(formerStaff) === 'AUTH_WORKSPACE_UNAVAILABLE'
     && formerStaff.body.error?.details?.hint === 'customer_only'
     && (formerRow?.roles ?? []).includes('customer'));
+  await assert('…pointed at the website (§ 2.4 D-3)', () =>
+    JSON.stringify(formerStaff.body.error?.details?.apps) === JSON.stringify([{ app: 'customer', url: 'https://shop.verify.test' }]));
 
   console.log('\n▶ 7. Removal');
 

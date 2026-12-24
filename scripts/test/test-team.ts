@@ -102,6 +102,7 @@ import {
     workspacesForApp,
     handoffUrl,
     planSwitch,
+    appLinks,
 } from '../../src/modules/auth/domain/workspace-decision';
 import {
     ONE_TIME_CODE_TTL_SECONDS,
@@ -1460,9 +1461,39 @@ section('17. Per-app workspaces (owner decision O-4)');
                 const at = src.indexOf("result.step === 'handoff'");
                 return at > -1 && at < src.indexOf('const { user, role, role_entity, accessToken, refreshToken } = result;');
             }));
-    assert('the other_app and customer_only refusals use the allowlisted `hint` key only', () =>
-        /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app' \}/.test(service)
-        && /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'customer_only' \}/.test(service));
+    assert('the other_app and customer_only refusals carry `hint` + `apps` (both allowlisted) and nothing else', () =>
+        /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'other_app', apps: appLinks\(decision\.apps \?\? \[\], process\.env\) \}/.test(service)
+        && /AUTH_WORKSPACE_UNAVAILABLE, 403, undefined, \{ hint: 'customer_only', apps: appLinks\(decision\.apps \?\? \[\], process\.env\) \}/.test(service)
+        && /new Set\(\['required', 'requiredany', 'resource', 'hint', 'apps'\]\)/.test(code('core/error-detail-policy.ts')));
+
+    // ── TEAM-ACCOUNTS-PLAN § 2.4 D-3 (owner, 2026-12-24): name the app and give its address ──
+    const appsOf = (d: ReturnType<typeof decideLogin>) => (d.kind === 'refuse' ? d.apps : undefined);
+    assert('D-3 other_app names the apps the person\'s workspaces are in — business ones first, once each, never the caller', () => {
+        const d = decideLogin({ workspaces: buildWorkspaceList(['customer', 'vendor'], [ownCustomer, ownVendor], []), heldRoles: ['customer', 'vendor'], app: 'agency' });
+        return d.kind === 'refuse' && d.refusal === 'other_app' && JSON.stringify(appsOf(d)) === JSON.stringify(['vendor', 'customer']);
+    });
+    assert('D-3 an agent-only person in a business app is pointed at the agent app', () =>
+        JSON.stringify(appsOf(decideLogin({ workspaces: buildWorkspaceList(['agent'], [agentOwn], []), heldRoles: ['agent'], app: 'vendor' })))
+            === JSON.stringify(['agent']));
+    assert('D-3 customer_only names the website (the customer app)', () =>
+        (['vendor', 'agency'] as const).every((app) => JSON.stringify(appsOf(decideLogin({
+            workspaces: buildWorkspaceList(['customer'], [ownCustomer], []), heldRoles: ['customer'], app,
+        }))) === JSON.stringify(['customer'])));
+    assert('D-3 two seats in the other business app name it once', () => {
+        const two = buildWorkspaceList([], [], [teamRow(memberA), teamRow(memberB, { businessId: String(new Types.ObjectId()) })]);
+        return JSON.stringify(appsOf(decideLogin({ workspaces: two, heldRoles: [], app: 'vendor' }))) === JSON.stringify(['agency']);
+    });
+    assert('D-3 a legacy role whose seats are only in another app names THAT app alone', () =>
+        JSON.stringify(appsOf(decideLogin({ workspaces: all, heldRoles: held, app: 'vendor', role: 'agency' }))) === JSON.stringify(['agency']));
+    assert('D-3 appLinks: each app\'s configured sign-in address, trailing slash trimmed; unset → url null', () => {
+        const env = { VENDOR_APP_URL: 'https://vendor.wi-mall.com/', AGENCY_APP_URL: 'https://agency.wi-mall.com', STOREFRONT_URL: 'https://wi-mall.com' };
+        return JSON.stringify(appLinks(['agency', 'agent', 'customer', 'vendor'], env)) === JSON.stringify([
+            { app: 'agency', url: 'https://agency.wi-mall.com' },
+            { app: 'agent', url: null },
+            { app: 'customer', url: 'https://wi-mall.com' },
+            { app: 'vendor', url: 'https://vendor.wi-mall.com' },
+        ]) && appLinks([], env).length === 0;
+    });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

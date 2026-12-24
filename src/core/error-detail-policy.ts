@@ -35,9 +35,14 @@ export const MAX_DETAILS_DEPTH = 4;
  * the caller's own role back. wi-admin's `authorize.middleware.ts` deliberately sends only
  * `required` and its ADR calls the pair a leak. Matching it here is the cheaper half of that
  * fix — the call site keeps its shape, and `actual` never leaves the process.
+ *
+ * `apps` (2026-12-24, TEAM-ACCOUNTS-PLAN § 2.4 D-3) is the wrong-app sign-in refusal's list of
+ * `{ app, url }` — the apps where the person DOES have a workspace, each with its plain sign-in
+ * address. It is only ever sent after the person's own credential was accepted, and it names
+ * their own account's apps, so it tells nobody anything they could not already see.
  */
 const AUTHORIZATION_DETAIL_KEYS: ReadonlySet<string> = Object.freeze(
-    new Set(['required', 'requiredany', 'resource', 'hint']),
+    new Set(['required', 'requiredany', 'resource', 'hint', 'apps']),
 );
 
 /** Keys a `rate_limit` refusal may carry. */
