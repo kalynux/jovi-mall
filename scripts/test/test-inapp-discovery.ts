@@ -131,6 +131,8 @@ function viewOf(session: FakeSession): OfferSessionView {
         status: session.status,
         round: session.round,
         currentCounter: session.currentCounter,
+        // No repeat-price ceiling in these fixtures; test:negotiation § 18 covers the press with one.
+        repeatCeiling: null,
         offers: session.offers,
         expiresAt: session.expiresAt,
         customerId: CUSTOMER,
@@ -426,6 +428,7 @@ async function main(): Promise<void> {
             ask: 45000,
             proposedPrice: 40000,
             previousCounter: 41000,
+            repeatCeiling: null,
             sessionStatus: 'agreed',
             sessionExpiresAt: new Date('2026-09-20T12:20:00.000Z'),
             now: NOW,

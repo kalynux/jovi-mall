@@ -158,6 +158,7 @@ Bargain Agent finishes → read gate echo ┘ → clear gate echo → decide sen
 | `approved` | **the gate's `outbound` when present, else its `reply` verbatim** — an offer carries a **Lock it in** button; a close (`lock: true`) carries the press's basket line and View basket · Checkout · Keep shopping, and the item is already in the basket (`basket.placed`) | open, or **closed** if a lock was minted |
 | `revise` (last submission) | nothing — hand back | **stays open**: one bad draft is not the end of a haggle |
 | `revise` with `NEGOTIATION_SESSION_CLOSED` (⭐ the customer pressed **Lock it in** mid-turn) | nothing — hand back | **closed**: the deal is done at `details.agreedPrice`, and the next `negotiation_context` says so through `agreed` |
+| `revise` with `NEGOTIATION_PRICE_INCREASED` and `details.repeatPrice` (⭐ above what this customer paid last time — § 14) | nothing — hand back | **stays open**: re-draft at or below `details.repeatPrice` |
 | gate refused the *call* (session expired / unknown / no longer negotiable) | nothing — hand back | closed |
 | no gate call at all | the model's own words | open — a turn with no price in it |
 | `#HANDBACK#`, or the agent errored / no playbook | nothing — hand back | closed on `#HANDBACK#` only |
@@ -727,3 +728,87 @@ given the list as `<open_haggles>`, and a close drops only its own item (`#HANDB
 A single figure for several items is priced per item, never split (owner decision). jovi-mall adds
 `data.subject` to an approved gate verdict and `productTitle` to a Bargain tap. **Record, node
 bodies and offline test: [`multi-haggle/`](multi-haggle/README.md).**
+
+## 14 · ⭐ The bargainer knows what this customer last paid (2026-12-25)
+
+REPEAT-PURCHASE-PRICE-PLAN D-7 (`../../../PRODUCTION-READINESS/REPEAT-PURCHASE-PRICE-PLAN.md`).
+The incident it answers: a customer who had just haggled a pair of shoes down to 70 000 asked for
+the same price again, and the bargainer restarted from the ask and offered 74 000 — more than they
+had paid, called a favour.
+
+### `negotiation_context` gains `repeatPrice`
+
+Always present. Flat, with explicit nulls, so the model reads one shape whatever the verdict:
+
+```json
+"repeatPrice": {
+  "kind": "repeat",                 // repeat | listed_is_lower | price_went_up | lapsed | none
+  "previousPrice": 70000,           // the UNIT price they last paid; null on none
+  "unitPrice": 70000,               // repeat only: the price they get again; else null
+  "listedPrice": null,              // listed_is_lower only: the shelf price, lower than what they paid
+  "orderNumber": "ORD-2026-000039", // null on none
+  "orderedAt": "2026-12-24T11:42:00.000Z", // null on none and on listed_is_lower
+  "ceiling": 70000                  // the cap the gate applies on THIS session, or null
+}
+```
+
+| `kind` | Meaning (ticket 01's verdict, plan D-1) | Gate |
+|---|---|---|
+| `repeat` | bought within 14 days, and `floor ≤ previous < listed`: the basket already gives them `unitPrice` with no haggle (D-3) | **ceiling = `unitPrice`** |
+| `listed_is_lower` | the shelf price is now at or below what they paid (O-7) | unchanged |
+| `price_went_up` | the vendor's minimum rose above what they paid (O-6): say so plainly, then bargain from the current price. Compare `previousPrice` with the top-level `floor`; the block carries no floor of its own | unchanged |
+| `lapsed` | bought, but more than 14 days ago (within the 30-day horizon) — never treat it as "never bought" | unchanged |
+| `none` | no counting purchase | unchanged |
+
+⚠ **The block carries no floor.** The top-level `floor` is the only copy, so there is still one
+exit to guard (§ 3).
+
+### The ceiling, and why it is a field and not a turn
+
+On `repeat` the session opens with the repeat price as its ceiling (`negotiation_sessions.repeat_ceiling`,
+with the order it came from), and `negotiation_record` refuses any price above it:
+
+```json
+{ "verdict": "revise", "code": "NEGOTIATION_PRICE_INCREASED",
+  "details": { "proposedPrice": 74000, "repeatPrice": 70000, "orderNumber": "ORD-2026-000039" },
+  "instruction": "This customer paid 70000 per unit for this item last time (order ORD-2026-000039) and gets that price again without bargaining. Never offer more than that: propose 70000 or less and send it again." }
+```
+
+- **It is plan D-3's non-increasing check, not a fourth check.** The non-increasing rule's bound is now the lower
+  of the previous counter and the ceiling. The refusal is reported as `above_repeat_price`
+  internally, with its own instruction, only when the ceiling is the tighter of the two; otherwise
+  the ordinary `price_increased` reports itself.
+- **It reuses `NEGOTIATION_PRICE_INCREASED`** — to the customer it *is* a price increase, over what
+  they paid — so nothing in `decide send` changes. Branch on `details.repeatPrice` if a flow ever
+  needs to tell the two apart.
+- **Not a synthetic round 0, not a pre-seeded `currentCounter`.** Either would put a price the agent
+  never said into the rounds history (the profile, the statements and the **Lock it in** press all
+  read it), and the press would have an "offer" to accept that no message ever showed.
+- **The press judges the same ceiling.** A press on an offer that sits above a ceiling lowered after
+  the offer was drawn answers `price_changed` ("the price changed — bargain again"), never a lock.
+
+### ⛔ It only ever goes DOWN within a session
+
+Set when the session is created; refreshed on every `negotiation_context` call for an **open**
+session:
+
+| What happens mid-session | Ceiling |
+|---|---|
+| the verdict becomes `repeat` on a session that had none (an order placed mid-haggle; a session from before this shipped) | **set** |
+| a `repeat` at a LOWER price (bought again, cheaper) | **lowered** |
+| a `repeat` at a higher price, or the verdict turns `lapsed` / `price_went_up` / `listed_is_lower` / `none` | **unchanged** — never raised, never removed |
+
+The write's own filter refuses a raise (`NegotiationSessionStore.lowerRepeatCeilingIfOpen`), so two
+racing context calls end at the lower of their prices. An **agreed** session is never touched.
+
+**The one exception is the vendor's floor.** If the vendor raises the minimum above the ceiling
+mid-session, no price can honour both, and the minimum is the hard boundary (story 28): the ceiling
+stops binding (`ceiling: null` in the block) and the agent bargains from the floor up, as O-6 says.
+The stored value is not raised; a later floor cut makes it bind again.
+
+**Known narrow gap, accepted:** the ceiling is refreshed by `negotiation_context`, not by
+`negotiation_record`, and `record`'s compare-and-set is on the round, not on the ceiling. A
+repurchase landing between a turn's context and its record is judged against the ceiling the turn
+read. That needs the same customer to place an order for the same variant in the seconds between two
+tool calls of one turn, and the basket still takes the lower of a lock and the repeat price
+(plan D-4), so no customer pays more.

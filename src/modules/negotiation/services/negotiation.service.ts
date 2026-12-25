@@ -12,11 +12,20 @@ import {
     reviseInstruction,
 } from '../domain/negotiation-gate.rule';
 import {
+    INegotiationRepeatCeiling,
     INegotiationSession,
     NegotiationLockCloser,
     NegotiationSessionModel,
 } from '../models/negotiation-session.model';
 import { isRecordReplay, ReplaySessionView } from '../domain/record-replay.rule';
+import {
+    ceilingFromVerdict,
+    NegotiationRepeatPriceBlock,
+    nextRepeatCeiling,
+    RepeatCeiling,
+    repeatPriceBlockOf,
+} from '../domain/repeat-ceiling.rule';
+import type { RepeatPriceVerdict } from '../domain/repeat-price.rule';
 import { negotiationProfileRepository } from '../repositories/negotiation-profile.repository';
 import { negotiationSessionStore } from '../repositories/negotiation-session.store';
 import {
@@ -34,6 +43,7 @@ import {
     MONGO_OFFER_ACCEPTANCE,
 } from './offer-acceptance.service';
 import { buildClosedDealOutbound, buildCounterOfferOutbound } from './offer-outbound.service';
+import { repeatPriceService } from './repeat-price.service';
 import type { BotChannelReply } from '../../bot-surface/domain/channel-reply';
 
 /**
@@ -44,6 +54,14 @@ import type { BotChannelReply } from '../../bot-surface/domain/channel-reply';
  * against a pathological interleaving, never a retry budget anybody should reach.
  */
 const MAX_RECORD_ATTEMPTS = 3;
+
+/**
+ * The one question the bargainer asks about a returning customer (REPEAT-PURCHASE-PRICE-PLAN D-7).
+ * `RepeatPriceService` in production; a fake in `test:negotiation`.
+ */
+export interface RepeatPriceReader {
+    repeatPriceFor(customerId: string, variantId: string): Promise<RepeatPriceVerdict>;
+}
 
 /** A closed deal once it has been taken to the basket: what the customer is sent, and what happened. */
 interface SettledDeal {
@@ -93,6 +111,15 @@ export interface NegotiationContextResult {
         /** `button` = the customer pressed the offer; `model` = the agent closed it through the gate. */
         closedBy: NegotiationLockCloser;
     } | null;
+    /**
+     * ⭐ **What this customer last paid for this variant**, and the ceiling it puts on this session
+     * (REPEAT-PURCHASE-PRICE-PLAN D-7). Always present; `kind: 'none'` for a customer who never
+     * bought it. On `repeat` the gate refuses any offer above `ceiling` (`above_repeat_price`),
+     * because the basket already gives them that price with no haggle. `price_went_up` /
+     * `lapsed` / `listed_is_lower` change nothing in the gate: the block is there so the playbook
+     * can say so honestly. Carries no floor of its own — `floor` above is the only copy.
+     */
+    repeatPrice: NegotiationRepeatPriceBlock;
 }
 
 export type NegotiationRecordResult =
@@ -186,11 +213,19 @@ export type NegotiationRecordResult =
  * (unknown session, unresolvable identity, a variant that is not bargainable).
  */
 export class NegotiationService {
+    constructor(private readonly repeatPrices: RepeatPriceReader = repeatPriceService) {}
 
     /** Open or resume the session for (customer, variant, quantity). */
     async context(input: NegotiationContextInput): Promise<NegotiationContextResult> {
         const caller = await botIdentityService.resolve(input.identity);
         const window = await this.readLiveWindow(input.variantId);
+
+        /**
+         * Read on every context call, like the window: the verdict moves with the vendor's floor,
+         * the clock and the customer's own orders. Not fail-soft on purpose — a context that hid a
+         * failed read would let a new session open with no ceiling for a customer who has one.
+         */
+        const repeatVerdict = await this.repeatPrices.repeatPriceFor(caller.customerId, input.variantId);
 
         /**
          * ⭐ **A closed deal is resumed, not replaced.** An agreed session holding a live, unspent
@@ -199,9 +234,19 @@ export class NegotiationService {
          * the result. Only a lock that is spent or lapsed falls through to a new negotiation, which
          * is correct: then there really is nothing in force.
          */
-        const session =
+        const found =
             (await this.findAgreedSession(caller.customerId, input))
-            ?? (await this.openOrResume(caller, input, window));
+            ?? (await this.openOrResume(caller, input, window, repeatVerdict));
+
+        /**
+         * ⭐ **An open session's ceiling follows the verdict DOWN, never up.** A session opened
+         * before the customer's verdict existed (an order placed mid-haggle, or a session from
+         * before this field) gains one here; a cheaper repurchase lowers it; a verdict that
+         * disappears leaves it where it was. An agreed session is never touched: its price is
+         * settled and the gate refuses every turn on it anyway.
+         */
+        const session =
+            found.status === 'open' ? await this.applyRepeatCeiling(found, caller.customerId, repeatVerdict) : found;
 
         /**
          * Recorded only while the haggle is live. Writing the customer's number onto a session
@@ -243,6 +288,7 @@ export class NegotiationService {
                           closedBy: session.lock.closed_by ?? 'model',
                       }
                     : null,
+            repeatPrice: repeatPriceBlockOf(repeatVerdict, session.repeat_ceiling?.unit_price ?? null, window.floor),
         };
     }
 
@@ -302,6 +348,8 @@ export class NegotiationService {
                 ask: window.ask,
                 proposedPrice: input.agentProposedPrice,
                 previousCounter: session.current_counter ?? null,
+                // REPEAT-PURCHASE-PRICE-PLAN D-7: the customer's previous price caps this session.
+                repeatCeiling: session.repeat_ceiling?.unit_price ?? null,
                 sessionStatus: session.status,
                 sessionExpiresAt: session.expires_at,
                 now,
@@ -611,6 +659,10 @@ export class NegotiationService {
         session: INegotiationSession,
         details: Record<string, unknown>,
     ): Record<string, unknown> {
+        // The repeat-price refusal names the earlier order, so the model can say "same as last time".
+        if (typeof details.repeatPrice === 'number' && session.repeat_ceiling) {
+            return { ...details, orderNumber: session.repeat_ceiling.order_number };
+        }
         if (session.status !== 'agreed' || !session.lock) return details;
         return {
             ...details,
@@ -675,10 +727,43 @@ export class NegotiationService {
         }
     }
 
+    /**
+     * Lower an open session's ceiling when the verdict asks for it (`nextRepeatCeiling`), and
+     * answer the session as it now stands.
+     *
+     * The write goes through a filter that refuses a raise, so two racing calls cannot leave the
+     * higher of their prices behind; after a write — won or lost — the session is re-read rather
+     * than patched in memory, because a lost write means somebody else's value is the true one.
+     * ⚠ The document is never assigned to: a later `save()` in `context` would otherwise write
+     * this value back unguarded.
+     */
+    private async applyRepeatCeiling(
+        session: INegotiationSession,
+        customerId: string,
+        verdict: RepeatPriceVerdict,
+    ): Promise<INegotiationSession> {
+        const { ceiling, lowered } = nextRepeatCeiling(ceilingOfSession(session), verdict);
+        if (!lowered || ceiling === null) return session;
+
+        await negotiationSessionStore.lowerRepeatCeilingIfOpen(
+            session._id.toString(),
+            customerId,
+            ceilingDocument(ceiling, new Date()),
+        );
+
+        const reread = await NegotiationSessionModel.findOne({
+            _id: session._id,
+            customer_id: new Types.ObjectId(customerId),
+            deletedAt: null,
+        });
+        return reread ?? session;
+    }
+
     private async openOrResume(
         caller: { userId: string; customerId: string },
         input: NegotiationContextInput,
         window: LiveWindow,
+        repeatVerdict: RepeatPriceVerdict,
     ) {
         const now = new Date();
 
@@ -718,6 +803,11 @@ export class NegotiationService {
             turns: [],
             floor_at_open: window.floor,
             ask_at_open: window.ask,
+            /**
+             * ⭐ D-7: a returning customer's session opens with their previous price as its
+             * ceiling, so the very first offer can be no higher than what they last paid.
+             */
+            repeat_ceiling: ceilingDocumentOrNull(ceilingFromVerdict(repeatVerdict), now),
             expires_at: new Date(now.getTime() + NEGOTIATION_CONFIG.SESSION_TTL_MINUTES * 60_000),
         });
 
@@ -731,6 +821,33 @@ export class NegotiationService {
         }
         return new Types.ObjectId(id);
     }
+}
+
+/** A session's stored ceiling in the domain's shape, or null. */
+function ceilingOfSession(session: INegotiationSession): RepeatCeiling | null {
+    const stored = session.repeat_ceiling;
+    if (!stored) return null;
+    return {
+        unitPrice: stored.unit_price,
+        fromOrderId: stored.from_order_id.toString(),
+        orderNumber: stored.order_number,
+        orderedAt: stored.ordered_at,
+    };
+}
+
+/** The ceiling as the session document stores it. */
+function ceilingDocument(ceiling: RepeatCeiling, setAt: Date): INegotiationRepeatCeiling {
+    return {
+        unit_price: ceiling.unitPrice,
+        from_order_id: new Types.ObjectId(ceiling.fromOrderId),
+        order_number: ceiling.orderNumber,
+        ordered_at: ceiling.orderedAt,
+        set_at: setAt,
+    };
+}
+
+function ceilingDocumentOrNull(ceiling: RepeatCeiling | null, setAt: Date): INegotiationRepeatCeiling | null {
+    return ceiling === null ? null : ceilingDocument(ceiling, setAt);
 }
 
 /** The `subject` of an approved verdict: which line it was about. */

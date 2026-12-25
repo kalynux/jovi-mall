@@ -42,6 +42,12 @@ export interface OfferSessionView {
     round: number;
     /** The agent's latest offer, per unit. Null before its first turn. */
     currentCounter: number | null;
+    /**
+     * The session's repeat-price ceiling (REPEAT-PURCHASE-PRICE-PLAN D-7), per unit, or null.
+     * Judged exactly as the gate judges it, so a press can never lock above what the customer
+     * last paid even if the ceiling was lowered after the offer was drawn.
+     */
+    repeatCeiling: number | null;
     offers: ReadonlyArray<{ round: number; agentProposedPrice: number }>;
     expiresAt: Date;
     customerId: string;
@@ -182,6 +188,7 @@ export function decideOfferAcceptance(input: OfferAcceptanceInput): OfferDecisio
         ask: window.ask,
         proposedPrice: offered,
         previousCounter: session.currentCounter,
+        repeatCeiling: session.repeatCeiling,
         sessionStatus: session.status,
         sessionExpiresAt: session.expiresAt,
         now,
@@ -191,8 +198,14 @@ export function decideOfferAcceptance(input: OfferAcceptanceInput): OfferDecisio
     switch (verdict.refusal) {
         case 'session_expired':
             return { kind: 'expired', markExpired: true };
+        /**
+         * `above_repeat_price`: the customer's repeat price was lowered below this offer after it
+         * was drawn (they bought it again, cheaper, mid-haggle). The offer no longer stands; "the
+         * price changed, let's talk again" is true, and the next context carries the lower ceiling.
+         */
         case 'below_floor':
         case 'above_ask':
+        case 'above_repeat_price':
             return { kind: 'price_changed' };
         default:
             return { kind: 'unavailable' };

@@ -56,6 +56,10 @@ as a decision, never as an oversight.
 **D-3 · The gate validates exactly three things.** `floor ≤ P ≤ ask`; `P ≤ the previous
 counter on this line`; the session is live. Nothing else. It does not know or check the
 model's own ladder.
+*Amended 2026-12-25 (REPEAT-PURCHASE-PRICE-PLAN D-7, owner-approved):* the non-increasing check's bound
+is the lower of the previous counter and the customer's **repeat price** when they have one
+(`repeat_ceiling` on the session) — the platform's own standing offer, so still three checks. A
+ceiling below the live floor does not bind. `bargaining-agent.md` § 14.
 
 **D-4 · The gate runs BEFORE the reply reaches the customer**, not at cart time. A
 rejected price is re-drafted; the customer never sees a price the cart cannot honour.

@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '../../../core/error-codes';
+import { ceilingBinds } from './repeat-ceiling.rule';
 
 /**
  * The gate — the one place a price proposed by the bargaining model is judged.
@@ -15,6 +16,16 @@ import { ERROR_CODES } from '../../../core/error-codes';
  *   3. `P ≤ the previous counter on this line`
  *
  * Adding a fourth means changing D-3 with the owner, not editing this file.
+ *
+ * ── Check 3's bound can also be the customer's REPEAT price ──────────────────
+ *
+ * REPEAT-PURCHASE-PRICE-PLAN D-7 (owner, 2026-12-24): a returning customer entitled to the price
+ * they last paid opens a session that already has that price as the platform's standing offer, so
+ * the non-increasing rule makes it a ceiling (story 18: "the bot never offers more than I already
+ * paid"). It is carried as `repeatCeiling` beside `previousCounter` rather than written into the
+ * rounds as a turn nobody said, and it is the SAME rule, not a fourth check: the bound is the lower
+ * of the two. The refusal is reported separately (`above_repeat_price`) only so the model is told
+ * the right reason. A ceiling below today's floor does not bind; see `ceilingBinds`.
  *
  * ── Pure, and deliberately so ────────────────────────────────────────────────
  *
@@ -49,6 +60,11 @@ export interface GateInput {
      * bargaining, and a customer who sees it stops believing any number.
      */
     previousCounter: number | null;
+    /**
+     * The session's repeat-price ceiling (`repeat_ceiling.unit_price`), or null. Per unit.
+     * Required, so no caller can forget it: the gate and the Lock-it-in press must agree.
+     */
+    repeatCeiling: number | null;
     sessionStatus: NegotiationSessionStatus;
     sessionExpiresAt: Date;
     now: Date;
@@ -62,7 +78,8 @@ export type GateRefusal =
     | 'session_expired'
     | 'below_floor'
     | 'above_ask'
-    | 'price_increased';
+    | 'price_increased'
+    | 'above_repeat_price';
 
 export type GateVerdict =
     | { approved: true }
@@ -80,7 +97,7 @@ export type GateVerdict =
  * instruction beats a list.
  */
 export function judgeProposedPrice(input: GateInput): GateVerdict {
-    const { floor, ask, proposedPrice, previousCounter, sessionStatus, sessionExpiresAt, now } = input;
+    const { floor, ask, proposedPrice, previousCounter, repeatCeiling, sessionStatus, sessionExpiresAt, now } = input;
 
     if (sessionStatus !== 'open') {
         return {
@@ -110,6 +127,16 @@ export function judgeProposedPrice(input: GateInput): GateVerdict {
         return { approved: false, refusal: 'above_ask', details: { proposedPrice, ask } };
     }
 
+    // Check 3, its repeat-price half: the ceiling is reported only when it is the TIGHTER bound,
+    // so the model is always given the number that actually limits it. Equality is allowed.
+    if (ceilingBinds(repeatCeiling, floor, previousCounter) && proposedPrice > repeatCeiling) {
+        return {
+            approved: false,
+            refusal: 'above_repeat_price',
+            details: { proposedPrice, repeatPrice: repeatCeiling },
+        };
+    }
+
     // Equality is allowed — holding at the same price is a legitimate move, and
     // the playbook's Margin Guardian stance is built on it.
     if (previousCounter !== null && proposedPrice > previousCounter) {
@@ -137,6 +164,12 @@ export const REFUSAL_CODES: Record<GateRefusal, string> = {
     below_floor: ERROR_CODES.NEGOTIATION_PRICE_BELOW_FLOOR,
     above_ask: ERROR_CODES.NEGOTIATION_PRICE_ABOVE_ASK,
     price_increased: ERROR_CODES.NEGOTIATION_PRICE_INCREASED,
+    /**
+     * ⚠ Shares `NEGOTIATION_PRICE_INCREASED` deliberately: to the customer it IS a price increase,
+     * over what they paid last time, and every consumer of the code already treats it as "re-draft
+     * lower". The refusal name, `details.repeatPrice` and the instruction carry the difference.
+     */
+    above_repeat_price: ERROR_CODES.NEGOTIATION_PRICE_INCREASED,
 };
 
 /**
@@ -154,6 +187,16 @@ export function reviseInstruction(refusal: GateRefusal, details: Record<string, 
             return `That price is above the asking price. Propose at most ${details.ask} and send it again.`;
         case 'price_increased':
             return `You already quoted ${details.previousCounter}. You cannot go back up — propose that or less.`;
+        case 'above_repeat_price':
+            /**
+             * The customer already gets this price with no haggle at all (the basket applies it on
+             * any add), so an offer above it is worse than no offer. The order number is attached
+             * by `NegotiationService.refusalDetails` when the session knows it.
+             */
+            return `This customer paid ${details.repeatPrice} per unit for this item last time`
+                + `${typeof details.orderNumber === 'string' ? ` (order ${details.orderNumber})` : ''}`
+                + ' and gets that price again without bargaining. Never offer more than that:'
+                + ` propose ${details.repeatPrice} or less and send it again.`;
         case 'session_expired':
             return 'This negotiation has expired. Start a new one before quoting a price.';
         case 'session_closed':

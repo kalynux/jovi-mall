@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import {
     INegotiationLock,
+    INegotiationRepeatCeiling,
     INegotiationTurn,
     NegotiationSessionModel,
 } from '../models/negotiation-session.model';
@@ -46,6 +47,26 @@ export function stillOpenAtRound(sessionId: string, customerId: string, round: n
         status: 'open' as const,
         round,
         deletedAt: null,
+    };
+}
+
+/**
+ * The filter for lowering a session's repeat-price ceiling (REPEAT-PURCHASE-PRICE-PLAN D-7): this
+ * customer's session, still open, with no ceiling or a HIGHER one than `unitPrice`.
+ *
+ * ⛔ **The "only goes down" rule lives in this filter, not only in the caller.** Two `context`
+ * calls racing with different verdicts can both decide to write; the one whose price is higher
+ * then matches nothing, so the stored ceiling ends at the lower of the two whatever the order.
+ * Deliberately NOT keyed on the round: a ceiling is not a turn, and a turn landing in between does
+ * not make a lower ceiling wrong.
+ */
+export function repeatCeilingLowerable(sessionId: string, customerId: string, unitPrice: number) {
+    return {
+        _id: new Types.ObjectId(sessionId),
+        customer_id: new Types.ObjectId(customerId),
+        status: 'open' as const,
+        deletedAt: null,
+        $or: [{ repeat_ceiling: null }, { 'repeat_ceiling.unit_price': { $gt: unitPrice } }],
     };
 }
 
@@ -126,6 +147,23 @@ export class NegotiationSessionStore {
         await NegotiationSessionModel.updateOne(stillOpenAtRound(sessionId, customerId, round), {
             $set: { status: 'expired' },
         });
+    }
+
+    /**
+     * Lower an open session's repeat-price ceiling. Answers whether THIS call wrote it; `false`
+     * means the session is no longer open or already holds this price or a lower one, and the
+     * caller re-reads rather than trusting its own value.
+     */
+    async lowerRepeatCeilingIfOpen(
+        sessionId: string,
+        customerId: string,
+        ceiling: INegotiationRepeatCeiling,
+    ): Promise<boolean> {
+        const result = await NegotiationSessionModel.updateOne(
+            repeatCeilingLowerable(sessionId, customerId, ceiling.unit_price),
+            { $set: { repeat_ceiling: ceiling } },
+        );
+        return result.matchedCount === 1;
     }
 }
 

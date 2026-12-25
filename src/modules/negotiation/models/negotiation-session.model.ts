@@ -75,6 +75,17 @@ export interface INegotiationLock {
     consumed_by_order_id?: Types.ObjectId | null;
 }
 
+/** A repeat-price ceiling and the earlier order it comes from. See `repeat_ceiling`. */
+export interface INegotiationRepeatCeiling {
+    /** Per unit. */
+    unit_price: number;
+    from_order_id: Types.ObjectId;
+    order_number: string;
+    ordered_at: Date;
+    /** When this value was written (at open, or the last time it was lowered). */
+    set_at: Date;
+}
+
 export interface INegotiationSession extends IBaseDocument {
     /** The `users` row. Not interchangeable with `customer_id` — see BotIdentityService. */
     user_id: Types.ObjectId;
@@ -97,6 +108,18 @@ export interface INegotiationSession extends IBaseDocument {
 
     turns: INegotiationTurn[];
     lock?: INegotiationLock | null;
+
+    /**
+     * The customer's repeat price as a ceiling on this session (REPEAT-PURCHASE-PRICE-PLAN D-7):
+     * the gate refuses any offer above it. Null/absent when the customer had no `repeat` verdict
+     * at open, and on every session written before the field existed.
+     *
+     * ⛔ It only ever goes DOWN once the session is open — written at create, then only through
+     * `NegotiationSessionStore.lowerRepeatCeilingIfOpen`, whose filter refuses a raise. Unlike
+     * `floor_at_open` this IS a gate input: it is not a snapshot of the vendor's window but a
+     * promise already made to this customer, which a vendor edit cannot widen.
+     */
+    repeat_ceiling?: INegotiationRepeatCeiling | null;
 
     /** Audit only. NEVER the gate's input — see the header. */
     floor_at_open: number;
@@ -133,6 +156,17 @@ const LockSchema = new Schema<INegotiationLock>(
     { _id: false },
 );
 
+const RepeatCeilingSchema = new Schema<INegotiationRepeatCeiling>(
+    {
+        unit_price: { type: Number, required: true, min: 0 },
+        from_order_id: { type: Schema.Types.ObjectId, ref: MODELS.ORDER, required: true },
+        order_number: { type: String, required: true },
+        ordered_at: { type: Date, required: true },
+        set_at: { type: Date, required: true },
+    },
+    { _id: false },
+);
+
 const NegotiationSessionSchema = new Schema<INegotiationSession>(
     {
         user_id: { type: Schema.Types.ObjectId, ref: MODELS.USER, required: true },
@@ -158,6 +192,7 @@ const NegotiationSessionSchema = new Schema<INegotiationSession>(
 
         turns: { type: [TurnSchema], default: [] },
         lock: { type: LockSchema, required: false, default: undefined },
+        repeat_ceiling: { type: RepeatCeilingSchema, required: false, default: null },
 
         floor_at_open: { type: Number, required: true, min: 0 },
         ask_at_open: { type: Number, required: true, min: 0 },

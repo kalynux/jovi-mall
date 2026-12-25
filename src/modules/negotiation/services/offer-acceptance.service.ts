@@ -234,6 +234,7 @@ export const MONGO_OFFER_ACCEPTANCE: OfferAcceptanceDeps = {
                 status: doc.status,
                 round: doc.round,
                 currentCounter: doc.current_counter ?? null,
+                repeatCeiling: doc.repeat_ceiling?.unit_price ?? null,
                 offers: (doc.turns ?? []).map((turn) => ({
                     round: turn.round,
                     agentProposedPrice: turn.agent_proposed_price,

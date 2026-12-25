@@ -38,6 +38,25 @@ import { ERROR_CODES } from '../../src/core/error-codes';
 import { AppError, createAppError } from '../../src/core/errors';
 import { CartService } from '../../src/modules/cart/services/cart.service';
 import { CartModel } from '../../src/modules/cart/models/cart.model';
+import {
+    ceilingBinds,
+    nextRepeatCeiling,
+    RepeatCeiling,
+    repeatPriceBlockOf,
+} from '../../src/modules/negotiation/domain/repeat-ceiling.rule';
+import type { RepeatPriceVerdict } from '../../src/modules/negotiation/domain/repeat-price.rule';
+import { decideOfferAcceptance, OfferSessionView } from '../../src/modules/negotiation/domain/offer-acceptance.rule';
+import { NegotiationService } from '../../src/modules/negotiation/services/negotiation.service';
+import {
+    INegotiationRepeatCeiling,
+    INegotiationSession,
+    NegotiationSessionModel,
+} from '../../src/modules/negotiation/models/negotiation-session.model';
+import { negotiationSessionStore } from '../../src/modules/negotiation/repositories/negotiation-session.store';
+import { negotiationProfileRepository } from '../../src/modules/negotiation/repositories/negotiation-profile.repository';
+import { liveWindowReader } from '../../src/modules/negotiation/services/live-window.reader';
+import { botIdentityService } from '../../src/modules/bot-surface/services/bot-identity.service';
+import { CustomerModel } from '../../src/modules/customers/customer.model';
 
 const originalConsole = { log: console.log.bind(console) };
 let passed = 0;
@@ -116,6 +135,7 @@ function gate(over: Partial<GateInput> = {}): ReturnType<typeof judgeProposedPri
         ask: 45000,
         proposedPrice: 41000,
         previousCounter: null,
+        repeatCeiling: null,
         sessionStatus: 'open',
         sessionExpiresAt: LATER,
         now: NOW,
@@ -206,7 +226,7 @@ async function main(): Promise<void> {
     originalConsole.log('\n── 4 · Refusals map to codes, and to model instructions ────────────────');
 
     assert('every refusal has an error code — the map is total', () => {
-        const refusals = ['session_closed', 'session_expired', 'below_floor', 'above_ask', 'price_increased'];
+        const refusals = ['session_closed', 'session_expired', 'below_floor', 'above_ask', 'price_increased', 'above_repeat_price'];
         for (const r of refusals) {
             if (!REFUSAL_CODES[r as keyof typeof REFUSAL_CODES]) throw new Error(`no code for ${r}`);
         }
@@ -370,6 +390,7 @@ async function main(): Promise<void> {
     });
 
     await spokenDealSections();
+    await repeatPriceSections();
 
     originalConsole.log('\n════════════════════════════════════════════════════════════════════════════');
     originalConsole.log(`  ${passed} passed, ${failed} failed`);
@@ -779,6 +800,487 @@ async function digitalLineSection(): Promise<void> {
             eq(doc.items[0]!.price, 6000, 'price');
             eq(doc.items[0]!.negotiation_lock_ref, REF, 'lock ref');
         });
+    });
+}
+
+/**
+ * ⭐ § 14–19 — THE BARGAINER KNOWS WHAT THIS CUSTOMER LAST PAID (REPEAT-PURCHASE-PRICE-PLAN D-7).
+ *
+ * The incident (2026-12-24, ORD-2026-000039): a customer who had just haggled a pair of shoes down
+ * to 70 000 asked for the same price again, and the bargainer restarted from the ask and offered
+ * 74 000 — more than they had paid, called a favour. The session now carries the repeat price as a
+ * ceiling the GATE enforces, `negotiation_context` tells the model about the earlier purchase, and
+ * the ceiling never rises mid-session.
+ *
+ * The service-level cases drive the REAL `NegotiationService.context()` / `record()` with the
+ * repeat-price reader injected and every Mongo touch-point replaced in memory, so no database is
+ * reached; each stub is restored in a `finally`.
+ */
+async function repeatPriceSections(): Promise<void> {
+    const ORDER_ID = '64b000000000000000000039';
+    const ORDERED_AT = new Date('2026-09-01T12:00:00.000Z');
+    const REPEAT: RepeatPriceVerdict = {
+        kind: 'repeat',
+        unitPrice: 38000,
+        fromOrderId: ORDER_ID,
+        orderNumber: 'ORD-2026-000039',
+        orderedAt: ORDERED_AT,
+    };
+    const verdicts: Record<RepeatPriceVerdict['kind'], RepeatPriceVerdict> = {
+        repeat: REPEAT,
+        listed_is_lower: { kind: 'listed_is_lower', listedPrice: 36000, previousPrice: 38000, orderNumber: 'ORD-2026-000039' },
+        price_went_up: { kind: 'price_went_up', previousPrice: 30000, orderNumber: 'ORD-2026-000039', orderedAt: ORDERED_AT },
+        lapsed: { kind: 'lapsed', previousPrice: 38000, orderNumber: 'ORD-2026-000039', orderedAt: ORDERED_AT },
+        none: { kind: 'none' },
+    };
+    const ceilingAt = (unitPrice: number): RepeatCeiling => ({
+        unitPrice,
+        fromOrderId: ORDER_ID,
+        orderNumber: 'ORD-2026-000039',
+        orderedAt: ORDERED_AT,
+    });
+
+    originalConsole.log('\n── 14 · The gate: the repeat price is a ceiling (story 18) ──────────────');
+
+    assert('⭐ an offer ABOVE the repeat price is refused `above_repeat_price`', () => {
+        const v = gate({ repeatCeiling: 38000, proposedPrice: 41000 });
+        eq(refusalOf(v), 'above_repeat_price', 'refusal');
+        if (v.approved) return;
+        eq(v.details.repeatPrice, 38000, 'details.repeatPrice');
+        eq(v.details.proposedPrice, 41000, 'details.proposedPrice');
+    });
+
+    assert('one franc above the repeat price is refused', () => {
+        eq(refusalOf(gate({ repeatCeiling: 38000, proposedPrice: 38001 })), 'above_repeat_price', 'refusal');
+    });
+
+    assert('⭐ EXACTLY the repeat price is approved — the boundary is inclusive', () => {
+        eq(gate({ repeatCeiling: 38000, proposedPrice: 38000 }).approved, true, 'approved');
+    });
+
+    assert('below the repeat price, inside the window, is approved', () => {
+        eq(gate({ repeatCeiling: 38000, proposedPrice: 35000 }).approved, true, 'approved');
+    });
+
+    assert('the floor still binds under a ceiling', () => {
+        eq(refusalOf(gate({ repeatCeiling: 38000, proposedPrice: 31999 })), 'below_floor', 'refusal');
+    });
+
+    assert('no ceiling: the gate is exactly as before', () => {
+        eq(gate({ repeatCeiling: null, proposedPrice: 45000 }).approved, true, 'approved');
+        eq(refusalOf(gate({ repeatCeiling: null, previousCounter: 38000, proposedPrice: 41000 })), 'price_increased', 'refusal');
+    });
+
+    assert('a previous counter BELOW the ceiling is the tighter bound and reports itself', () => {
+        // Quoted 36 000 already; 37 000 breaks the non-increasing rule, not the ceiling.
+        eq(refusalOf(gate({ repeatCeiling: 38000, previousCounter: 36000, proposedPrice: 37000 })), 'price_increased', 'between');
+        eq(refusalOf(gate({ repeatCeiling: 38000, previousCounter: 36000, proposedPrice: 41000 })), 'price_increased', 'above both');
+    });
+
+    assert('a ceiling BELOW the previous counter (lowered mid-session) is the tighter bound', () => {
+        eq(refusalOf(gate({ repeatCeiling: 38000, previousCounter: 41000, proposedPrice: 40000 })), 'above_repeat_price', 'refusal');
+        eq(gate({ repeatCeiling: 38000, previousCounter: 41000, proposedPrice: 38000 }).approved, true, 'at the ceiling');
+    });
+
+    assert('⭐ a ceiling below a RAISED floor does not bind — the vendor\'s minimum wins (story 28, O-6)', () => {
+        // Floor raised to 39 000 above the customer's 38 000: no price satisfies both, so the
+        // agent bargains from the floor up instead of being deadlocked.
+        eq(gate({ floor: 39000, repeatCeiling: 38000, proposedPrice: 39000 }).approved, true, 'at the new floor');
+        eq(refusalOf(gate({ floor: 39000, repeatCeiling: 38000, proposedPrice: 38000 })), 'below_floor', 'the old price');
+        eq(ceilingBinds(38000, 39000, null), false, 'ceilingBinds');
+        eq(ceilingBinds(38000, 38000, null), true, 'a ceiling AT the floor binds');
+    });
+
+    assert('the revise instruction names the repeat price, the order, and forbids going higher', () => {
+        const instruction = reviseInstruction('above_repeat_price', {
+            proposedPrice: 41000,
+            repeatPrice: 38000,
+            orderNumber: 'ORD-2026-000039',
+        });
+        if (!instruction.includes('38000')) throw new Error('the instruction does not name the repeat price');
+        if (!instruction.includes('ORD-2026-000039')) throw new Error('the instruction does not name the order');
+        if (!/never offer more/i.test(instruction)) throw new Error('the instruction does not forbid going higher');
+        // Without an order number it still reads as one sentence.
+        if (reviseInstruction('above_repeat_price', { repeatPrice: 38000 }).includes('undefined')) {
+            throw new Error('a missing order number rendered as "undefined"');
+        }
+    });
+
+    assert('the repeat refusal maps to the existing price-increased code (no new registry entry)', () => {
+        eq(REFUSAL_CODES.above_repeat_price, ERROR_CODES.NEGOTIATION_PRICE_INCREASED, 'code');
+    });
+
+    originalConsole.log('\n── 15 · The ceiling never rises mid-session ─────────────────────────────');
+
+    assert('a `repeat` verdict sets a ceiling on a session that had none', () => {
+        const next = nextRepeatCeiling(null, REPEAT);
+        eq(next.lowered, true, 'lowered');
+        eq(next.ceiling?.unitPrice, 38000, 'ceiling');
+    });
+
+    assert('a CHEAPER repeat (bought again mid-haggle) lowers it', () => {
+        const next = nextRepeatCeiling(ceilingAt(38000), { ...REPEAT, unitPrice: 36000 });
+        eq(next.lowered, true, 'lowered');
+        eq(next.ceiling?.unitPrice, 36000, 'ceiling');
+    });
+
+    assert('⛔ a DEARER repeat never raises it', () => {
+        const next = nextRepeatCeiling(ceilingAt(36000), { ...REPEAT, unitPrice: 38000 });
+        eq(next.lowered, false, 'lowered');
+        eq(next.ceiling?.unitPrice, 36000, 'ceiling');
+    });
+
+    for (const kind of ['price_went_up', 'lapsed', 'listed_is_lower', 'none'] as const) {
+        assert(`⛔ a verdict that becomes \`${kind}\` keeps the ceiling where it was`, () => {
+            const next = nextRepeatCeiling(ceilingAt(38000), verdicts[kind]);
+            eq(next.lowered, false, 'lowered');
+            eq(next.ceiling?.unitPrice, 38000, 'ceiling');
+        });
+        assert(`\`${kind}\` on a session with no ceiling sets none — the gate stays as before`, () => {
+            const next = nextRepeatCeiling(null, verdicts[kind]);
+            eq(next.ceiling, null, 'ceiling');
+        });
+    }
+
+    originalConsole.log('\n── 16 · The `repeatPrice` block, per verdict ────────────────────────────');
+
+    assert('repeat: previous price, unit price, order number and date, and the ceiling', () => {
+        const b = repeatPriceBlockOf(REPEAT, 38000, 32000);
+        eq(b.kind, 'repeat', 'kind');
+        eq(b.previousPrice, 38000, 'previousPrice');
+        eq(b.unitPrice, 38000, 'unitPrice');
+        eq(b.orderNumber, 'ORD-2026-000039', 'orderNumber');
+        eq(b.orderedAt?.toISOString(), ORDERED_AT.toISOString(), 'orderedAt');
+        eq(b.ceiling, 38000, 'ceiling');
+        eq(b.listedPrice, null, 'listedPrice');
+    });
+
+    assert('listed_is_lower: the previous price and the lower shelf price, no unit price', () => {
+        const b = repeatPriceBlockOf(verdicts.listed_is_lower, null, 32000);
+        eq(b.kind, 'listed_is_lower', 'kind');
+        eq(b.previousPrice, 38000, 'previousPrice');
+        eq(b.listedPrice, 36000, 'listedPrice');
+        eq(b.unitPrice, null, 'unitPrice');
+        eq(b.orderNumber, 'ORD-2026-000039', 'orderNumber');
+        eq(b.ceiling, null, 'ceiling');
+    });
+
+    for (const kind of ['price_went_up', 'lapsed'] as const) {
+        assert(`${kind}: the previous price, the order and its date — and no unit price`, () => {
+            const b = repeatPriceBlockOf(verdicts[kind], null, 32000);
+            eq(b.kind, kind, 'kind');
+            eq(b.previousPrice, kind === 'price_went_up' ? 30000 : 38000, 'previousPrice');
+            eq(b.unitPrice, null, 'unitPrice');
+            eq(b.orderNumber, 'ORD-2026-000039', 'orderNumber');
+            eq(b.orderedAt?.toISOString(), ORDERED_AT.toISOString(), 'orderedAt');
+        });
+    }
+
+    assert('none: every field null', () => {
+        const b = repeatPriceBlockOf(verdicts.none, null, 32000);
+        eq(b.kind, 'none', 'kind');
+        for (const key of ['previousPrice', 'unitPrice', 'listedPrice', 'orderNumber', 'orderedAt', 'ceiling'] as const) {
+            eq(b[key], null, key);
+        }
+    });
+
+    assert('a ceiling kept after the verdict went away is still reported; one below the floor is not', () => {
+        eq(repeatPriceBlockOf(verdicts.lapsed, 38000, 32000).ceiling, 38000, 'kept');
+        eq(repeatPriceBlockOf(verdicts.price_went_up, 30000, 32000).ceiling, null, 'below the floor');
+    });
+
+    assert('⛔ the block never carries the floor a second time', () => {
+        for (const v of Object.values(verdicts)) {
+            const b = repeatPriceBlockOf(v, 38000, 32000) as unknown as Record<string, unknown>;
+            if ('floor' in b || Object.values(b).includes(32000)) throw new Error(`${v.kind}: the floor is in the block`);
+        }
+    });
+
+    originalConsole.log('\n── 17 · The real context() and record(), repeat-price reader injected ───');
+
+    const CUSTOMER_ID = '64b0000000000000000000c1';
+    const USER_ID = '64b0000000000000000000a1';
+    const VARIANT_ID = '64b0000000000000000000f1';
+    const PRODUCT_ID = '64b0000000000000000000e1';
+    const VENDOR_ID = '64b0000000000000000000d1';
+    const identity = { channel: 'whatsapp' as const, externalId: '237600123456' };
+
+    type Stubbable = Record<string, unknown>;
+    const patches: Array<[Stubbable, string, unknown]> = [];
+    function patch(target: object, key: string, value: unknown): void {
+        const t = target as Stubbable;
+        patches.push([t, key, t[key]]);
+        t[key] = value;
+    }
+    function restoreAll(): void {
+        while (patches.length > 0) {
+            const [t, key, original] = patches.pop()!;
+            t[key] = original;
+        }
+    }
+
+    /**
+     * One in-memory session and the Mongo touch-points `context()` / `record()` reach. The store's
+     * ceiling write applies its filter's rule (open, and no ceiling or a higher one), so the
+     * "never raises" property is exercised through the real call path.
+     */
+    async function withWorld(
+        verdict: () => RepeatPriceVerdict,
+        run: (svc: NegotiationService, world: { session: () => INegotiationSession | null }) => Promise<void>,
+    ): Promise<void> {
+        let stored: INegotiationSession | null = null;
+        const svc = new NegotiationService({ repeatPriceFor: async () => verdict() });
+
+        const query = (value: unknown) => {
+            const promise = Promise.resolve(value) as Promise<unknown> & { sort: () => unknown };
+            promise.sort = () => promise;
+            return promise;
+        };
+        try {
+            patch(botIdentityService, 'resolve', async () => ({ userId: USER_ID, customerId: CUSTOMER_ID }));
+            patch(liveWindowReader, 'read', async () => ({
+                ok: true,
+                window: { floor: 32000, ask: 45000, productId: PRODUCT_ID, vendorId: VENDOR_ID, currency: 'XAF' },
+            }));
+            patch(negotiationProfileRepository, 'findOrEmpty', async () => ({
+                traits: {},
+                sessions_started: 0,
+                sessions_agreed: 0,
+                last_session_at: null,
+            }));
+            patch(negotiationProfileRepository, 'recordSessionStart', async () => undefined);
+            patch(NegotiationSessionModel, 'findOne', (filter: Record<string, unknown>) => {
+                if (filter.status === 'agreed') return query(stored && stored.status === 'agreed' ? stored : null);
+                if (filter.status === 'open') return query(stored && stored.status === 'open' ? stored : null);
+                return query(stored);
+            });
+            patch(NegotiationSessionModel, 'create', async (fields: Record<string, unknown>) => {
+                stored = new NegotiationSessionModel(fields) as unknown as INegotiationSession;
+                return stored;
+            });
+            patch(negotiationSessionStore, 'lowerRepeatCeilingIfOpen', async (
+                _id: string,
+                _customerId: string,
+                ceiling: INegotiationRepeatCeiling,
+            ) => {
+                if (!stored || stored.status !== 'open') return false;
+                const current = stored.repeat_ceiling;
+                if (current && current.unit_price <= ceiling.unit_price) return false;
+                stored.set('repeat_ceiling', ceiling);
+                return true;
+            });
+            patch(negotiationSessionStore, 'appendTurnIfStillOpen', async () => true);
+            patch(CustomerModel, 'findById', () => ({ select: () => ({ lean: async () => null }) }));
+
+            await run(svc, { session: () => stored });
+        } finally {
+            restoreAll();
+        }
+    }
+
+    const contextInput = () => NegotiationContextSchema.parse({ identity, variantId: VARIANT_ID });
+    const recordInput = (sessionId: string, agentProposedPrice: number) =>
+        NegotiationRecordSchema.parse({ identity, sessionId, reply: 'Okay, for you…', agentProposedPrice });
+
+    for (const kind of Object.keys(verdicts) as Array<RepeatPriceVerdict['kind']>) {
+        await assertAsync(`context() carries the \`${kind}\` block`, async () => {
+            await withWorld(() => verdicts[kind], async (svc) => {
+                const ctx = await svc.context(contextInput());
+                eq(ctx.repeatPrice.kind, kind, 'repeatPrice.kind');
+                eq(ctx.repeatPrice.ceiling, kind === 'repeat' ? 38000 : null, 'repeatPrice.ceiling');
+                eq(ctx.floor, 32000, 'floor still at the top level');
+            });
+        });
+    }
+
+    await assertAsync('⭐ a session opened for an eligible customer stores the ceiling and its order', async () => {
+        await withWorld(() => REPEAT, async (svc, world) => {
+            await svc.context(contextInput());
+            const ceiling = world.session()?.repeat_ceiling;
+            eq(ceiling?.unit_price, 38000, 'unit_price');
+            eq(ceiling?.order_number, 'ORD-2026-000039', 'order_number');
+            eq(ceiling?.from_order_id.toString(), ORDER_ID, 'from_order_id');
+            eq(world.session()?.round, 0, 'no synthetic turn');
+            eq(world.session()?.turns.length, 0, 'no synthetic turn');
+            eq(world.session()?.current_counter ?? null, null, 'no synthetic counter');
+        });
+    });
+
+    await assertAsync('⭐ record(): above the repeat price → revise, naming the price and the order', async () => {
+        await withWorld(() => REPEAT, async (svc) => {
+            const ctx = await svc.context(contextInput());
+            const verdict = await svc.record(recordInput(ctx.sessionId, 41000));
+            if (verdict.verdict !== 'revise') throw new Error(`expected revise, got ${verdict.verdict}`);
+            eq(verdict.code, ERROR_CODES.NEGOTIATION_PRICE_INCREASED, 'code');
+            eq(verdict.details.repeatPrice, 38000, 'details.repeatPrice');
+            eq(verdict.details.orderNumber, 'ORD-2026-000039', 'details.orderNumber');
+            if (!verdict.instruction.includes('38000')) throw new Error('instruction does not name the price');
+        });
+    });
+
+    await assertAsync('⭐ record(): exactly the repeat price → approved', async () => {
+        await withWorld(() => REPEAT, async (svc) => {
+            const ctx = await svc.context(contextInput());
+            const verdict = await svc.record(recordInput(ctx.sessionId, 38000));
+            eq(verdict.verdict, 'approved', 'verdict');
+        });
+    });
+
+    await assertAsync('record(): below the repeat price, inside the window → approved', async () => {
+        await withWorld(() => REPEAT, async (svc) => {
+            const ctx = await svc.context(contextInput());
+            eq((await svc.record(recordInput(ctx.sessionId, 34000))).verdict, 'approved', 'verdict');
+        });
+    });
+
+    for (const kind of ['price_went_up', 'lapsed', 'listed_is_lower', 'none'] as const) {
+        await assertAsync(`record(): \`${kind}\` leaves the gate as before — the ask is approved`, async () => {
+            await withWorld(() => verdicts[kind], async (svc) => {
+                const ctx = await svc.context(contextInput());
+                eq((await svc.record(recordInput(ctx.sessionId, 45000))).verdict, 'approved', 'verdict');
+            });
+        });
+    }
+
+    await assertAsync('⛔ mid-session: the verdict disappearing never lifts the ceiling', async () => {
+        let current: RepeatPriceVerdict = REPEAT;
+        await withWorld(() => current, async (svc, world) => {
+            const ctx = await svc.context(contextInput());
+            current = verdicts.lapsed;
+            const again = await svc.context(contextInput());
+            eq(again.sessionId, ctx.sessionId, 'same session resumed');
+            eq(again.repeatPrice.kind, 'lapsed', 'kind');
+            eq(again.repeatPrice.ceiling, 38000, 'ceiling still reported');
+            eq(world.session()?.repeat_ceiling?.unit_price, 38000, 'ceiling still stored');
+            const verdict = await svc.record(recordInput(ctx.sessionId, 41000));
+            eq(verdict.verdict, 'revise', 'an offer above it is still refused');
+        });
+    });
+
+    await assertAsync('⛔ mid-session: a DEARER repeat verdict never raises the ceiling', async () => {
+        let current: RepeatPriceVerdict = REPEAT;
+        await withWorld(() => current, async (svc, world) => {
+            const ctx = await svc.context(contextInput());
+            current = { ...REPEAT, unitPrice: 40000 };
+            await svc.context(contextInput());
+            eq(world.session()?.repeat_ceiling?.unit_price, 38000, 'ceiling');
+            eq((await svc.record(recordInput(ctx.sessionId, 40000))).verdict, 'revise', '40 000 is still refused');
+        });
+    });
+
+    await assertAsync('mid-session: a verdict that APPEARS gives an open session its ceiling', async () => {
+        let current: RepeatPriceVerdict = verdicts.none;
+        await withWorld(() => current, async (svc, world) => {
+            const ctx = await svc.context(contextInput());
+            eq(world.session()?.repeat_ceiling ?? null, null, 'no ceiling at open');
+            current = REPEAT;
+            const again = await svc.context(contextInput());
+            eq(again.repeatPrice.ceiling, 38000, 'ceiling reported');
+            eq(world.session()?.repeat_ceiling?.unit_price, 38000, 'ceiling stored');
+            eq((await svc.record(recordInput(ctx.sessionId, 41000))).verdict, 'revise', 'above it is refused');
+        });
+    });
+
+    await assertAsync('mid-session: a CHEAPER repeat verdict lowers the ceiling', async () => {
+        let current: RepeatPriceVerdict = REPEAT;
+        await withWorld(() => current, async (svc, world) => {
+            await svc.context(contextInput());
+            current = { ...REPEAT, unitPrice: 35000, orderNumber: 'ORD-2026-000040' };
+            const again = await svc.context(contextInput());
+            eq(world.session()?.repeat_ceiling?.unit_price, 35000, 'ceiling');
+            eq(world.session()?.repeat_ceiling?.order_number, 'ORD-2026-000040', 'order');
+            eq(again.repeatPrice.ceiling, 35000, 'reported');
+        });
+    });
+
+    originalConsole.log('\n── 18 · The Lock-it-in press judges the same ceiling ────────────────────');
+
+    const pressView = (over: Partial<OfferSessionView> = {}): OfferSessionView => ({
+        status: 'open',
+        round: 1,
+        currentCounter: 38000,
+        repeatCeiling: 38000,
+        offers: [{ round: 1, agentProposedPrice: 38000 }],
+        expiresAt: LATER,
+        customerId: CUSTOMER_ID,
+        variantId: VARIANT_ID,
+        quantity: 1,
+        lock: null,
+        ...over,
+    });
+    const WINDOW = { ok: true as const, floor: 32000, ask: 45000 };
+
+    assert('a press on an offer AT the ceiling locks', () => {
+        const d = decideOfferAcceptance({ session: pressView(), pressedRound: 1, window: WINDOW, now: NOW });
+        eq(d.kind, 'lock_now', 'kind');
+    });
+
+    assert('⛔ a press on an offer above a ceiling lowered after it was drawn does not lock', () => {
+        const d = decideOfferAcceptance({
+            session: pressView({ currentCounter: 41000, offers: [{ round: 1, agentProposedPrice: 41000 }], repeatCeiling: 38000 }),
+            pressedRound: 1,
+            window: WINDOW,
+            now: NOW,
+        });
+        eq(d.kind, 'price_changed', 'kind');
+    });
+
+    assert('no ceiling: the press is exactly as before', () => {
+        const d = decideOfferAcceptance({
+            session: pressView({ currentCounter: 41000, offers: [{ round: 1, agentProposedPrice: 41000 }], repeatCeiling: null }),
+            pressedRound: 1,
+            window: WINDOW,
+            now: NOW,
+        });
+        eq(d.kind, 'lock_now', 'kind');
+    });
+
+    originalConsole.log('\n── 19 · The wiring nothing behavioural can see ──────────────────────────');
+
+    const svcSrc = stripComments(readSrc('modules', 'negotiation', 'services', 'negotiation.service.ts'));
+    const storeSrc = stripComments(readSrc('modules', 'negotiation', 'repositories', 'negotiation-session.store.ts'));
+    const acceptSrc = stripComments(readSrc('modules', 'negotiation', 'services', 'offer-acceptance.service.ts'));
+
+    const everyJudgementReadsCeiling = (src: string): void => {
+        const calls = src.split('judgeProposedPrice({').slice(1);
+        if (calls.length === 0) throw new Error('no judgeProposedPrice call found');
+        for (const call of calls) {
+            const args = call.slice(0, call.indexOf('});'));
+            if (!args.includes('repeatCeiling: session.repeat_ceiling')) {
+                throw new Error('a judgement does not read the session\'s repeat ceiling');
+            }
+        }
+    };
+    const ceilingWriteRefusesRaise = (src: string): void => {
+        if (!/'repeat_ceiling\.unit_price': \{ \$gt: unitPrice \}/.test(src)) {
+            throw new Error('the ceiling write does not refuse a raise in its filter');
+        }
+    };
+    const serviceNeverAssignsCeiling = (src: string): void => {
+        if (/\.repeat_ceiling\s*=(?!=)/.test(src) || /\.set\('repeat_ceiling'/.test(src)) {
+            throw new Error('the service assigns the ceiling on the document — a later save() would write it unguarded');
+        }
+    };
+
+    assert('every gate judgement in the service reads the session ceiling', () => everyJudgementReadsCeiling(svcSrc));
+    assert('⛔ the ceiling write refuses a raise in its FILTER, not only in the caller', () => ceilingWriteRefusesRaise(storeSrc));
+    assert('⛔ the service never assigns the ceiling on the document', () => serviceNeverAssignsCeiling(svcSrc));
+    assert('the press reads the stored ceiling into its view', () => {
+        if (!acceptSrc.includes('repeatCeiling: doc.repeat_ceiling?.unit_price ?? null')) {
+            throw new Error('the press view does not carry the stored ceiling');
+        }
+    });
+
+    assert('each scan above bites on a mutant', () => {
+        bites('a judgement without the ceiling', svcSrc,
+            svcSrc.replace('repeatCeiling: session.repeat_ceiling?.unit_price ?? null', 'repeatCeiling: null'),
+            everyJudgementReadsCeiling);
+        bites('a filter that allows a raise', storeSrc,
+            storeSrc.replace("'repeat_ceiling.unit_price': { $gt: unitPrice }", "'repeat_ceiling.unit_price': { $exists: true }"),
+            ceilingWriteRefusesRaise);
+        bites('an in-memory assignment', svcSrc,
+            svcSrc.replace('const reread = await', 'session.repeat_ceiling = null; const reread = await'),
+            serviceNeverAssignsCeiling);
     });
 }
 
