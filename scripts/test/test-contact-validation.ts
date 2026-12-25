@@ -18,6 +18,7 @@ import {
   ClearableEmailAddressSchema,
   EmailAddressSchema,
   isEmailAddress,
+  isReservedEmailDomain,
   normalizeEmailAddress,
   OptionalEmailAddressSchema,
   toEmailAddress,
@@ -25,6 +26,7 @@ import {
 import {
   ClearablePhoneNumberSchema,
   isE164,
+  isUnassignablePhone,
   normalizePhoneNumber,
   OptionalPhoneNumberSchema,
   PhoneNumberSchema,
@@ -153,9 +155,38 @@ function main(): void {
   assert('case is folded so "already registered" lookups work', () =>
     normalizeEmailAddress('Name@Example.COM') === 'name@example.com');
   assert('the schema emits the normalised value', () =>
-    EmailAddressSchema.parse('  Name@Example.COM ') === 'name@example.com');
+    EmailAddressSchema.parse('  Name@Gmail.COM ') === 'name@gmail.com');
   assert('toEmailAddress returns null rather than throwing on junk', () =>
     toEmailAddress('name@example') === null);
+
+  console.log('\n▶ Contacts that can belong to nobody are refused when SAVED (2026-12-25)');
+
+  for (const fake of ['+15550101101', '+15550102202', '+15550103303', '+12125550123', '+11234567890', '+1212555012']) {
+    assert(`phone ${fake} is refused`, () => isUnassignablePhone(fake) && rejects(PhoneNumberSchema, fake));
+  }
+  for (const real of ['+15557845447', '+15559487963', '+12125551234', '+14165550200', '+237670000000', '+2348031234567']) {
+    assert(`phone ${real} is accepted`, () => PhoneNumberSchema.safeParse(real).success);
+  }
+  for (const fake of ['a@example.com', 'a@example.org', 'a@example.net', 'a@mail.example.com', 'a@shop.test', 'a@shop.example', 'a@x.invalid', 'A@EXAMPLE.COM']) {
+    assert(`email ${fake} is refused`, () => rejects(EmailAddressSchema, fake));
+  }
+  for (const real of ['a@gmail.com', 'a@myexample.com', 'a@example.cm', 'a@test.com', 'example.com@gmail.com']) {
+    assert(`email ${real} is accepted`, () => !isReservedEmailDomain(real) && EmailAddressSchema.safeParse(real).success);
+  }
+  assert('a bad format reports ONE problem, not two', () => {
+    const phone = PhoneNumberSchema.safeParse('+1');
+    const email = EmailAddressSchema.safeParse('example.com');
+    return !phone.success && phone.error.issues.length === 1 && !email.success && email.error.issues.length === 1;
+  });
+  assert('register refuses the 2026-12-25 sign-up, naming both fields', () => {
+    const result = RegisterSchema.safeParse({
+      phone: '+15550101101', email: 'wmtest.v2.826224@example.com', name: 'Wm', password: 'secret1', terms_accepted: true,
+    });
+    return !result.success && result.error.issues.map((i) => i.path.join('.')).sort().join() === 'email,phone';
+  });
+  assert('sign-in still accepts an account stored before the rule', () =>
+    LoginSchema.safeParse({ identifier: 'old@example.com', password: 'x' }).success &&
+    LoginSchema.safeParse({ identifier: '+15550101101', password: 'x' }).success);
 
   console.log('\n▶ Optionality is unchanged — an optional field stays optional');
 
@@ -199,12 +230,12 @@ function main(): void {
   assert('register: phone and email are normalised for storage', () => {
     const parsed = RegisterSchema.parse({
       phone: '+237 670 00 00 00',
-      email: '  Ada@Example.COM ',
+      email: '  Ada@Gmail.COM ',
       name: 'Ada',
       password: 'secret1',
       terms_accepted: true,
     });
-    return parsed.phone === '+237670000000' && parsed.email === 'ada@example.com';
+    return parsed.phone === '+237670000000' && parsed.email === 'ada@gmail.com';
   });
 
   console.log('\n▶ Terms consent (vendor, agency and agent required; customer via the bot)');

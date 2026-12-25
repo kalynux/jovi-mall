@@ -67,6 +67,29 @@ export function isE164(value: string): boolean {
   return E164_PATTERN.test(value);
 }
 
+export const PHONE_UNASSIGNABLE_MESSAGE =
+  'This phone number cannot exist. Enter a real number, with its country code';
+
+/**
+ * Whether a well-formed E.164 number can belong to NOBODY, by its country's numbering plan.
+ *
+ * Added after 2026-12-25, when scripted sign-ups created accounts on `+15550101101`. Only
+ * `+1` (US, Canada, Caribbean) is judged:
+ *  - ten digits, and neither the area code nor the exchange starts with 0 or 1;
+ *  - `555-0100` to `555-0199` in any area is reserved for fiction.
+ *
+ * ⚠ **Do not widen this to "starts with +1555".** Meta issues real WhatsApp numbers there
+ * (`+1 555-784-5447` was this platform's own), and customers have verified accounts on them.
+ *
+ * Asked by the schemas below, for a number being SAVED. `isE164` and `toE164` do not ask it,
+ * so sign-in and outbound messages still work for a number stored before the rule.
+ */
+export function isUnassignablePhone(e164: string): boolean {
+  if (!e164.startsWith('+1')) return false;
+  const national = e164.slice(2);
+  return !/^[2-9]\d{2}[2-9]\d{6}$/.test(national) || /^\d{3}55501\d{2}$/.test(national);
+}
+
 /**
  * Normalise and validate in one step, for the call sites Zod does not cover -
  * outbound providers, background jobs, repository lookups. Returns `null` when
@@ -89,7 +112,10 @@ export const PhoneNumberSchema = z
     invalid_type_error: 'Phone number must be a string',
   })
   .transform(normalizePhoneNumber)
-  .refine(isE164, { message: PHONE_FORMAT_MESSAGE });
+  .refine(isE164, { message: PHONE_FORMAT_MESSAGE })
+  .refine((value) => !isE164(value) || !isUnassignablePhone(value), {
+    message: PHONE_UNASSIGNABLE_MESSAGE,
+  });
 
 /**
  * An optional phone number: absent is fine, present must be valid.

@@ -273,8 +273,8 @@ async function main(): Promise<void> {
         return r.success && r.data.phone === null;
     });
     assert('email: valid accepted and lowercased; malformed refused', () => {
-        const r = ListingContactsInputSchema.safeParse({ email: 'Jean@Example.COM' });
-        return r.success && r.data.email === 'jean@example.com' && !contactsOk({ email: 'jean@' });
+        const r = ListingContactsInputSchema.safeParse({ email: 'Jean@Gmail.COM' });
+        return r.success && r.data.email === 'jean@gmail.com' && !contactsOk({ email: 'jean@' });
     });
     assert('⛔ website: http(s) only — javascript:, ftp: and a bare word refused', () =>
         contactsOk({ website: 'https://jean.example' }) && contactsOk({ website: 'http://jean.example/a' })

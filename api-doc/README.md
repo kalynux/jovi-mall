@@ -469,7 +469,8 @@ rule, and no field where "it's optional" means "it's unchecked".
 ```
 +237670000000        ✅
 +237 670 00 00 00    ✅  formatting is stripped for you; stored as +237670000000
-+1 (555) 010-9999    ✅
++1 (212) 555-1234    ✅
++15550101101         ❌  no such number can exist in the US/Canada plan
 670000000            ❌  no country code — VALIDATION_ERROR
 00237670000000       ❌  00-prefixed dialling is not E.164 — send the +
 +0237670000          ❌  a country code cannot start with 0
@@ -481,13 +482,19 @@ rule, and no field where "it's optional" means "it's unchecked".
 - 7–15 digits total (the E.164 ceiling is 15).
 - **Spaces, dashes, dots and parentheses are accepted and stripped.** What is stored and echoed back
   is the canonical form, so send the number however your input mask produces it.
-- This validates *format*, not reachability — a well-formed number may still be unassigned.
+- **`+1` numbers are also checked against the US/Canada numbering plan** (2026-12-25): ten digits,
+  neither the area code nor the exchange starting with 0 or 1, and not the fictional `555-0100` to
+  `555-0199`. Refused when a number is **saved**; sign-in does not apply it.
+- Beyond that this validates *format*, not reachability — a well-formed number may still be unassigned.
 
 ### Email addresses
 
 ```
-name@example.com          ✅
-  Name@Example.COM        ✅  trimmed and lowercased; stored as name@example.com
+name@gmail.com            ✅
+  Name@Gmail.COM          ✅  trimmed and lowercased; stored as name@gmail.com
+name@example.com          ❌  reserved for testing (2026-12-25): example.com/.net/.org, and any
+                              domain ending in .test, .example, .invalid or .localhost.
+                              Refused when an address is saved; sign-in does not apply it
 o'brien+tag@my-shop.io    ✅
 name@example              ❌  no TLD
 root@localhost            ❌  bare host

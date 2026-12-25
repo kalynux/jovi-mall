@@ -3988,9 +3988,9 @@ async function main(): Promise<void> {
     assert('⚠ a contact change is held to strict E.164 and RFC-shaped email', () =>
         BotContactPhoneSchema.safeParse({ phone: '+237600124417' }).success === true
         && BotContactPhoneSchema.safeParse({ phone: '600124417' }).success === false
-        && BotContactEmailSchema.safeParse({ email: 'jean@example.com' }).success === true
+        && BotContactEmailSchema.safeParse({ email: 'jean@gmail.com' }).success === true
         && BotContactEmailSchema.safeParse({ email: 'jean at example' }).success === false
-        && BotContactEmailSchema.safeParse({ email: 'jean@example.com', extra: 1 }).success === false);
+        && BotContactEmailSchema.safeParse({ email: 'jean@gmail.com', extra: 1 }).success === false);
 
     /**
      * ⚠ **The one rule the contact family adds over `ContactChangeService`, asserted where it

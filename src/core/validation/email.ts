@@ -70,6 +70,24 @@ export function isEmailAddress(value: string): boolean {
   return EMAIL_PATTERN.test(value);
 }
 
+export const EMAIL_RESERVED_MESSAGE =
+  'This is a test email address that cannot receive mail. Enter a real one';
+
+/** RFC 2606 / RFC 6761: names reserved for documentation and testing. No mailbox exists there. */
+const RESERVED_EMAIL_DOMAIN =
+  /(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/;
+
+/**
+ * Whether an ALREADY-NORMALISED address sits on a reserved domain (`@example.com`, `@x.test`),
+ * subdomains included.
+ *
+ * Asked by the schemas below, for an address being SAVED. `isEmailAddress` and
+ * `toEmailAddress` do not ask it, so an account stored before the rule can still sign in.
+ */
+export function isReservedEmailDomain(value: string): boolean {
+  return RESERVED_EMAIL_DOMAIN.test(value.slice(value.lastIndexOf('@') + 1));
+}
+
 /**
  * Normalise and validate in one step, for the call sites Zod does not cover -
  * outbound mail, background jobs, repository lookups. Returns `null` when the
@@ -92,7 +110,10 @@ export const EmailAddressSchema = z
     invalid_type_error: 'Email address must be a string',
   })
   .transform(normalizeEmailAddress)
-  .refine(isEmailAddress, { message: EMAIL_FORMAT_MESSAGE });
+  .refine(isEmailAddress, { message: EMAIL_FORMAT_MESSAGE })
+  .refine((value) => !isEmailAddress(value) || !isReservedEmailDomain(value), {
+    message: EMAIL_RESERVED_MESSAGE,
+  });
 
 /**
  * An optional email address: absent is fine, present must be valid.
