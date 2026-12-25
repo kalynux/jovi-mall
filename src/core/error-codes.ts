@@ -1160,6 +1160,16 @@ export const ERROR_CODES = Object.freeze({
      * re-check" and reopens the negotiation.
      */
     NEGOTIATION_LOCK_WINDOW_MOVED: 'NEGOTIATION_LOCK_WINDOW_MOVED',
+    /**
+     * A basket line priced at the customer's previous price (REPEAT-PURCHASE-PRICE-PLAN D-2)
+     * no longer qualifies at checkout: the vendor raised their minimum, the earlier order was
+     * cancelled or refunded, or the 14 days ran out. Raised ONLY inside the order transaction
+     * (`OrderService.resolveRepeatLines`), at 409 — the state moved under the customer, like
+     * `NEGOTIATION_LOCK_WINDOW_MOVED`. Client-safe; `details` = `{ variantId, previousPrice,
+     * currentPrice }`. The line is re-priced after the abort, so the next cart read shows the
+     * number before the customer tries again (D-5) — checkout never silently charges it.
+     */
+    REPEAT_PRICE_NO_LONGER_AVAILABLE: 'REPEAT_PRICE_NO_LONGER_AVAILABLE',
 
     /**
      * The gate's refusals (BARGAINING-AGENT-PLAN D-3). All 422: each is a business

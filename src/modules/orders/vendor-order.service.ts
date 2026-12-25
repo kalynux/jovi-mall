@@ -27,6 +27,7 @@ import { FileRepositoryMongo } from '../catalog/repositories/mongo/file.reposito
 import { getStorageProvider, IStorageProvider } from '../../core/storage';
 import { resolveFileDetails, resolveFileDetail } from '../catalog/read-models/file-detail.resolver';
 import { deliveryPayerOf, paysDeliveryFeeInCash } from './domain/delivery-payer';
+import { orderLinePriceSourceOf } from './domain/order-line-price-source';
 import { toVendorPartialPaymentDto, toVendorShipmentDeliveryFee, VendorShipmentDeliveryFeeDTO } from '../vendor/dto/vendor-order.dto';
 import {
     checkItemStillWhereSeen,
@@ -340,6 +341,11 @@ export class VendorOrderService {
                 price: item.price,
                 subtotal: item.price * item.quantity,
                 currency: item.currency,
+                // Additive (REPEAT-PURCHASE-PRICE-PLAN D-6): `repeat` = sold at the customer's
+                // previous price, labelled "Returning-customer price"; `repeatOfOrderId` is that
+                // earlier order — the vendor's own, since the variant is theirs.
+                priceSource: orderLinePriceSourceOf(item),
+                repeatOfOrderId: item.repeat_of_order_id ? item.repeat_of_order_id.toString() : null,
                 delivery: deliveryByItem.get(item._id?.toString() ?? '') ?? null
             })),
 

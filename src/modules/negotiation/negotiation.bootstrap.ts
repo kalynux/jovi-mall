@@ -1,6 +1,18 @@
 import { setNegotiatedPriceResolver } from '../catalog/domain/ports/negotiated-price.port';
+import { IRepeatPriceSource, setRepeatPriceSource } from '../cart/domain/ports/repeat-price.port';
 import { NEGOTIATION_CONFIG } from './config/negotiation.config';
 import { negotiatedPriceResolver } from './services/negotiated-price.resolver';
+import { repeatPriceService } from './services/repeat-price.service';
+
+/**
+ * The returning-customer price behind the cart's port (REPEAT-PURCHASE-PRICE-PLAN D-2). A thin
+ * adapter: `RepeatPriceService` answers `RepeatPriceVerdict`, which is assignable to the port's
+ * `RepeatPriceAnswer` (`test:repeat-price` pins that at compile time).
+ */
+export const repeatPriceSource: IRepeatPriceSource = {
+    name: 'repeat-price-service',
+    repeatPriceFor: (customerId, variantId, options) => repeatPriceService.repeatPriceFor(customerId, variantId, options),
+};
 
 /**
  * initializeNegotiationDomain — registers the negotiated-price resolver at startup.
@@ -24,9 +36,14 @@ import { negotiatedPriceResolver } from './services/negotiated-price.resolver';
  */
 export function initializeNegotiationDomain(): void {
     setNegotiatedPriceResolver(negotiatedPriceResolver);
+    // The cart's repeat-price port. Unregistered, every line prices at the listed price — safe,
+    // but the returning-customer price silently stops existing, so it is registered here, beside
+    // the resolver, from the one bootstrap lifecycle.ts is already proven to call.
+    setRepeatPriceSource(repeatPriceSource);
 
     console.log(
         `[NegotiationDomain] Initialized (negotiated-price resolver: ${negotiatedPriceResolver.name}, `
+        + `repeat-price source: ${repeatPriceSource.name}, `
         + `lock TTL: ${NEGOTIATION_CONFIG.LOCK_TTL_MINUTES}m, session TTL: ${NEGOTIATION_CONFIG.SESSION_TTL_MINUTES}m)`
     );
 

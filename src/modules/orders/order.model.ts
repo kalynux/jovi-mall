@@ -136,6 +136,16 @@ export interface IOrderItem {
    */
   list_price_snapshot?: number | null;
   /**
+   * The earlier order whose unit price this line was sold at — a RETURNING-CUSTOMER price
+   * (REPEAT-PURCHASE-PRICE-PLAN D-6). Written at checkout from the in-transaction verdict
+   * (`OrderService.resolveRepeatLines`); `null` on every other line and on older orders.
+   *
+   * It changes no money rule: the line is not haggled (`negotiated_unit_price` stays null) and
+   * the bargain fee is measured from `floor_price_snapshot` exactly as on any bargainable line.
+   * Vendor views and wi-admin statements label it "returning-customer price".
+   */
+  repeat_of_order_id?: mongoose.Types.ObjectId | null;
+  /**
    * Grams for ONE unit, snapshotted at checkout (ADR-A11 D-4) — what the shipment's
    * delivery fee was priced on. `weight_source: 'default'` is the item-count fallback
    * (`DELIVERY_DEFAULT_ITEM_WEIGHT_GRAMS`). Null on digital lines and on older orders.
@@ -429,6 +439,12 @@ const OrderItemSchema = new Schema({
     type: Number,
     default: null,
     min: 0
+  },
+  // Returning-customer price — see IOrderItem. Null on every ordinary line.
+  repeat_of_order_id: {
+    type: Schema.Types.ObjectId,
+    ref: MODELS.ORDER,
+    default: null
   },
   // Per-unit weight the delivery fee was priced on (ADR-A11) — see IOrderItem.
   weight_grams: {
@@ -735,5 +751,15 @@ OrderSchema.index(
 // CREATES indexes and never DROPS them, so the old ones survive on any database that has
 // already run. `npm run migrate:admin-order-indexes` removes them; it is safe to re-run
 // and safe to skip (a redundant index costs write throughput, not correctness).
+
+// ── Repeat-purchase price (REPEAT-PURCHASE-PRICE-PLAN D-1 / D-12) ───────────
+// "This customer's most recent lines for this variant": equality on the customer and on an
+// item's variant (multikey over `items`), newest first. Read by
+// `negotiation/repositories/repeat-purchase.repository.ts` on every cart add. Built by name by
+// `migrate:repeat-price-index` (autoIndex is off in production).
+OrderSchema.index(
+  { customer_id: 1, 'items.variant_id': 1, created_at: -1 },
+  { name: 'order_customer_item_variant' }
+);
 
 export const OrderModel = mongoose.model<IOrder>(MODELS.ORDER, OrderSchema, COLLECTIONS.ORDER);

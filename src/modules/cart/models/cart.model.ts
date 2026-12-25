@@ -69,6 +69,23 @@ export interface ICartItem {
    * price.
    */
   negotiation_lock_ref?: string | null;
+
+  // === RETURNING-CUSTOMER PRICE (REPEAT-PURCHASE-PRICE-PLAN D-2 — absent on an ordinary line) ===
+  /**
+   * The earlier order this line's price was taken from, and the marker that `price` above is the
+   * customer's PREVIOUS price rather than the listed one. `price` carries the number, exactly as
+   * on a negotiated line, so every existing reader stays correct with no edit.
+   *
+   * ⚠ Not a lock: no expiry of its own, never spent. It is RE-EVALUATED on every cart read
+   * (`CartService.getCart`) and again inside the checkout transaction
+   * (`OrderService.resolveRepeatLines`), which refuses rather than re-prices when it no longer
+   * holds (D-5). A line is never BOTH negotiated and repeat: the add picks one (D-4).
+   */
+  repeat_of_order_id?: Types.ObjectId | null;
+  /** That order's number, snapshotted so a write's response can say "same as order X". */
+  repeat_order_number?: string | null;
+  /** That order's `created_at`, for the same reason. */
+  repeat_ordered_at?: Date | null;
 }
 
 export interface ICart {
@@ -153,6 +170,22 @@ const CartItemSchema = new Schema<ICartItem>({
   },
   negotiation_lock_ref: {
     type: String,
+    default: null
+  },
+
+  // Returning-customer price — see ICartItem. All three null on an ordinary line, and written
+  // back as explicit nulls when a line stops qualifying, for the reason given above.
+  repeat_of_order_id: {
+    type: Schema.Types.ObjectId,
+    ref: MODELS.ORDER,
+    default: null
+  },
+  repeat_order_number: {
+    type: String,
+    default: null
+  },
+  repeat_ordered_at: {
+    type: Date,
     default: null
   },
 }, { _id: false });

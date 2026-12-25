@@ -61,13 +61,19 @@ Returns the current cart. If the customer has no cart yet, returns an empty cart
         "productType": "physical",
         "quantity": 2,
         "price": 7500,
-        "currency": "XAF"
+        "currency": "XAF",
+        "priceSource": "listed"
       }
     ],
     "totalItems": 2
   }
 }
 ```
+
+**`priceSource`** (added 2026-12-24, always present) says where `price` came from:
+`"listed"` (the shelf price), `"negotiated"` (haggled in chat — see below) or `"repeat"` (the
+customer's previous price — see [Returning-customer price](#returning-customer-price)). A line is
+never both `negotiated` and `repeat`.
 
 An empty cart returns `{ "userId": "...", "items": [], "totalItems": 0 }` (no `cartId`/`productType`).
 
@@ -607,3 +613,70 @@ checkout**: the window is re-read as it stands at that moment. Handle the five c
 calls.
 
 See [Customer → Orders](orders.md) for the checkout side.
+
+---
+
+## Returning-customer price
+
+*Added 2026-12-24 (REPEAT-PURCHASE-PRICE-PLAN D-2 … D-5). Additive: no existing field changed.*
+
+A customer who bought a variant in the last **14 days** gets the **unit price they paid** again,
+automatically, on any add — `POST /items`, the merge, the chat, the Mini App — for any quantity, as
+long as the shop's current minimum still allows it. Nothing is presented and nothing is spent: the
+server decides from the customer's own orders (cancelled, refunded and returned orders do not
+count; the most recent purchase wins). If the listed price is now lower, the line simply takes the
+listed price.
+
+Such a line carries `priceSource: "repeat"` and a `repeatOf` object:
+
+```json
+{
+  "variantId": "507f1f77bcf86cd799439077",
+  "quantity": 2,
+  "price": 70000,
+  "currency": "XAF",
+  "priceSource": "repeat",
+  "repeatOf": { "orderNumber": "ORD-2026-000039", "orderedAt": "2026-12-24T12:42:10.000Z" }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `priceSource` | `"repeat"` | `price` is the customer's previous price. Label it *"same price as last time"*. |
+| `repeatOf.orderNumber` | string \| null | The earlier order the price came from. |
+| `repeatOf.orderedAt` | ISO date \| null | When it was placed. |
+
+`repeatOf` is **omitted entirely** on every other line.
+
+**It is re-checked on every read.** `GET /api/customer/cart` (and every bot and Mini App read)
+re-judges each `repeat` line: if it no longer qualifies — the shop raised its minimum, the earlier
+order was cancelled or refunded, the 14 days ran out — the line comes back at the **listed price**
+with `priceSource: "listed"` and no `repeatOf`. So the basket always shows the number checkout will
+charge.
+
+**A presented lock wins, unless the previous price is lower.** An add with `negotiationLockRef`
+whose agreed price is *above* the customer's previous price is priced as a `repeat` line and the
+lock is not attached (it stays unspent).
+
+### At checkout — `409 REPEAT_PRICE_NO_LONGER_AVAILABLE`
+
+[`POST /api/customer/orders/checkout`](orders.md#post-apicustomerorderscheckout) re-checks every
+`repeat` line inside the checkout transaction. If the price stopped qualifying between the last
+read and the checkout, the **whole checkout is refused** — nothing is ordered, no stock is held, no
+lock is spent — rather than charging a different number:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "REPEAT_PRICE_NO_LONGER_AVAILABLE",
+    "message": "The price you paid last time no longer applies to this item",
+    "statusCode": 409,
+    "category": "conflict",
+    "details": { "variantId": "507f1f77bcf86cd799439077", "previousPrice": 70000, "currentPrice": 78000 }
+  }
+}
+```
+
+The line has already been re-priced when you receive this: **re-read the cart, show the customer
+the new total, and let them check out again.** Never retry the checkout blindly.

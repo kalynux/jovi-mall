@@ -825,6 +825,20 @@ const CODE_COPY: Partial<Record<ErrorCode, Copy>> = Object.freeze({
         ar: 'الدفع بالبطاقة غير متاح حاليًا، لكن يمكنك الدفع عبر المحفظة المحمولة (MTN أو Orange).',
     },
     /**
+     * REPEAT-PURCHASE-PRICE D-5. The price this customer paid last time stopped applying between
+     * the basket and checkout (the shop raised its minimum, the earlier order was refunded, or the
+     * 14 days ran out). Nothing was ordered and the basket line now shows the listed price, which
+     * is why the sentence ends on "have a look before you pay" and the recovery button is the
+     * basket. It names no reason: the customer is never told the shop's minimum.
+     */
+    [ERROR_CODES.REPEAT_PRICE_NO_LONGER_AVAILABLE]: {
+        en: "Just so you know, the price from last time doesn't apply any more, so it's back to the shop's current price. I've updated your basket. Have a look before you pay.",
+        fr: "Petite précision : le prix de la dernière fois ne s'applique plus, c'est donc le prix actuel de la boutique. J'ai mis votre panier à jour, jetez-y un œil avant de payer.",
+        pt: 'Só para saber: o preço da última vez já não se aplica, por isso volta ao preço atual da loja. Atualizei o seu cesto. Dê uma vista de olhos antes de pagar.',
+        es: 'Para que lo sepas: el precio de la última vez ya no se aplica, así que vuelve al precio actual de la tienda. He actualizado tu carrito. Échale un vistazo antes de pagar.',
+        ar: 'للعلم فقط: السعر الذي دفعته في المرة الماضية لم يعد ساريًا، لذا عاد إلى السعر الحالي للمتجر. لقد حدّثت سلتك، ألقِ نظرة عليها قبل الدفع.',
+    },
+    /**
      * ⚠ **Most often a SECOND tap on Place order**, after the first one placed the order and the
      * basket emptied with it (`confirmCheckoutTap`). Without a sentence of its own it answered
      * "That does not look right. Could you send it again?" — inviting a customer who had just

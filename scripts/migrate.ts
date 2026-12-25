@@ -416,6 +416,15 @@ export const MIGRATIONS: Migration[] = [
         dryRun: true,
         note: "EVERY INBOX READS THE WHOLE BUSINESS'S HISTORY — once staff copies sit beside the owner's rows, the list, the unread count and mark-all-read filter on recipientMemberId with no index",
     },
+    // REPEAT-PURCHASE-PRICE-PLAN D-12 (2026-12-24). One non-unique multikey index on orders
+    // and no data. Named, above the catch-all, so the index behind the repeat-price lookup —
+    // run on every cart add — is visible in `migrate:status` by name, and runs BEFORE the deploy.
+    {
+        name: 'migrate:repeat-price-index',
+        file: 'scripts/migrate-repeat-price-index.ts',
+        dryRun: true,
+        note: "EVERY CART ADD READS THE CUSTOMER'S WHOLE ORDER HISTORY — the returning-customer price looks up this customer's latest order carrying the variant, and without order_customer_item_variant that is a scan of all their orders with the items filtered in memory",
+    },
     // ── The catch-all, and it must stay LAST of all ──────────────────────────
     // Every row above builds a named handful somebody reasoned about. This one builds
     // everything the SCHEMAS declare that the database does not have — ~350 indexes on a

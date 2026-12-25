@@ -39,6 +39,9 @@ import { PriceResolverService } from '../../src/modules/catalog/domain/services/
 import { publicDisplayPrice } from '../../src/modules/catalog/read-models/public-display-price';
 import { ERROR_CODES } from '../../src/core/error-codes';
 import { DEFAULT_ERROR_MESSAGES, GENERIC_ERROR_MESSAGE, AppError } from '../../src/core/errors';
+import { Types } from 'mongoose';
+import { bargainLineOf } from '../../src/modules/earnings/services/earnings-split.service';
+import type { IOrderItem } from '../../src/modules/orders/order.model';
 
 // The console bridge swallows a harness's own output once logging initialises;
 // every sibling suite captures the originals for the same reason.
@@ -611,6 +614,57 @@ async function main(): Promise<void> {
   assert('a line of a NON-bargainable variant (no floor) pays nothing', () => {
     const ordinary = computeNegotiatedLineSplit(line(48_000, null, 2));
     return ordinary.uplift === 0 && ordinary.aiMargin === 0 && ordinary.vendorGross === 96_000;
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  originalConsole.log('\n▶ 5d. A returning-customer line pays the bargain fee like any other sale (REPEAT-PURCHASE-PRICE D-6)');
+
+  /**
+   * A repeat line is an ordinary order line: `price` is what the customer paid
+   * last time, `floor_price_snapshot` is the floor AT THIS checkout, and
+   * `negotiated_unit_price` is null. `bargainLineOf` reads price + floor only,
+   * so the fee is 30% × (price − floor) × qty with no special case — which is
+   * the point: the marker must not be a way round the fee.
+   */
+  const repeatItem = {
+    price: 70_000,
+    floor_price_snapshot: 60_000,
+    quantity: 2,
+    negotiated_unit_price: null,
+    repeat_of_order_id: new Types.ObjectId(),
+  } as unknown as IOrderItem;
+
+  assert('a repeat line pays 30% × (price − floor snapshot) × qty', () => {
+    const split = computeNegotiatedLineSplit(bargainLineOf(repeatItem));
+    return split.uplift === 20_000
+      && split.aiMargin === Math.floor((20_000 * PERCENT) / 100)
+      && split.aiMargin === 6_000;
+  });
+
+  assert('the repeat marker changes nothing: same line WITHOUT the marker pays the same fee', () => {
+    const unmarked = { ...repeatItem, repeat_of_order_id: null } as unknown as IOrderItem;
+    return computeOrderAiMargin([bargainLineOf(repeatItem)])
+      === computeOrderAiMargin([bargainLineOf(unmarked)]);
+  });
+
+  assert('an order with a repeat line reconciles: gross = aiMargin + commission + vendorNet + delivery', () => {
+    const ordinaryItem = { price: 45_000, floor_price_snapshot: null, quantity: 1 } as unknown as IOrderItem;
+    const lines = [repeatItem, ordinaryItem].map(bargainLineOf);
+    const gross = lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
+    const aiMargin = computeOrderAiMargin(lines);
+    const vendorGross = gross - aiMargin;
+    const commission = Math.floor((vendorGross * 10) / 100);
+    const deliveryTotal = 1_500;
+    const vendorNet = vendorGross - commission - deliveryTotal;
+    return gross === 185_000
+      && aiMargin === 6_000
+      && vendorGross >= computeVendorFloorTotal(lines)
+      && aiMargin + commission + vendorNet + deliveryTotal === gross;
+  });
+
+  assert('the earnings split never mentions the repeat marker (no special case, no gate)', () => {
+    const src = stripComments(read('modules/earnings/services/earnings-split.service.ts'));
+    return !src.includes('repeat_of_order_id');
   });
 
   // Every refusal must survive the Phase-16 boundary filter, or the chat cannot

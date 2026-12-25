@@ -3,6 +3,7 @@ import { ProductRepositoryMongo } from '../../catalog/repositories/mongo/product
 import { VariantRepositoryMongo } from '../../catalog/repositories/mongo/variant.repository.mongo';
 import { PriceResolverService } from '../../catalog/domain/services/pricing-inventory/PriceResolverService';
 import { CartModel, ICart, ICartItem } from '../models/cart.model';
+import { getRepeatPriceSource, RepeatPriceAnswer } from '../domain/ports/repeat-price.port';
 import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
 
@@ -50,6 +51,19 @@ export interface CartResponse {
     negotiatedUnitPrice?: number;
     /** The lock this line will spend at checkout. The customer's own handle. */
     negotiationLockRef?: string;
+
+    /**
+     * Where `price` came from (REPEAT-PURCHASE-PRICE-PLAN D-3). Always present; additive.
+     *
+     *   `listed`     — the shelf price, or a snapshot of it (the ordinary line);
+     *   `negotiated` — a haggled price backed by a lock (`negotiatedUnitPrice` is set);
+     *   `repeat`     — the customer's PREVIOUS price for this variant (`repeatOf` is set).
+     *
+     * A line is never both negotiated and repeat (D-4: the add takes the lower and keeps one).
+     */
+    priceSource: CartPriceSource;
+    /** Present only on a `repeat` line: the earlier order the price was taken from. */
+    repeatOf?: { orderNumber: string | null; orderedAt: Date | null };
   }>;
   totalItems: number;
 }
@@ -94,6 +108,20 @@ export interface CartMergeDropped {
   | 'SERVICE_NOT_ALLOWED'
   | 'SERVER_CART_KEPT';
 }
+
+/** See `CartResponse.items[].priceSource`. */
+export type CartPriceSource = 'listed' | 'negotiated' | 'repeat';
+
+/** The one derivation of a line's price source, shared by the response and the checkout. */
+export function cartPriceSourceOf(
+  item: Pick<ICartItem, 'negotiated_unit_price' | 'repeat_of_order_id'>,
+): CartPriceSource {
+  if (item.negotiated_unit_price != null) return 'negotiated';
+  if (item.repeat_of_order_id) return 'repeat';
+  return 'listed';
+}
+
+type RepeatEntitlement = Extract<RepeatPriceAnswer, { kind: 'repeat' }>;
 
 export class CartService {
   private productRepository: ProductRepositoryMongo;
@@ -187,10 +215,27 @@ export class CartService {
       throw createAppError(ERROR_CODES.CART_DIGITAL_QUANTITY_MUST_BE_ONE, 400, 'Digital products can only be purchased with quantity of 1.');
     }
 
+    const negotiated = resolvedPrice.negotiated ?? null;
+
+    /**
+     * The returning-customer price (REPEAT-PURCHASE-PRICE-PLAN D-3 / O-11): asked on EVERY add,
+     * so every door — the chat tap, `cart_add_item`, the Mini App, `POST /api/cart` — gets it
+     * from this one method with no per-door code.
+     *
+     * D-4 precedence, and why a line never ends up BOTH: a presented lock is an explicit deal
+     * and wins, unless the customer's previous price is LOWER, in which case the line is priced
+     * as a repeat line and the lock is simply not attached (it stays unspent — nothing is lost).
+     * Without a lock, `resolvedPrice.unitPrice` is the listed price and the rule already
+     * guarantees `previous < listed`; the comparison is kept anyway so the two prices are
+     * compared in ONE place whichever way the add came in.
+     */
+    const repeat = await this.repeatAnswerFor(userId, variantId);
+    const repeatPrice: RepeatEntitlement | null =
+      repeat.kind === 'repeat' && repeat.unitPrice < resolvedPrice.unitPrice ? repeat : null;
+    const lock = repeatPrice ? null : negotiated;
+
     // 4. Load existing cart
     let cart = await CartModel.findOne({ userId });
-
-    const negotiated = resolvedPrice.negotiated ?? null;
 
     // 5. If cart exists, validate type consistency
     if (cart && cart.items.length > 0) {
@@ -240,6 +285,7 @@ export class CartService {
 
     if (existingItemIndex !== -1) {
       // Variant already in cart
+      const existing = cart.items[existingItemIndex];
       if (product.type === 'digital' && !negotiated) {
         // Digital: quantity remains 1, no change
         // Just return current cart
@@ -264,14 +310,38 @@ export class CartService {
          * unreachable for a digital line: the one-digital guard above refused the
          * re-add first, so a won bargain on it stayed at the shelf price.
          */
-        cart.items[existingItemIndex].quantity = quantity;
-        cart.items[existingItemIndex].price = resolvedPrice.unitPrice;
-        cart.items[existingItemIndex].negotiated_unit_price = resolvedPrice.unitPrice;
-        cart.items[existingItemIndex].floor_price_snapshot = negotiated.floorPrice;
-        cart.items[existingItemIndex].negotiation_lock_ref = negotiated.lockRef;
+        existing.quantity = quantity;
+        if (lock) {
+          existing.price = resolvedPrice.unitPrice;
+          existing.negotiated_unit_price = resolvedPrice.unitPrice;
+          existing.floor_price_snapshot = lock.floorPrice;
+          existing.negotiation_lock_ref = lock.lockRef;
+          this.clearRepeatPrice(existing);
+        } else {
+          // D-4: the customer's previous price is below the lock's — it wins, the lock stays unspent.
+          this.dropNegotiatedPrice(existing);
+          this.markRepeatPrice(existing, repeatPrice!);
+        }
       } else {
-        // Physical: increment quantity
-        cart.items[existingItemIndex].quantity += quantity;
+        // Physical: increment quantity. A repeat price holds for ANY quantity (story 7), so
+        // unlike a lock nothing about the increment breaks it.
+        existing.quantity += quantity;
+
+        /**
+         * The returning-customer price on an increment — the one way an ordinary re-add now
+         * touches `price`. A line already MARKED is re-judged exactly as a cart read re-judges it
+         * (still a repeat → its price; not any more → the listed price, marker cleared). An
+         * unmarked line takes the repeat price only if it is LOWER than the snapshot it holds, so
+         * an increment can never raise what the customer was already quoted. A negotiated line
+         * is left alone: its lock is the explicit deal.
+         */
+        if (!existing.negotiation_lock_ref) {
+          if (existing.repeat_of_order_id) {
+            this.applyRepeatAnswer(existing, repeat, resolvedPrice.unitPrice);
+          } else if (repeatPrice && repeatPrice.unitPrice < existing.price) {
+            this.markRepeatPrice(existing, repeatPrice);
+          }
+        }
       }
     } else {
       // Add new item with comprehensive snapshot (VARIANT-FIRST)
@@ -292,11 +362,12 @@ export class CartService {
         // every existing reader — the quote, the totals, the order build — is
         // right with no edit; the three fields beside it are the provenance.
         quantity,
-        price: resolvedPrice.unitPrice,
+        price: repeatPrice ? repeatPrice.unitPrice : resolvedPrice.unitPrice,
         currency,
-        negotiated_unit_price: negotiated ? resolvedPrice.unitPrice : null,
-        floor_price_snapshot: negotiated ? negotiated.floorPrice : null,
-        negotiation_lock_ref: negotiated ? negotiated.lockRef : null,
+        negotiated_unit_price: lock ? resolvedPrice.unitPrice : null,
+        floor_price_snapshot: lock ? lock.floorPrice : null,
+        negotiation_lock_ref: lock ? lock.lockRef : null,
+        ...this.repeatFields(repeatPrice),
       });
     }
 
@@ -343,6 +414,9 @@ export class CartService {
    * silent overcharge — or undercharge — the binding exists to prevent. The lock is not
    * consumed (that happens at order creation), so the customer can re-add at the agreed
    * quantity and get their price back.
+   *
+   * A RETURNING-CUSTOMER price is NOT dropped: it holds for any quantity (REPEAT-PURCHASE-PRICE
+   * story 7), and the next cart read and the checkout re-judge it anyway.
    */
   async setItemQuantity(
     userId: string,
@@ -406,6 +480,126 @@ export class CartService {
     item.negotiated_unit_price = null;
     item.floor_price_snapshot = null;
     item.negotiation_lock_ref = null;
+  }
+
+  // ── The returning-customer price (REPEAT-PURCHASE-PRICE-PLAN D-2 … D-5) ──────
+
+  /**
+   * Ask the port. A source that THROWS (a database hiccup on the order lookup) is answered as
+   * `none` — the listed price — rather than failing the add or the read: the listed price is
+   * the safe direction (the port's header), and the checkout recheck, which does NOT go
+   * through here, still binds.
+   */
+  private async repeatAnswerFor(customerId: string, variantId: string): Promise<RepeatPriceAnswer> {
+    try {
+      return await getRepeatPriceSource().repeatPriceFor(customerId, variantId);
+    } catch (error) {
+      console.error('[CartService] repeat-price lookup failed; pricing at the listed price:', error);
+      return { kind: 'none' };
+    }
+  }
+
+  private repeatFields(entitlement: RepeatEntitlement | null): Pick<
+    ICartItem, 'repeat_of_order_id' | 'repeat_order_number' | 'repeat_ordered_at'
+  > {
+    return {
+      repeat_of_order_id: entitlement ? new Types.ObjectId(entitlement.fromOrderId) : null,
+      repeat_order_number: entitlement ? entitlement.orderNumber : null,
+      repeat_ordered_at: entitlement ? entitlement.orderedAt : null,
+    };
+  }
+
+  private markRepeatPrice(item: ICartItem, entitlement: RepeatEntitlement): void {
+    item.price = entitlement.unitPrice;
+    Object.assign(item, this.repeatFields(entitlement));
+  }
+
+  /** Explicit nulls, for the reason `dropNegotiatedPrice` gives. */
+  private clearRepeatPrice(item: ICartItem): void {
+    Object.assign(item, this.repeatFields(null));
+  }
+
+  /**
+   * Re-judge a MARKED line against a fresh answer. Returns whether anything changed.
+   *
+   *   `repeat`      → keep it, at the answer's price and order (a newer purchase may have
+   *                   replaced the one it was first priced from — O-8);
+   *   anything else → the listed price, marker cleared (story 20).
+   *
+   * `listed === null` means the listed price could not be read (the variant left the
+   * catalogue). The line is then left exactly as it is, still marked: the checkout recheck
+   * refuses it, and the catalogue's own refusal is the more accurate thing to tell the customer.
+   */
+  private applyRepeatAnswer(item: ICartItem, answer: RepeatPriceAnswer, listed: number | null): boolean {
+    if (answer.kind === 'repeat') {
+      const changed = item.price !== answer.unitPrice
+        || item.repeat_of_order_id?.toString() !== answer.fromOrderId
+        || item.repeat_order_number !== answer.orderNumber;
+      this.markRepeatPrice(item, answer);
+      return changed;
+    }
+    const price = answer.kind === 'listed_is_lower' ? answer.listedPrice : listed;
+    if (price === null) return false;
+    item.price = price;
+    this.clearRepeatPrice(item);
+    return true;
+  }
+
+  /** The listed price of a line now — `PriceResolverService` with no lock — or null if unsellable. */
+  private async listedPriceOf(item: ICartItem): Promise<number | null> {
+    try {
+      const resolved = await this.priceResolverService.execute({
+        productId: item.productId.toString(),
+        variantId: item.variantId.toString(),
+        vendorId: item.vendorId.toString(),
+        quantity: item.quantity,
+      });
+      return resolved.unitPrice;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Every cart read re-judges the lines priced from an earlier order (D-2), and ONLY those:
+   * an ordinary or negotiated line costs nothing here, so a basket with no marked line pays one
+   * array scan. A marked line costs one port call (the indexed order lookup plus the variant
+   * and product reads) and, only when it stops qualifying with no listed price in the answer,
+   * one price resolution.
+   *
+   * ⚠ Persisting is BEST-EFFORT. A read that fails to write back (a concurrent edit of the same
+   * cart raising a VersionError) still returns the re-judged numbers; the stored line stays
+   * marked, and the checkout recheck — inside the order transaction — is what binds.
+   */
+  private async reevaluateRepeatLines(cart: InstanceType<typeof CartModel>): Promise<void> {
+    const marked = cart.items.filter((item) => item.repeat_of_order_id);
+    if (marked.length === 0) return;
+
+    const results = await Promise.all(marked.map(async (item) => {
+      const answer = await this.repeatAnswerFor(cart.userId, item.variantId.toString());
+      const listed = answer.kind === 'repeat' || answer.kind === 'listed_is_lower'
+        ? null
+        : await this.listedPriceOf(item);
+      return this.applyRepeatAnswer(item, answer, listed);
+    }));
+
+    if (!results.some(Boolean)) return;
+    try {
+      await cart.save();
+    } catch (error) {
+      console.error('[CartService] could not persist re-judged repeat prices:', error);
+    }
+  }
+
+  /**
+   * Re-judge and PERSIST this customer's marked lines now. Called by the checkout after it has
+   * refused a line with `REPEAT_PRICE_NO_LONGER_AVAILABLE` (D-5), OUTSIDE the aborted order
+   * transaction — a write inside it would roll back with the order — so the very next cart read
+   * shows the customer the number before they try again.
+   */
+  async repriceRepeatLines(userId: string): Promise<void> {
+    const cart = await CartModel.findOne({ userId });
+    if (cart) await this.reevaluateRepeatLines(cart);
   }
 
   /**
@@ -596,6 +790,9 @@ export class CartService {
           cart.items[existingIndex].quantity += quantity;
         }
       } else {
+        const repeat = await this.repeatAnswerFor(userId, line.variantId);
+        const repeatPrice: RepeatEntitlement | null =
+          repeat.kind === 'repeat' && repeat.unitPrice < unitPrice ? repeat : null;
         cart.items.push({
           variantId: new Types.ObjectId(line.variantId),
           sku: variant.sku,
@@ -608,11 +805,14 @@ export class CartService {
           quantity,
           // Priced NOW, not from whatever the anonymous cart carried. A localStorage cart
           // is client-controlled data: trusting its price would let anyone name their own.
-          price: unitPrice,
+          // …including the returning-customer price (O-11, every door): it is the SERVER's
+          // answer about this customer's own orders, never something the incoming line says.
+          price: repeatPrice ? repeatPrice.unitPrice : unitPrice,
           currency: 'XAF',
           negotiated_unit_price: null,
           floor_price_snapshot: null,
           negotiation_lock_ref: null,
+          ...this.repeatFields(repeatPrice),
         });
         cart.productType = product.type as 'physical' | 'digital';
       }
@@ -629,10 +829,22 @@ export class CartService {
 
   /**
    * Gets user's cart.
+   *
+   * Every read RE-JUDGES the lines priced at the customer's previous price
+   * (REPEAT-PURCHASE-PRICE-PLAN D-2) — see `reevaluateRepeatLines` for what that costs.
+   *
+   * ⚠ `reevaluateRepeatPrices: false` is for ONE caller: `OrderService.createOrdersFromCart`.
+   * Checkout must see the line as the customer last saw it, so a line that stopped qualifying
+   * is REFUSED inside the order transaction (D-5) rather than silently re-priced here a moment
+   * before the charge. Every display read — the basket, the quote, the bot — keeps the default.
+   *
    * @param userId - User ID
    * @returns Cart contents
    */
-  async getCart(userId: string): Promise<CartResponse> {
+  async getCart(
+    userId: string,
+    options: { reevaluateRepeatPrices?: boolean } = {},
+  ): Promise<CartResponse> {
     const cart = await CartModel.findOne({ userId });
 
     if (!cart) {
@@ -642,6 +854,10 @@ export class CartService {
         items: [],
         totalItems: 0,
       };
+    }
+
+    if (options.reevaluateRepeatPrices !== false) {
+      await this.reevaluateRepeatLines(cart);
     }
 
     return this.formatCartResponse(cart);
@@ -715,6 +931,12 @@ export class CartService {
           ? { negotiatedUnitPrice: item.negotiated_unit_price }
           : {}),
         ...(item.negotiation_lock_ref ? { negotiationLockRef: item.negotiation_lock_ref } : {}),
+        // The earlier order's id stays server-side: the checkout re-reads it from its own
+        // in-transaction verdict, and a customer needs the number and the date, not an id.
+        priceSource: cartPriceSourceOf(item),
+        ...(item.repeat_of_order_id
+          ? { repeatOf: { orderNumber: item.repeat_order_number ?? null, orderedAt: item.repeat_ordered_at ?? null } }
+          : {}),
       })),
       totalItems: cart.items.reduce((sum, item) => sum + item.quantity, 0),
     };

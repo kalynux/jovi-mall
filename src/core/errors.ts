@@ -715,6 +715,7 @@ export const DEFAULT_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = Object
     [ERROR_CODES.NEGOTIATION_LOCK_CONSUMED]: 'That agreed price has already been used on an order',
     [ERROR_CODES.NEGOTIATION_LOCK_VARIANT_MISMATCH]: 'That agreed price was for a different item or quantity',
     [ERROR_CODES.NEGOTIATION_LOCK_WINDOW_MOVED]: 'The seller has changed this price since it was agreed',
+    [ERROR_CODES.REPEAT_PRICE_NO_LONGER_AVAILABLE]: 'The price you paid last time no longer applies to this item',
     [ERROR_CODES.NEGOTIATION_SESSION_NOT_FOUND]: 'No negotiation session was found for this line',
     [ERROR_CODES.NEGOTIATION_SESSION_EXPIRED]: 'This negotiation has expired',
     [ERROR_CODES.NEGOTIATION_SESSION_CLOSED]: 'This negotiation is already closed',

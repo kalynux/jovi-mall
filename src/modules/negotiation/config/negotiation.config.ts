@@ -69,4 +69,23 @@ export const NEGOTIATION_CONFIG = {
      * lock the cart refuses for a reason nobody could see.
      */
     DEFAULT_CURRENCY: process.env.NEGOTIATION_DEFAULT_CURRENCY || 'XAF',
+
+    /**
+     * How long a returning customer keeps the price they last paid, in days from the earlier
+     * order (REPEAT-PURCHASE-PRICE-PLAN O-4). Judged by `domain/repeat-price.rule.ts`; the
+     * boundary instant is inside the window.
+     *
+     * Unlike `LOCK_TTL_MINUTES` this is not a credential's lifetime — nothing is spent — so a
+     * long value strands nobody. The vendor's protection is the floor check, which runs on
+     * every verdict whatever this says.
+     */
+    REPEAT_PRICE_WINDOW_DAYS: intEnv('REPEAT_PRICE_WINDOW_DAYS', 14),
+
+    /**
+     * Past the window, how long the earlier purchase is still REPORTED (as `lapsed`) rather
+     * than forgotten, in days from the earlier order. Exists so an expired entitlement never
+     * renders like one that never existed (plan D-1). Beyond it the verdict is `none`. Also
+     * bounds the lookup, which reads no order older than this.
+     */
+    REPEAT_PRICE_LAPSED_HORIZON_DAYS: intEnv('REPEAT_PRICE_LAPSED_HORIZON_DAYS', 30),
 } as const;

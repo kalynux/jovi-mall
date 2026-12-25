@@ -1,7 +1,7 @@
 import { ERROR_CATEGORIES, ErrorCategory } from '../../../core/error-category';
 import { ERROR_CODES } from '../../../core/error-codes';
 import { maintenanceMessageFor } from './bot-error-copy';
-import { openSurfaceActionId, orderActionId } from './bot-action-id';
+import { cartViewActionId, openSurfaceActionId, orderActionId } from './bot-action-id';
 import { botChrome } from './bot-chrome-copy';
 import { BotReplyOption } from './channel-reply';
 import { supportFormActionId } from './bot-ticket-actions';
@@ -78,6 +78,11 @@ function ordersAction(language: string | null): BotReplyOption {
 
 function helpAction(language: string | null): BotReplyOption {
     return { id: supportFormActionId(), label: botChrome('getHelpButton', language) };
+}
+
+/** The basket itself, the same `cart:` tap the "added to your basket" buttons carry. */
+function basketAction(language: string | null): BotReplyOption {
+    return { id: cartViewActionId(), label: botChrome('viewCartButton', language) };
 }
 
 /**
@@ -186,6 +191,13 @@ const CODE_ACTIONS: Readonly<
      * the token is unreadable by definition, so we cannot tell which.
      */
     [ERROR_CODES.BOT_ACTION_TOKEN_UNKNOWN]: (l) => [browseAction(l), ordersAction(l)],
+    /**
+     * REPEAT-PURCHASE-PRICE D-5. Checkout refused because the returning-customer price stopped
+     * applying, and the basket line was re-priced to the listed price straight after. The
+     * remedy is to LOOK at the basket before paying, so that is the button. `conflict` would
+     * offer nothing.
+     */
+    [ERROR_CODES.REPEAT_PRICE_NO_LONGER_AVAILABLE]: (l) => [basketAction(l)],
     /**
      * ⛔ Deliberately NO button, matching its copy's own reasoning.
      *

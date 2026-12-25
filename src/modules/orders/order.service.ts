@@ -7,6 +7,7 @@ import { CustomerModel } from '../customers/customer.model';
 import { IGeoAddress, GeoAddressInput, toGeoAddress } from '../../core/types/geo-address.types';
 import { canonicalizeAddressRegion } from '../../core/validation/address-country.helper';
 import { CartService, CartResponse } from '../cart/services/cart.service';
+import { getRepeatPriceSource } from '../cart/domain/ports/repeat-price.port';
 import { transactionManager } from '../../core/database/transaction.manager';
 import { ShipmentRepository } from '../shipments/shipment.repository';
 import { IShipment, ShipmentModel, ShipmentStatus } from '../shipments/shipment.model';
@@ -17,7 +18,7 @@ import { TimelineActorType } from './order-timeline.model';
 import { VendorRepository } from '../vendors/vendor.repository';
 import { VendorSettingsRepository } from '../vendors/repositories/vendor-settings.repository';
 import { OrderNumberGenerator } from './utils/order-number-generator';
-import { createAppError } from '../../core/errors';
+import { AppError, createAppError } from '../../core/errors';
 import { ERROR_CODES } from '../../core/error-codes';
 import { ProductRepositoryMongo } from '../catalog/repositories/mongo/product.repository.mongo';
 import { VariantRepositoryMongo } from '../catalog/repositories/mongo/variant.repository.mongo';
@@ -733,8 +734,13 @@ export class OrderService {
       );
     }
 
-    // 1. VALIDATION PHASE: Fetch and validate cart
-    const cart = await this.cartService.getCart(customerId);
+    // 1. VALIDATION PHASE: Fetch and validate cart.
+    //
+    // ⚠ AS STORED — the one read that skips the repeat-price re-judgement (REPEAT-PURCHASE-PRICE
+    // D-5). A line priced at the customer's previous price is re-checked INSIDE the transaction
+    // below and REFUSED if it no longer holds; re-pricing it here would charge a number the
+    // customer never saw.
+    const cart = await this.cartService.getCart(customerId, { reevaluateRepeatPrices: false });
 
     if (!cart || cart.items.length === 0) {
       throw createAppError(ERROR_CODES.ORDER_CART_EMPTY, 400, 'Cannot create order from empty cart');
@@ -848,7 +854,7 @@ export class OrderService {
     }
 
     // 3. CREATE ALL ORDERS ATOMICALLY (one per vendor).
-    const { orders, shipments } = await transactionManager.runInTransaction(async (session) => {
+    const { orders, shipments } = await this.withRepeatPriceRefusalRepricing(customerId, () => transactionManager.runInTransaction(async (session) => {
       /**
        * Hold the stock FIRST, inside this transaction.
        *
@@ -917,7 +923,7 @@ export class OrderService {
       }
 
       return { orders: createdOrders, shipments: createdShipments };
-    });
+    }));
 
     // 4. POST-COMMIT SIDE EFFECTS: emit events + sync vendor↔customer, per order.
     //    Done after commit so a rollback never emits phantom events.
@@ -1071,6 +1077,89 @@ export class OrderService {
   }
 
   /**
+   * Re-judge every line priced at the customer's PREVIOUS price, inside the order transaction,
+   * and return what each is worth — keyed by `variantId`, like `resolveNegotiatedLines`
+   * (REPEAT-PURCHASE-PRICE-PLAN D-5).
+   *
+   * ── It refuses; it never re-prices ──────────────────────────────────────────
+   *
+   * A line passes only if the verdict, taken against the same snapshot the order is written
+   * from (`session`), is still `repeat` AT THE PRICE THE LINE CARRIES. Anything else — the
+   * vendor raised the minimum, the earlier order was cancelled or refunded, the 14 days ran out,
+   * or a newer purchase now sets a DIFFERENT previous price — throws
+   * `REPEAT_PRICE_NO_LONGER_AVAILABLE` (409) with both numbers, and the whole checkout rolls
+   * back with it. Charging the new number instead would charge something the customer never saw
+   * ("a quote that disagrees with the charge is worse than no quote", below); the line is
+   * re-priced AFTER the abort by `withRepeatPriceRefusalRepricing`, so the next read shows it.
+   *
+   * `currentPrice` is what the line costs now: the new previous price, or the listed one. When
+   * the listed price itself cannot be resolved (the variant left the catalogue) the resolver's
+   * own catalogue refusal propagates instead — that is the more accurate thing to say.
+   *
+   * The returned `fromOrderId` comes from THIS verdict, never the cart's snapshot, for the same
+   * reason the lock's floor comes from its consume verdict: it is the fact the sale was made on.
+   */
+  private async resolveRepeatLines(
+    customerId: string,
+    items: CartResponse['items'],
+    session: ClientSession,
+  ): Promise<Map<string, { unitPrice: number; fromOrderId: string }>> {
+    const resolved = new Map<string, { unitPrice: number; fromOrderId: string }>();
+
+    for (const item of items) {
+      if (item.priceSource !== 'repeat') continue;
+
+      const verdict = await getRepeatPriceSource().repeatPriceFor(customerId, item.variantId, { session });
+      if (verdict.kind === 'repeat' && verdict.unitPrice === item.price) {
+        resolved.set(item.variantId, { unitPrice: verdict.unitPrice, fromOrderId: verdict.fromOrderId });
+        continue;
+      }
+
+      const currentPrice = verdict.kind === 'repeat'
+        ? verdict.unitPrice
+        : verdict.kind === 'listed_is_lower'
+          ? verdict.listedPrice
+          : (await this.priceResolver.execute({
+            productId: item.productId,
+            variantId: item.variantId,
+            vendorId: item.vendorId,
+            quantity: item.quantity,
+          })).unitPrice;
+
+      throw createAppError(
+        ERROR_CODES.REPEAT_PRICE_NO_LONGER_AVAILABLE,
+        409,
+        undefined,
+        { variantId: item.variantId, previousPrice: item.price, currentPrice },
+      );
+    }
+
+    return resolved;
+  }
+
+  /**
+   * Run the checkout transaction; if it refused a returning-customer price, re-price the cart
+   * AFTER the abort (D-5) and re-throw.
+   *
+   * ⚠ Outside the transaction on purpose. The re-price is a cart write, and a write made inside
+   * the transaction that is being aborted rolls back with it — the customer would read the same
+   * stale price again and be refused again. Best-effort: if this write fails too, the next cart
+   * read re-judges the line anyway (`CartService.getCart`), so the refusal is never lost.
+   */
+  private async withRepeatPriceRefusalRepricing<T>(customerId: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof AppError && error.code === ERROR_CODES.REPEAT_PRICE_NO_LONGER_AVAILABLE) {
+        await this.cartService.repriceRepeatLines(customerId).catch((repriceError: unknown) => {
+          console.error('[OrderService] could not re-price the cart after a repeat-price refusal:', repriceError);
+        });
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Build and persist ONE single-vendor order (plus its shipments, for physical
    * orders) within the given transaction session. Extracted from the cart split
    * so each vendor group produces an independent order that then runs the normal
@@ -1101,6 +1190,9 @@ export class OrderService {
     // Spend the negotiation locks and re-validate their prices, inside this
     // transaction, BEFORE anything is totalled — see `resolveNegotiatedLines`.
     const negotiatedLines = await this.resolveNegotiatedLines(customerId, items, session);
+    // …and re-judge the returning-customer prices the same way, at the same moment (D-5). A
+    // refusal throws and rolls back the lock consumption above with everything else.
+    const repeatLines = await this.resolveRepeatLines(customerId, items, session);
 
     // Statement facts (2026-09-27): what the storefront displayed for each variant, and who the
     // customer was at checkout. Read once per vendor order; neither changes a total.
@@ -1161,6 +1253,14 @@ export class OrderService {
       price: unitPriceOf(cartItem),
       currency: cartItem.currency,
       negotiated_unit_price: negotiatedLines.get(cartItem.variantId)?.unitPrice ?? null,
+      // The earlier order a returning-customer price was taken from (D-6), from the IN-TRANSACTION
+      // verdict. `price` is that previous price — `resolveRepeatLines` proved it equals the
+      // cart's — and the line is not haggled, so `negotiated_unit_price` above stays null. The
+      // bargain fee needs nothing: it is keyed on `price` and `floor_price_snapshot`, written
+      // below exactly as on any un-haggled line of a bargainable variant.
+      repeat_of_order_id: repeatLines.has(cartItem.variantId)
+        ? new mongoose.Types.ObjectId(repeatLines.get(cartItem.variantId)!.fromOrderId)
+        : null,
       // The floor the bargain fee is measured from. A negotiated line keeps its verdict's
       // floor; any other line of a bargainable variant takes the vendor's minimum now. Null
       // only on a variant that is not bargainable — the one case with no fee at all.

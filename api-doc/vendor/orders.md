@@ -309,6 +309,14 @@ Body:
 >   say who paid and why (`shop_always` · `shop_threshold_met` · `shop_never` · `threshold_not_met` ·
 >   `cap_fallback` — a free-delivery order too small to carry its fee falls back to customer-paid
 >   instead of being refused). Your commission is always on the items only.
+> - **`items[].priceSource` and `items[].repeatOfOrderId` (added 2026-12-24, REPEAT-PURCHASE-PRICE-PLAN D-6)** —
+>   where the line's `price` came from. `"listed"`: the shelf price (including an un-haggled sale
+>   of a bargainable item at its listed price). `"negotiated"`: haggled in chat. `"repeat"`: a
+>   **returning customer** bought this item again within 14 days and got the price they paid last
+>   time, never below your current minimum — label it **"Returning-customer price"** (fr *« Prix
+>   client fidèle »*). `repeatOfOrderId` is that earlier order (one of yours), `null` on every
+>   other line. The money rules are unchanged: a repeat line pays the same bargain fee as any line
+>   sold above your minimum.
 
 **Error Responses**:
 - `404` – `ORDER_NOT_FOUND` – Order not found or does not belong to vendor

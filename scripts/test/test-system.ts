@@ -2025,8 +2025,11 @@ assert('MIGRATIONS covers every migrate:*/backfill:* binding, and every row has 
 // ⚠ 41 -> 42 with `migrate:team-notify-indexes` (TEAM-ACCOUNTS-PLAN WP-9, 2026-11-29): the two
 // recipient-inbox indexes on vendor/agency notifications. An index build, above the catch-all;
 // no data (an absent `recipientMemberId` reads as null — the owner).
-assert('all forty-two are registered — the count is the count on disk', () =>
-    MIGRATIONS.length === 42);
+// ⚠ 42 -> 43 with `migrate:repeat-price-index` (REPEAT-PURCHASE-PRICE-PLAN D-12, 2026-12-24): the
+// multikey { customer_id, items.variant_id, created_at } behind the repeat-purchase price lookup.
+// An index build, above the catch-all; no data.
+assert('all forty-three are registered — the count is the count on disk', () =>
+    MIGRATIONS.length === 43);
 
 // The catch-all is LAST, and unlike the general index-after-data rule below this is a
 // dependency on the OTHER INDEX MIGRATIONS: it builds only what the declared-vs-live diff

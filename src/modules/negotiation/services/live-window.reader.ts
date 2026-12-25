@@ -3,6 +3,9 @@ import { ClientSession } from 'mongoose';
 import { ProductRepositoryMongo } from '../../catalog/repositories/mongo/product.repository.mongo';
 import { VariantRepositoryMongo } from '../../catalog/repositories/mongo/variant.repository.mongo';
 import { isBargainEffective } from '../../catalog/domain/services/bargain-price.rule';
+import { publicDisplayPrice } from '../../catalog/read-models/public-display-price';
+import { Variant } from '../../catalog/repositories/mappers/variant.mapper';
+import { Product } from '../../catalog/repositories/mappers/product.mapper';
 import { NEGOTIATION_CONFIG } from '../config/negotiation.config';
 
 /**
@@ -25,6 +28,10 @@ import { NEGOTIATION_CONFIG } from '../config/negotiation.config';
  * window is exactly the drift the port between `catalog` and `negotiation`
  * exists to prevent one level up — the argument does not stop at the module
  * boundary.
+ *
+ * A third reader, `RepeatPriceService` (REPEAT-PURCHASE-PRICE-PLAN D-1), asks a wider question
+ * — floor and listed price on ANY variant, bargainable or not — through `readPricing`, which
+ * shares `loadSaleable` with `read` so the two cannot disagree about what "on sale" means.
  *
  * ── It reports a MISS; it does not decide what a miss means ─────────────────
  *
@@ -67,6 +74,35 @@ export type LiveWindowRead =
     | { ok: true; window: LiveWindow }
     | { ok: false; miss: LiveWindowMiss; productStatus?: string };
 
+/**
+ * The variant's two prices, for a caller that must answer bargainable AND fixed-price variants
+ * alike — the repeat-purchase price (REPEAT-PURCHASE-PRICE-PLAN D-1), which holds on any variant.
+ *
+ * `floor` is the vendor's minimum (`variant.price`) and `listed` is what the storefront displays
+ * (`publicDisplayPrice`: the ask on a bargainable variant, `variant.price` otherwise), so on a
+ * fixed-price variant the two are equal. ⚠ `floor` is server-side only, as everywhere here.
+ */
+export interface LivePricing {
+    floor: number;
+    listed: number;
+    bargainable: boolean;
+    productId: string;
+    vendorId: string;
+    currency: string;
+}
+
+/** Why a variant is not on sale. `LiveWindowMiss` minus `not_bargainable`. */
+export type SaleableMiss = Exclude<LiveWindowMiss, 'not_bargainable'>;
+
+/** As `LiveWindowRead`, but a fixed-price variant has pricing too. */
+export type LivePricingRead =
+    | { ok: true; pricing: LivePricing }
+    | { ok: false; miss: SaleableMiss; productStatus?: string };
+
+type SaleableRead =
+    | { ok: true; variant: Variant; product: Product }
+    | { ok: false; miss: SaleableMiss; productStatus?: string };
+
 export class LiveWindowReader {
     constructor(
         private readonly products = new ProductRepositoryMongo(),
@@ -86,15 +122,9 @@ export class LiveWindowReader {
         variantId: string,
         options?: { session?: ClientSession },
     ): Promise<LiveWindowRead> {
-        const variant = await this.variants.findById(variantId, options);
-        if (!variant) return { ok: false, miss: 'variant_not_found' };
-        if (variant.status !== 'active') return { ok: false, miss: 'variant_archived' };
-
-        const product = await this.products.findByIdUnscoped(variant.productId, options);
-        if (!product) return { ok: false, miss: 'product_not_found' };
-        if (product.status !== 'active') {
-            return { ok: false, miss: 'product_inactive', productStatus: product.status };
-        }
+        const saleable = await this.loadSaleable(variantId, options);
+        if (!saleable.ok) return saleable;
+        const { variant, product } = saleable;
 
         if (!isBargainEffective(product.vectorisationEnabled, variant.bargain)) {
             return { ok: false, miss: 'not_bargainable' };
@@ -114,6 +144,52 @@ export class LiveWindowReader {
                 currency: NEGOTIATION_CONFIG.DEFAULT_CURRENCY,
             },
         };
+    }
+
+    /**
+     * The variant's floor and listed price as they stand now, bargainable or not.
+     *
+     * Same reads and the same misses as `read`, through the same `loadSaleable`, so "on sale"
+     * cannot come to mean two things; `listed` is `publicDisplayPrice`, the one storefront
+     * rule, so it cannot drift from what the shopper is shown.
+     */
+    async readPricing(
+        variantId: string,
+        options?: { session?: ClientSession },
+    ): Promise<LivePricingRead> {
+        const saleable = await this.loadSaleable(variantId, options);
+        if (!saleable.ok) return saleable;
+        const { variant, product } = saleable;
+
+        return {
+            ok: true,
+            pricing: {
+                floor: variant.price,
+                listed: publicDisplayPrice(product.vectorisationEnabled, variant),
+                bargainable: isBargainEffective(product.vectorisationEnabled, variant.bargain),
+                productId: variant.productId,
+                vendorId: product.vendorId,
+                currency: NEGOTIATION_CONFIG.DEFAULT_CURRENCY,
+            },
+        };
+    }
+
+    /** The variant and its product, if both are on sale. Shared by both reads above. */
+    private async loadSaleable(
+        variantId: string,
+        options?: { session?: ClientSession },
+    ): Promise<SaleableRead> {
+        const variant = await this.variants.findById(variantId, options);
+        if (!variant) return { ok: false, miss: 'variant_not_found' };
+        if (variant.status !== 'active') return { ok: false, miss: 'variant_archived' };
+
+        const product = await this.products.findByIdUnscoped(variant.productId, options);
+        if (!product) return { ok: false, miss: 'product_not_found' };
+        if (product.status !== 'active') {
+            return { ok: false, miss: 'product_inactive', productStatus: product.status };
+        }
+
+        return { ok: true, variant, product };
     }
 }
 
