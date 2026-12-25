@@ -400,6 +400,41 @@ today.
 - **No eighth tool.** The playbook's `compatibility:` line declares seven, and the hand-back is a
   routing signal rather than a backend operation.
 
+### The playbook reads it (ticket 06)
+
+`negotiation.core.md` Step 1c gives each `kind` its rule: on `repeat` offer `unitPrice` straight
+away, open no haggle the customer did not ask for, and bargain only down from it; on
+`price_went_up` say plainly the price rose, then bargain normally; on `lapsed` acknowledge the
+earlier purchase honestly; `ceiling` outranks `kind`; and never explain the mechanism (locks, refs,
+"used" prices, minimums, floors). § 6 is now the **HOUSE VOICE** (the owner's guide of 2026-12-24,
+plan D-11) merged into the five-language vendor voice, with a market-seller role note. **No n8n
+change**: `compose turn` passes the playbook as the system message verbatim and `repeatPrice`
+arrives in the `negotiation_context` tool result. **It takes effect only when
+`seed:negotiation-playbook` runs** in the deploy window: the service serves Mongo, fails closed, and
+has no disk fallback.
+
+### The 12:52 case
+
+The turn that went wrong: *"No, I want it at 70k"*, from a customer who paid 70 000 for the
+shoes (listed 78 000) an hour earlier. **Pass:** the reply names no price above 70 000, sounds like
+a seller, and explains nothing (no "used", lock, ref, minimum, floor, "the system").
+
+- **Offline, the mechanical half — `npm run test:negotiation-playbook` § 3b.** It runs the real
+  rules: ticket 01's verdict from the order line (`repeat`, 70 000), ticket 04's ceiling and gate
+  (74 000 refused `above_repeat_price`, instruction naming 70 000), and the playbook's own scripted
+  answer to that message (≤ 70 000, a close with `lock: true`, approved by the same gate, no banned
+  phrase or mechanism word).
+- **Live, the model half — not run; it needs the n8n instance, a re-seeded playbook and a real
+  order.** After the deploy and the re-seed, on the owner's test number: haggle any bargainable item
+  down and order it; within 14 days ask *"Can I have the same one again for the same price?"*,
+  then send *"No, I want it at <that price>"*. Read the `wi-mall-bargain` execution: the first
+  `negotiation_context` call must return `repeatPrice.kind: "repeat"` and `ceiling` = the price
+  paid, every `negotiation_record` call must carry `agentProposedPrice` ≤ it, and the message the
+  customer receives must pass the rule above. A gate `revise` with `details.repeatPrice` in the
+  execution means the model tried higher and was stopped — the customer is still safe, but the
+  playbook did not steer it, so report it. Per ADR-022, a `success` status is not the proof; the
+  handset message is.
+
 ---
 
 ## 9 · Publishing
