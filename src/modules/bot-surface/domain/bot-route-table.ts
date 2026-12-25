@@ -316,6 +316,12 @@ export const BOT_ROUTES: readonly BotRouteSpec[] = Object.freeze([
      */
     { tool: 'catalog_browse_categories', method: 'POST', path: '/catalog/categories', mutating: false, requiresCustomerRole: true },
     { tool: 'catalog_product_reviews_summary', method: 'POST', path: '/catalog/products/:productId/reviews', mutating: false, requiresCustomerRole: true },
+    /**
+     * "The same again, for the same price?" — what this customer would pay for a variant they bought
+     * before (REPEAT-PURCHASE-PRICE-PLAN D-8). A read: it answers a verdict and writes nothing, so a
+     * `readonly` window keeps it, and no `Idempotency-Key` is needed. ⛔ Never carries a floor.
+     */
+    { tool: 'catalog_repeat_price', method: 'POST', path: '/catalog/repeat-price', mutating: false, requiresCustomerRole: true },
 
     // ── The in-app screens ───────────────────────────────────────────────────
     /**

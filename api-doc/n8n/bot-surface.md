@@ -301,6 +301,7 @@ twice, each time because a step added one and nobody re-counted.
 | `account_close_preview` | POST | `/account/close/preview` | |
 | `account_close` | POST | `/account/close` | ✔ |
 | `chat_answer_question` | POST | `/chat/answer` | ✔ |
+| `catalog_repeat_price` | POST | `/catalog/repeat-price` (§ 6g, 2026-12-25) | |
 
 #### The delivery minimum — `cart_quote` and `checkout_create_orders` (2026-09-27)
 
@@ -515,7 +516,7 @@ rows rather than trusting it.
 | `POST /profile` | `email` and `phone` **masked**; `savedAddresses` → `savedAddressCount`; avatar, bio, date of birth and payment methods dropped | A chat window is shared, screenshotted and shoulder-surfed, and passes through a model's context. The customer already knows their own number |
 | `POST /addresses/list` | adds `deliverable`; omits `coordinates` | See §5 |
 | `POST /geo/*` | a `candidateRef` instead of a pin | See §5 |
-| `POST /orders/groups/:cartId` **and** `POST /orders/:orderId` | `codCollections[].deliveryCode` **stripped**. Relayed with the customer API's 🆕 `refund` block (2026-10-05); the order card's `reply` gains a fourth line when one exists — *"Refund being sent · 4,900 XAF (5,000 XAF minus a 2% transfer fee)"*, worded by `bot-order-status-copy.ts` | It is a payment credential. Disclosure happens only through `/orders/:orderId/cod-code` |
+| `POST /orders/groups/:cartId` **and** `POST /orders/:orderId` | `codCollections[].deliveryCode` **stripped**. Relayed with the customer API's 🆕 `refund` block (2026-10-05); the order card's `reply` gains a fourth line when one exists — *"Refund being sent · 4,900 XAF (5,000 XAF minus a 2% transfer fee)"*, worded by `bot-order-status-copy.ts`. 🆕 2026-12-25 (REPEAT-PURCHASE-PRICE D-10): each order also carries **`items[].unitPrice`** (the price of ONE unit on that line — the same number as `items[].price`, named so it cannot be read as a total) and **`deliveryFee`** (what delivery cost the customer on this order: `priceBreakdown.delivery + priceBreakdown.deliveryCash`, 0 when the shop paid). `total`, `items[].title`, `items[].variantTitle` (the variant label) and `items[].quantity` were already there. Both are added by one projection, `toBotOrderDetail`, built on top of the strip. No floor and no negotiated-price internals: the customer projection carries none | The delivery code is a payment credential. Disclosure happens only through `/orders/:orderId/cod-code`. The two new fields exist because on 2026-12-24 the model quoted an order total (delivery included) as the price a returning customer had paid for an item |
 | `POST /notifications/list` | `idempotencyKey`, `deliveryErrors[]`, `customerId` and `deliveredVia` **dropped**; `action` flattened to `actionLabel` + an absolute `actionUrl` | `deliveryErrors[]` carries raw provider strings (SMTP responses, Meta rejection codes) — operator diagnostics, and the surface's own rule is that an `internal`/`external_service` message never reaches a customer |
 | **Every booking read and write** | the whole Mongoose document → an explicit projection; `metadata`, `externalCalendarEventId`, `userId` and both transaction ids **dropped**; adds **`awaitingVendorApproval`**, `outstandingBalance` and `bookingNumber` (`BKG-2026-000123`, or `null` on a booking predating the field); 🆕 2026-10-05 adds **`refund`** — the same block the storefront reads ([customer/orders.md § The `refund` block](../customer/orders.md#the-refund-block)), or `null`. Quote **`netAmount`** as what the customer receives; a card refund has `feeAmount: 0` | `metadata` is `Mixed` and writable by a web caller, and `externalCalendarEventId` is a handle into the VENDOR's Google Calendar. `awaitingVendorApproval` exists because a booking has two unrelated `pending`s — see 6d |
 | `POST /reviews/list` | `moderation` and `authorUserId` **dropped**; adds **`publiclyVisible`** and `subjectLabel` | A rejection reason is a moderator's private note for the next moderator and is never shown to the author. `publiclyVisible` exists because `status` is misleading in a chat — see below |
@@ -880,6 +881,63 @@ The mini-app pages draw an optional code field when `data.paymentCode` is non-nu
 `paymentCode` is non-null (`bp`), and reveal it after a `PAYMENT_CODE_REQUIRED` refusal. The
 WhatsApp checkout form accepts `payment_code` in its exchange, but the published form has no such
 field yet (it is on hold; adding the field is a republish).
+
+### 6g · `catalog_repeat_price` — the same again, for the same price
+
+**2026-12-25, REPEAT-PURCHASE-PRICE-PLAN D-8 (ticket 03).** A customer who bought an item within
+the last 14 days gets the unit price they paid again, as long as the shop's current price limits
+still allow it. The cart applies it on **every** add, in every door (D-3), so this read never
+changes a price; it **asks** before adding (O-3) — and since O-13 (owner, 2026-12-25) it DRAWS that
+question itself, because the main agent cannot draw a button.
+
+`POST /api/internal/bot/catalog/repeat-price`, a read (`mutating: false`, no `Idempotency-Key`,
+kept in a `readonly` maintenance window). Body, `.strict()`:
+
+| Field | |
+|---|---|
+| `variantId` | the variant the customer means (`catalog_get_product` `variants[].id`, or an order's `items[].variantId`) |
+| `productId` | alone, for a product with exactly ONE variant. With several, `400 CART_VARIANT_REQUIRED`: ask which, then send its `variantId`. Sent with `variantId`, the variant must belong to it |
+
+At least one of the two. `404 CATALOG_PRODUCT_NOT_FOUND` when the product is off sale (the
+storefront's own gate), `404 CATALOG_VARIANT_NOT_FOUND` for an option that is not on sale or not
+this product's.
+
+```json
+{ "productId": "…", "variantId": "…", "kind": "repeat",
+  "unitPrice": 70000, "previousPrice": 70000, "listedPrice": 78000, "currency": "XAF",
+  "orderNumber": "ORD-2026-000039", "orderedAt": "2026-12-24T04:42:29.000Z" }
+```
+
+| `kind` | Means | `unitPrice` | The question it sends (en) |
+|---|---|---|---|
+| `repeat` | they pay what they paid on `orderNumber` | the previous price | "Same price as last time, 70 000 XAF. Want me to add it to your basket?" |
+| `listed_is_lower` | the shop's price is now at or below what they paid | the listed price | "Good news, it's even cheaper now: 65 000 XAF. Want me to add it to your basket?" (O-7; `orderedAt` is null) |
+| `price_went_up` | the shop's price limits have risen above what they paid | null | "The price has gone up since last time, it's 78 000 XAF now. Want me to add it? You can also make me an offer." (O-6) |
+| `lapsed` | the purchase is older than 14 days (but within 30) | null | "It's been a while since you last bought this, so it's today's price: 78 000 XAF. Want me to add it to your basket?" |
+| `none` | no counting purchase | null | **nothing** — no `reply`; the model answers in its own words. `previousPrice`, `orderNumber`, `orderedAt` are null |
+
+**The question is a `reply`** (`domain/repeat-price-reply.ts`): the product line (with the variant
+when there is a choice), the sentence, and two buttons, both **existing** tokens:
+
+| Button | Token | What it does |
+|---|---|---|
+| **Yes, add it** | `add:<productId>:<variantId>` — the product card's own Add-to-cart tap | adds one. The cart prices it through the same rule, so the button cannot promise a price the add refuses: a repeat lands at the previous price with no haggle (below); after `price_went_up` it lands at the listed price and opens the haggle, exactly as the card does |
+| **No thanks** | `open:pl` — the "keep shopping" tap the basket buttons already draw | the browse screen (or the shop link where the deployment has no screen). A decline that leads somewhere, not a dead end |
+
+When the answer carries `reply`, it is sent for the model: its whole answer is `[sent]`, and it
+must not repeat the price or ask again. Five languages, in the house voice; pinned by
+`test:house-voice` and `test:bot-surface` § 7.
+
+⛔ **It never carries a floor, in any kind.** The rule reads the vendor's minimum to decide, and
+the answer is built field by field (`toBotRepeatPriceDto`): `price_went_up` says the price rose and
+names no minimum and no amount the shop would accept. `listedPrice` is the public displayed price.
+The drawn question is built from the projection, never the verdict, so it can place no floor
+either. Never explain the mechanism to the customer (no "lock", no "already used", no minimum).
+
+**An `add:` tap on such an item** (§ 14.9) adds at the previous price and does **not** open a
+haggle: it answers `{ outcome: "cart", verb: "add", priceSource: "repeat", repeatOf }` with the
+sentence *"Same price as last time, 70 000 XAF. It's in your basket."* (`addedAtRepeatPrice`,
+five languages) and the basket's three buttons.
 
 ---
 
@@ -2408,7 +2466,7 @@ refusing a stale decline would refuse the one answer that is always safe.
 
 | token | drawn on | what it does | reply | data |
 |---|---|---|---|---|
-| `add:<productId>:<variantId>` | **Add to cart**, on a product card | puts one of that variant in the basket. ⭐ **On a bargainable variant (2026-10-25): puts it in the basket at the LISTED price AND opens the haggle** — a later agreed price replaces that line, never a second one | "Added" with **View cart · Checkout · Browse more**; bargainable: "Added to your basket at 7 500 XAF. Want to pay less? Make me an offer…" with the same three buttons (no Buy-at-price — it would add a second one) | `{ outcome, verb, productId, variantId }`; bargainable: `{ outcome: "chat", verb: "bargain", productTitle, addedToCart: true, … }` — n8n opens the haggle exactly as for a `bargain:` tap |
+| `add:<productId>:<variantId>` | **Add to cart**, on a product card | puts one of that variant in the basket. ⭐ **On a bargainable variant (2026-10-25): puts it in the basket at the LISTED price AND opens the haggle** — a later agreed price replaces that line, never a second one. ⭐ **Bought within the last 14 days (2026-12-25, § 6g): added at the PREVIOUS unit price and NO haggle opens** | "Added" with **View cart · Checkout · Browse more**; bargainable: "Added to your basket at 7 500 XAF. Want to pay less? Make me an offer…" with the same three buttons (no Buy-at-price — it would add a second one); repeat: "Same price as last time, 7 500 XAF. It's in your basket." (`addedAtRepeatPrice`) with the same three buttons | `{ outcome, verb, productId, variantId }`; bargainable: `{ outcome: "chat", verb: "bargain", productTitle, addedToCart: true, … }` — n8n opens the haggle exactly as for a `bargain:` tap; repeat: `{ outcome: "cart", verb: "add", priceSource: "repeat", repeatOf: { orderNumber, orderedAt }, … }` — no `addedToCart`, n8n opens NO haggle |
 | `buy:<productId>:<variantId>` | **Buy now**, on a product card | puts one in the basket and points at checkout. **It places no order**: checkout needs an address and a payment method (§ 14.8). ⭐ **On a bargainable variant (2026-10-25) it does the same, at the LISTED price, and opens NO haggle** (answered `verb: "buy"`) — the customer chose not to bargain | the same three buttons. A digital item on a deployment with screens gets one **Checkout** screen button instead | the same, plus `url` when `outcome` is `checkout` — ⛔ never relay it |
 | `bargain:<productId>:<variantId>` | **Bargain**, on a card whose variant is negotiable | **writes nothing.** It asks the customer for their offer. The customer's answer, as an ordinary message, is what starts the haggle; nothing on this side can start it | the product name and the question, no buttons | as `add:`, plus `productTitle` (2026-10-25 — n8n names the customer's open haggles with it; see `multi-haggle/`) |
 | `book:<productId>` | **Book**, on a service's card | **writes nothing.** It asks for a day and a time and opens the picker in the same step | the product name and the question, with one button: **Choose a time**, which OPENS the day-and-time picker directly (a screen button). Where no screen is configured, the button is the `open:bk:<productId>` tap instead (see Bookings). A customer may still just type a day and a time | as `add:`, `variantId` may be null |

@@ -34,6 +34,7 @@ import {
     __CALLBACK_DATA_BYTES,
 } from '../../src/modules/bot-surface/domain/bot-action-id';
 import { BOT_COPY_LANGUAGES } from '../../src/modules/bot-surface/domain/bot-error-copy';
+import { addedAtRepeatPricePrompt, repeatPricedLine } from '../../src/modules/bot-surface/domain/purchase-chat-copy';
 /**
  * ⚠ The routing rules are imported and CALLED; the dispatcher is only ever read as text. It
  * imports every stream's handlers, which reach `orders/` and `payments/`, and those hang bare
@@ -611,6 +612,78 @@ function main(): void {
         /if \(result\.addedToCart\) \{\s*return \{ kind: 'text', text: result\.message, actions: addedToCartActions\(language\) \};/.test(PURCHASE)
         // The CHAT reply's Buy-at-price (`, language)`); the screen push has its own, on `session.language`.
         && PURCHASE.indexOf('if (result.addedToCart)') < PURCHASE.indexOf('listPriceActions(result.listedPrice, language)'));
+
+    // ── REPEAT-PURCHASE-PRICE ticket 03 (2026-12-25): an add: tap at the repeat price ────────
+    /**
+     * ⭐ **Bought within 14 days, an Add-to-cart tap adds at the previous price and opens NO
+     * haggle** (D-3, O-1). The cart already prices the line (`priceSource: 'repeat'`); the tap
+     * reads that answer back and says so instead of asking for an offer. Any other line — listed
+     * or negotiated, or another variant's — keeps the 2026-10-25 behaviour.
+     */
+    {
+        const base = { price: 70000, currency: 'XAF' };
+        type Line = { variantId: string; price: number; currency: string; priceSource?: string;
+            repeatOf?: { orderNumber: string | null; orderedAt: Date | null } };
+        const lines: Line[] = [
+            { ...base, variantId: 'v-other', priceSource: 'repeat', repeatOf: { orderNumber: 'ORD-1', orderedAt: null } },
+            { ...base, variantId: 'v-listed', priceSource: 'listed' },
+            { ...base, variantId: 'v-neg', priceSource: 'negotiated' },
+            { ...base, variantId: 'v-rep', priceSource: 'repeat', repeatOf: { orderNumber: 'ORD-2', orderedAt: new Date(0) } },
+        ];
+        assert('repeatPricedLine finds the tapped variant\'s repeat line, and only that', () =>
+            repeatPricedLine(lines, 'v-rep')?.repeatOf?.orderNumber === 'ORD-2'
+            && repeatPricedLine(lines, 'v-listed') === null
+            && repeatPricedLine(lines, 'v-neg') === null
+            && repeatPricedLine(lines, 'v-missing') === null
+            && repeatPricedLine([{ ...base, variantId: 'v-old' }], 'v-old') === null);
+
+        assert('the repeat confirmation fills the price in all five languages, asks nothing, invites no offer', () =>
+            BOT_COPY_LANGUAGES.every((lang) => {
+                const text = addedAtRepeatPricePrompt('Kettle', '70 000 XAF', lang);
+                return text.startsWith('Kettle\n\n')
+                    && text.includes('70 000 XAF')
+                    && !text.includes('{')
+                    && !/[?؟]\s*$/.test(text)
+                    && !/offer|offre|oferta|عرض|lock|verrouill|minimum|floor/i.test(text);
+            }));
+    }
+
+    assert('⭐ an eligible Add-to-cart tap answers priceSource repeat, verb add, before any haggle', () => {
+        const bargainAt = PURCHASE.lastIndexOf("case 'bargain':");
+        const bookAt = PURCHASE.indexOf("case 'book':", bargainAt);
+        const bargain = PURCHASE.slice(bargainAt, bookAt);
+        const guardAt = bargain.indexOf("if (ctx.pressed === 'add') {");
+        const writeAt = bargain.indexOf('cartService.addToCart(');
+        const lookupAt = bargain.indexOf('repeatPricedLine(added.items, variant!.id)');
+        const repeatReturn = bargain.slice(lookupAt, bargain.indexOf('addedThenBargainPrompt', lookupAt));
+        return /const added = await cartService\.addToCart\(/.test(bargain)
+            && guardAt !== -1 && writeAt > guardAt && lookupAt > writeAt
+            // The repeat return sits BEFORE the bargain invite, and says add + cart + repeat.
+            && repeatReturn.includes("verb: 'add'")
+            && repeatReturn.includes("outcome: 'cart'")
+            && repeatReturn.includes("priceSource: 'repeat'")
+            && repeatReturn.includes('addedAtRepeatPricePrompt(')
+            && !repeatReturn.includes('addedToCart')
+            && !repeatReturn.includes("verb: 'bargain'");
+    });
+
+    assert('an ineligible Add-to-cart tap behaves as before: added at the listed price, then the offer', () => {
+        const bargainAt = PURCHASE.lastIndexOf("case 'bargain':");
+        const bookAt = PURCHASE.indexOf("case 'book':", bargainAt);
+        const bargain = PURCHASE.slice(bargainAt, bookAt);
+        const lookupAt = bargain.indexOf('repeatPricedLine(added.items, variant!.id)');
+        const addedAt = bargain.indexOf('addedToCart: true', lookupAt);
+        if (lookupAt === -1 || addedAt === -1) return false;
+        const after = bargain.slice(lookupAt, addedAt);
+        const invite = after.indexOf('addedThenBargainPrompt(');
+        // Past the repeat return: outcome chat, the offer invite, addedToCart — in that order.
+        return invite !== -1
+            && after.lastIndexOf("outcome: 'chat'") < invite
+            && after.lastIndexOf("outcome: 'chat'") > after.indexOf("priceSource: 'repeat'");
+    });
+
+    assert('the tap response carries priceSource and repeatOf only when the result has them', () =>
+        PURCHASE.includes('...(result.priceSource ? { priceSource: result.priceSource, repeatOf: result.repeatOf ?? null } : {})'));
 
     assert('⭐ Buy now on a bargainable item runs the BUY rung (checkout at the listed price), and the switch follows it', () =>
         PURCHASE.includes("const rung: PurchaseVerb = affordance.verb === 'bargain' && ctx.pressed === 'buy' ? 'buy' : affordance.verb;")

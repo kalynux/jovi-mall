@@ -183,6 +183,8 @@ import {
 import { BotIdentityService } from '../../src/modules/bot-surface/services/bot-identity.service';
 import {
     stripDeliveryCodes,
+    toBotOrderDetail,
+    toBotRepeatPriceDto,
     toBotAddressDto,
     toBotGeoCandidateDto,
     toBotIdentityDto,
@@ -217,7 +219,10 @@ import {
     BotContactEmailSchema,
     BotContactPhoneSchema,
     BotAccountCloseSchema,
+    BotRepeatPriceSchema,
 } from '../../src/modules/bot-surface/validators/bot.validators';
+import { judgeRepeatPrice } from '../../src/modules/negotiation/domain/repeat-price.rule';
+import { repeatPriceReply } from '../../src/modules/bot-surface/domain/repeat-price-reply';
 import {
     BotInboundFileSchema,
     BotTicketAttachmentSchema,
@@ -260,6 +265,7 @@ import {
 import {
     addToCartActionId,
     buyNowActionId,
+    openSurfaceActionId,
     parseBotActionId,
     showMoreActionId,
 } from '../../src/modules/bot-surface/domain/bot-action-id';
@@ -1558,6 +1564,169 @@ async function main(): Promise<void> {
     assert('an order with no COD block is returned unchanged, not rebuilt', () => {
         const order: { id: string; codCollections?: unknown[] } = { id: 'o1' };
         return stripDeliveryCodes(order) === order;
+    });
+
+    // ── REPEAT-PURCHASE-PRICE ticket 03 (2026-12-25): the order read's item prices ──────────
+    assert('the order read carries items[].unitPrice, one deliveryFee and the total — and no COD code', () => {
+        const order = {
+            id: 'o1',
+            total: 85000,
+            items: [
+                { title: 'Kettle', variantTitle: 'Red', quantity: 2, price: 35000 },
+                { title: 'Mug', variantTitle: null, quantity: 1, price: 10000 },
+            ],
+            priceBreakdown: { items: 80000, delivery: 3000, deliveryCash: 2000 },
+            codCollections: [
+                { shipmentId: 's1', expectedAmount: 85000, currency: 'XAF', status: 'pending', deliveryCode: '771204' },
+            ],
+        };
+        const dto = toBotOrderDetail(order);
+        const json = JSON.stringify(dto);
+        return dto.items[0].unitPrice === 35000
+            && dto.items[1].unitPrice === 10000
+            && dto.items[0].quantity === 2
+            && dto.items[0].title === 'Kettle'
+            && dto.items[0].variantTitle === 'Red'
+            && dto.deliveryFee === 5000
+            && dto.total === 85000
+            && !json.includes('771204')
+            && !json.includes('deliveryCode');
+    });
+
+    // ── catalog_repeat_price: never a floor, in ANY verdict kind ────────────────────────────
+    {
+        /** A floor no other number in the fixture can collide with. */
+        const FLOOR = 61234;
+        const LISTED = 78000;
+        const now = new Date('2026-12-25T10:00:00Z');
+        const daysAgo = (d: number): Date => new Date(now.getTime() - d * 24 * 60 * 60 * 1000);
+        const line = (unitPrice: number, orderedAt: Date) => ({
+            unitPrice, orderId: 'o-77', orderNumber: 'ORD-2026-000077', orderedAt,
+            fulfillmentStatus: 'delivered', paymentStatus: 'paid',
+        });
+        const judge = (lines: ReturnType<typeof line>[], window: { floor: number; listed: number } | null) =>
+            judgeRepeatPrice({ lines, window, now, windowDays: 14, lapsedHorizonDays: 30 });
+        const subject = { productId: 'p-1', variantId: 'v-1', listedPrice: LISTED, currency: 'XAF' };
+        const verdicts = {
+            repeat: judge([line(70000, daysAgo(3))], { floor: FLOOR, listed: LISTED }),
+            listed_is_lower: judge([line(80000, daysAgo(3))], { floor: FLOOR, listed: LISTED }),
+            price_went_up: judge([line(59000, daysAgo(3))], { floor: FLOOR, listed: LISTED }),
+            lapsed: judge([line(70000, daysAgo(20))], { floor: FLOOR, listed: LISTED }),
+            none: judge([], { floor: FLOOR, listed: LISTED }),
+        };
+
+        assert('the fixture really reaches all five verdict kinds through the real rule', () =>
+            Object.entries(verdicts).every(([kind, v]) => v.kind === kind));
+
+        assert('⛔ no repeat-price projection carries the floor, in any verdict kind', () => {
+            const leaks = Object.entries(verdicts).filter(([, v]) => {
+                const json = JSON.stringify(toBotRepeatPriceDto(v, subject));
+                return json.includes(String(FLOOR)) || /floor|minimum|"min|bargain/i.test(json);
+            });
+            if (leaks.length) console.error(`     ↳ leaks in: ${leaks.map(([k]) => k).join(', ')}`);
+            return leaks.length === 0;
+        });
+
+        assert('price_went_up only says the price rose: no unit price, the previous price, the listed price', () => {
+            const dto = toBotRepeatPriceDto(verdicts.price_went_up, subject);
+            return dto.kind === 'price_went_up' && dto.unitPrice === null
+                && dto.previousPrice === 59000 && dto.listedPrice === LISTED
+                && dto.orderNumber === 'ORD-2026-000077';
+        });
+
+        assert('repeat answers the previous unit price with its order; listed_is_lower answers the listed price', () => {
+            const repeat = toBotRepeatPriceDto(verdicts.repeat, subject);
+            const lower = toBotRepeatPriceDto(verdicts.listed_is_lower, subject);
+            return repeat.unitPrice === 70000 && repeat.orderedAt instanceof Date
+                && repeat.orderNumber === 'ORD-2026-000077' && repeat.currency === 'XAF'
+                && lower.unitPrice === LISTED && lower.previousPrice === 80000 && lower.orderedAt === null;
+        });
+
+        assert('lapsed and none quote no price to pay; none names no order', () => {
+            const lapsed = toBotRepeatPriceDto(verdicts.lapsed, subject);
+            const none = toBotRepeatPriceDto(verdicts.none, subject);
+            return lapsed.unitPrice === null && lapsed.previousPrice === 70000
+                && none.unitPrice === null && none.previousPrice === null
+                && none.orderNumber === null && none.orderedAt === null;
+        });
+
+        assert('the projection is a closed key set, built field by field', () => {
+            const expected = ['currency', 'kind', 'listedPrice', 'orderNumber', 'orderedAt',
+                'previousPrice', 'productId', 'unitPrice', 'variantId'];
+            return Object.values(verdicts).every((v) =>
+                JSON.stringify(Object.keys(toBotRepeatPriceDto(v, subject)).sort()) === JSON.stringify(expected));
+        });
+
+        // ── O-13 (owner, 2026-12-25): the read DRAWS the question, with two buttons ──────────
+        const productForReply = { title: 'Kettle', variantName: 'Red' };
+        const replies = Object.fromEntries(Object.entries(verdicts).map(([kind, v]) =>
+            [kind, repeatPriceReply(toBotRepeatPriceDto(v, subject), productForReply, 'en')]));
+
+        assert('⛔ no drawn repeat-price question carries the floor, in any kind or language', () => {
+            const leaks: string[] = [];
+            for (const [kind, v] of Object.entries(verdicts)) {
+                for (const lang of BOT_COPY_LANGUAGES) {
+                    const intent = repeatPriceReply(toBotRepeatPriceDto(v, subject), productForReply, lang);
+                    const json = JSON.stringify(intent);
+                    // 61 234 as the price formatter groups it, and bare.
+                    if (json.includes('61 234') || json.includes(String(FLOOR))) leaks.push(`${kind}/${lang}`);
+                }
+            }
+            if (leaks.length) console.error(`     ↳ ${leaks.join(', ')}`);
+            return leaks.length === 0;
+        });
+
+        assert('the Yes button is the card\'s own add: tap for THIS variant, the No is open:pl', () =>
+            ['repeat', 'listed_is_lower', 'price_went_up', 'lapsed'].every((kind) => {
+                const intent = replies[kind];
+                if (!intent || intent.kind !== 'text' || !intent.actions) return false;
+                return intent.actions.length === 2
+                    && intent.actions[0].id === addToCartActionId('p-1', 'v-1')
+                    && intent.actions[0].label === 'Yes, add it'
+                    && intent.actions[1].id === openSurfaceActionId('pl')
+                    && intent.actions[1].label === 'No thanks';
+            }));
+
+        assert('each kind says its own price: the previous one on repeat, today\'s on the other three', () => {
+            const text = (kind: string): string => {
+                const intent = replies[kind];
+                return intent && intent.kind === 'text' ? intent.text : '';
+            };
+            return text('repeat').startsWith('Kettle — Red\n\n')
+                && text('repeat').includes(formatBotPrice(70000, 'XAF'))
+                && !text('repeat').includes(formatBotPrice(LISTED, 'XAF'))
+                && ['listed_is_lower', 'price_went_up', 'lapsed'].every((k) => text(k).includes(formatBotPrice(LISTED, 'XAF')))
+                && text('price_went_up').includes('gone up')
+                && text('listed_is_lower').includes('cheaper');
+        });
+
+        assert('none draws nothing — the model answers from the JSON', () => replies.none === null);
+
+        assert('the question renders as two WhatsApp reply buttons (both labels fit the 20-character title)', () => {
+            const intent = replies.repeat;
+            if (!intent) return false;
+            const body = renderBotReply(intent, 'whatsapp', '237699000771').body as Record<string, any>;
+            return body.type === 'interactive'
+                && body.interactive.type === 'button'
+                && body.interactive.action.buttons.length === 2
+                && body.interactive.action.buttons[0].reply.id === addToCartActionId('p-1', 'v-1');
+        });
+    }
+
+    assert('catalog_repeat_price takes a variantId or a productId, nothing else, and not neither', () => {
+        const id = 'a'.repeat(24);
+        return BotRepeatPriceSchema.safeParse({ variantId: id }).success
+            && BotRepeatPriceSchema.safeParse({ productId: id }).success
+            && BotRepeatPriceSchema.safeParse({ productId: id, variantId: 'b'.repeat(24) }).success
+            && !BotRepeatPriceSchema.safeParse({}).success
+            && !BotRepeatPriceSchema.safeParse({ variantId: id, floor: 1 }).success
+            && !BotRepeatPriceSchema.safeParse({ variantId: 'not-an-id' }).success;
+    });
+
+    assert('catalog_repeat_price is a READ that needs a customer', () => {
+        const row = BOT_ROUTES.find((r) => r.tool === 'catalog_repeat_price');
+        return row !== undefined && row.method === 'POST' && row.path === '/catalog/repeat-price'
+            && row.mutating === false && row.requiresCustomerRole === true;
     });
 
     assert('the group aggregate agrees with the customer controller, over the whole table', () => {
@@ -2935,9 +3104,17 @@ async function main(): Promise<void> {
          * satisfy this after the real call was deleted (found by backend-7b, 2026-09-16).
          */
         const controller = stripComments(read('modules/bot-surface/controllers/bot-order.controller.ts'));
-        // `getGroup` maps over a list; `getOrder` applies it to one. Both must be present.
-        return controller.includes('dtos.map(stripDeliveryCodes)')
-            && controller.includes('stripDeliveryCodes(dto)');
+        /**
+         * `getGroup` maps over a list; `getOrder` applies it to one. Both must be present.
+         * Since REPEAT-PURCHASE-PRICE ticket 03 (2026-12-25) both go through `toBotOrderDetail`,
+         * which adds `items[].unitPrice` and `deliveryFee` — and must strip the code FIRST.
+         */
+        const projections = stripComments(read('modules/bot-surface/dto/bot-projections.ts'));
+        const detail = projections.slice(projections.indexOf('export function toBotOrderDetail'));
+        const detailBody = detail.slice(0, detail.indexOf('\nexport ', 10));
+        return controller.includes('dtos.map(toBotOrderDetail)')
+            && controller.includes('toBotOrderDetail(dto)')
+            && detailBody.includes('stripDeliveryCodes(order)');
     });
 
     /**
@@ -3504,10 +3681,12 @@ async function main(): Promise<void> {
      * 72 → 74 on 2026-11-07: + listings_display, listings_get (service-listing cards —
      * SERVICE-LISTINGS-PLAN § C-3a). listings_reveal and listings_consent are flow_only: they are
      * the customer's TAPS, and a reveal spends a provider's credits, so the model never holds them.
+     * 74 → 75 on 2026-12-25: + catalog_repeat_price (what a returning customer pays again —
+     * REPEAT-PURCHASE-PRICE-PLAN D-8; the live workflow gains it in that plan's ticket 05).
      */
-    assert('the generator emits 74 tools — update this when one lands', () => {
-        if (emitted.length !== 74) console.error(`     ↳ emitted ${emitted.length}`);
-        return emitted.length === 74;
+    assert('the generator emits 75 tools — update this when one lands', () => {
+        if (emitted.length !== 75) console.error(`     ↳ emitted ${emitted.length}`);
+        return emitted.length === 75;
     });
 
     /**

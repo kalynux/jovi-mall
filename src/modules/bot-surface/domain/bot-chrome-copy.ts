@@ -519,6 +519,84 @@ const ADDED_THEN_BARGAIN_PROMPT: Copy = {
 };
 
 /**
+ * **Add to cart** on a bargainable item this customer bought within the last 14 days, still at or
+ * above the shop's current price limits (REPEAT-PURCHASE-PRICE-PLAN D-3, ticket 03): the cart put
+ * it in at the price they paid last time, so there is nothing to haggle and the sentence does NOT
+ * invite an offer. `{price}` is that unit price.
+ *
+ * ⛔ Says what the customer gets, never how: no "lock", no "already used", no minimum (plan D-9).
+ */
+const ADDED_AT_REPEAT_PRICE: Copy = {
+    en: "Same price as last time, {price}. It's in your basket.",
+    fr: "Même prix que la dernière fois, {price}. C'est dans votre panier.",
+    pt: 'O mesmo preço da última vez, {price}. Já está no seu carrinho.',
+    es: 'El mismo precio que la última vez, {price}. Ya está en tu cesta.',
+    ar: 'نفس سعر المرة الماضية، {price}. أصبح في سلتك.',
+};
+
+/**
+ * ── `catalog_repeat_price`'s question (REPEAT-PURCHASE-PRICE-PLAN O-13, owner 2026-12-25) ──────
+ *
+ * The read DRAWS "shall I add it?" with two buttons, because the main agent cannot draw a button
+ * and the owner wants the bot to ASK before adding (O-3). One sentence per verdict; `none` draws
+ * nothing (`repeat-price-reply.ts`). `{price}` is the price a Yes would add at: the previous price
+ * on a repeat, today's listed price on the other three.
+ *
+ * ⛔ Says what the customer gets, never how: no "lock", no "already used", no minimum (plan D-9).
+ * ⚠ The three that offer the add END ON A QUESTION; the one that has gone up ends on the
+ * invitation to make an offer, since bargaining is open again by typing.
+ */
+const REPEAT_PRICE_SAME: Copy = {
+    en: 'Same price as last time, {price}. Want me to add it to your basket?',
+    fr: "Même prix que la dernière fois, {price}. Je l'ajoute à votre panier ?",
+    pt: 'O mesmo preço da última vez, {price}. Quer que o adicione ao carrinho?',
+    es: 'El mismo precio que la última vez, {price}. ¿Te lo añado a la cesta?',
+    ar: 'نفس سعر المرة الماضية، {price}. أضيفه إلى سلتك؟',
+};
+
+const REPEAT_PRICE_CHEAPER_NOW: Copy = {
+    en: "Good news, it's even cheaper now: {price}. Want me to add it to your basket?",
+    fr: "Bonne nouvelle, c'est encore moins cher maintenant : {price}. Je l'ajoute à votre panier ?",
+    pt: 'Boa notícia, agora está ainda mais barato: {price}. Quer que o adicione ao carrinho?',
+    es: 'Buenas noticias, ahora está aún más barato: {price}. ¿Te lo añado a la cesta?',
+    ar: 'خبر جيد، صار أرخص الآن: {price}. أضيفه إلى سلتك؟',
+};
+
+const REPEAT_PRICE_WENT_UP: Copy = {
+    en: "The price has gone up since last time, it's {price} now. Want me to add it? You can also make me an offer.",
+    fr: "Le prix a augmenté depuis la dernière fois, c'est {price} maintenant. Je l'ajoute ? Vous pouvez aussi me faire une offre.",
+    pt: 'O preço subiu desde a última vez, agora é {price}. Quer que o adicione? Também me pode fazer uma proposta.',
+    es: 'El precio ha subido desde la última vez, ahora es {price}. ¿Te lo añado? También puedes hacerme una oferta.',
+    ar: 'ارتفع السعر منذ المرة الماضية، صار {price} الآن. أضيفه؟ ويمكنك أيضًا أن تعرض عليّ سعرًا.',
+};
+
+const REPEAT_PRICE_LAPSED: Copy = {
+    en: "It's been a while since you last bought this, so it's today's price: {price}. Want me to add it to your basket?",
+    fr: "Votre dernier achat remonte à un moment, donc c'est le prix du jour : {price}. Je l'ajoute à votre panier ?",
+    pt: 'Já passou algum tempo desde a sua última compra, por isso é o preço de hoje: {price}. Quer que o adicione ao carrinho?',
+    es: 'Ha pasado un tiempo desde tu última compra, así que es el precio de hoy: {price}. ¿Te lo añado a la cesta?',
+    ar: 'مرّ وقت على آخر شراء لك، لذلك السعر هو سعر اليوم: {price}. أضيفه إلى سلتك؟',
+};
+
+/** The Yes under that question — the product card's own `add:` tap (≤ 20, a WhatsApp button). */
+const REPEAT_PRICE_YES_BUTTON: Copy = {
+    en: 'Yes, add it',
+    fr: 'Oui, ajoutez-le',
+    pt: 'Sim, adicione',
+    es: 'Sí, añádelo',
+    ar: 'نعم، أضفه',
+};
+
+/** The No under it — `open:pl`, the "keep shopping" tap, so a decline leads somewhere (≤ 20). */
+const REPEAT_PRICE_NO_BUTTON: Copy = {
+    en: 'No thanks',
+    fr: 'Non merci',
+    pt: 'Não, obrigado',
+    es: 'No, gracias',
+    ar: 'لا، شكرًا',
+};
+
+/**
  * ⭐ **A Bargain pressed on the WEBSITE, by somebody the bot has not finished setting up.** The
  * price question cannot be asked yet — the next few messages belong to the setup checklist, and
  * an offer typed now would be read as a name. So this leads the setup question and says the
@@ -2257,6 +2335,13 @@ const CHROME = Object.freeze({
     // ── The two rungs that finish as a conversation, not as a write ──────────
     bargainInvitePrompt: { copy: BARGAIN_INVITE_PROMPT, cap: null },
     addedThenBargainPrompt: { copy: ADDED_THEN_BARGAIN_PROMPT, cap: null },
+    addedAtRepeatPrice: { copy: ADDED_AT_REPEAT_PRICE, cap: null },
+    repeatPriceSame: { copy: REPEAT_PRICE_SAME, cap: null },
+    repeatPriceCheaperNow: { copy: REPEAT_PRICE_CHEAPER_NOW, cap: null },
+    repeatPriceWentUp: { copy: REPEAT_PRICE_WENT_UP, cap: null },
+    repeatPriceLapsed: { copy: REPEAT_PRICE_LAPSED, cap: null },
+    repeatPriceYesButton: { copy: REPEAT_PRICE_YES_BUTTON, cap: 20 },
+    repeatPriceNoButton: { copy: REPEAT_PRICE_NO_BUTTON, cap: 20 },
     // ── The website's Bargain link (`bargain-entry.service.ts`) ──────────────
     bargainAfterSetupPrompt: { copy: BARGAIN_AFTER_SETUP_PROMPT, cap: null },
     bargainFixedPricePrompt: { copy: BARGAIN_FIXED_PRICE_PROMPT, cap: null },
@@ -2468,6 +2553,11 @@ const CHROME_TEMPLATES: Readonly<Partial<Record<BotChromeKey, readonly string[]>
     cardFreeDeliveryFrom: Object.freeze(['amount']),
     buyAtPriceButton: Object.freeze(['price']),
     addedThenBargainPrompt: Object.freeze(['price']),
+    addedAtRepeatPrice: Object.freeze(['price']),
+    repeatPriceSame: Object.freeze(['price']),
+    repeatPriceCheaperNow: Object.freeze(['price']),
+    repeatPriceWentUp: Object.freeze(['price']),
+    repeatPriceLapsed: Object.freeze(['price']),
     orderDeliveryIncluded: Object.freeze(['amount']),
 });
 

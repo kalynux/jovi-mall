@@ -87,6 +87,37 @@ export function addedThenBargainPrompt(title: string, priceText: string, languag
 }
 
 /**
+ * **Add to cart** on a bargainable item the customer bought recently, which the cart priced at what
+ * they paid last time (REPEAT-PURCHASE-PRICE-PLAN D-3, ticket 03): the product, then "same price as
+ * last time, <price> — it's in your basket". ⚠ **No question, deliberately** — unlike
+ * {@link addedThenBargainPrompt} this must NOT invite an offer: the customer already has their price,
+ * and a haggle opened from here would start ABOVE it.
+ */
+export function addedAtRepeatPricePrompt(title: string, priceText: string, language: string | null): string {
+    return `${title}\n\n${botChromeFill('addedAtRepeatPrice', language, { price: priceText })}`;
+}
+
+/** The fields of a basket line {@link repeatPricedLine} reads — structurally a `CartResponse` line. */
+export interface PricedBasketLine {
+    variantId: string;
+    price: number;
+    currency: string;
+    priceSource?: string;
+    repeatOf?: { orderNumber: string | null; orderedAt: Date | null };
+}
+
+/**
+ * The basket line for `variantId` when the cart priced it at the customer's PREVIOUS price, or null.
+ *
+ * ⚠ **The cart is the one that decides** (`CartService.addToCart` asks the repeat-price rule on every
+ * add); a tap only reads the line it wrote back. So no door has to import the negotiation module to
+ * know whether a repeat price applied — which `test:inapp-purchase` forbids the purchase path to do.
+ */
+export function repeatPricedLine<T extends PricedBasketLine>(lines: readonly T[], variantId: string): T | null {
+    return lines.find((line) => line.variantId === variantId && line.priceSource === 'repeat') ?? null;
+}
+
+/**
  * The product line above an invite question — the title, and the VARIANT when there is a choice.
  *
  * ⚠ **The variant is named because the price button under the question is that variant's price.**

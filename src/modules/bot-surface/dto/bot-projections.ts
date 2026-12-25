@@ -37,6 +37,7 @@ import {
 import { BotRecentlySentEntry, recentlySentView } from '../domain/bot-recently-sent';
 import type { PaymentMethodDto } from '../../payment-methods/dto/payment-method.dto';
 import type { CustomerRefundBlock } from '../../payments/dto/customer-refund.dto';
+import type { RepeatPriceVerdict } from '../../negotiation/domain/repeat-price.rule';
 
 /**
  * The places the bot surface's output DIFFERS from the customer API's.
@@ -512,6 +513,131 @@ export function stripDeliveryCodes<T extends { codCollections?: unknown[] }>(ord
             return rest;
         }),
     };
+}
+
+/** The fields of a customer order DTO that {@link toBotOrderDetail} reads. */
+export interface BotOrderDetailInput {
+    codCollections?: unknown[];
+    total: number;
+    items: Array<{ price: number }>;
+    priceBreakdown: { delivery: number; deliveryCash: number };
+}
+
+/**
+ * One order as the bot's two order reads return it (`orders_get_order`, and each order of
+ * `orders_get_group`): the customer projection, with the COD delivery code stripped, plus the
+ * figures the model must quote rather than work out (REPEAT-PURCHASE-PRICE-PLAN D-10).
+ *
+ *   - `items[].unitPrice` — the price of ONE unit on that line. The same number as `items[].price`,
+ *     named so that it cannot be read as a line total or an order total. On 2026-12-24 the model
+ *     told a returning customer they had paid 71,000 for shoes that cost 70,000: it had repeated the
+ *     order total, delivery included.
+ *   - `deliveryFee` — what delivery cost the customer on this order, however it was paid:
+ *     `priceBreakdown.delivery` (charged with the order) plus `priceBreakdown.deliveryCash` (handed
+ *     to the rider). 0 when the shop paid delivery.
+ *   - `total` — unchanged: what was charged online, or will be collected at the door.
+ *
+ * ⛔ **Built on top of {@link stripDeliveryCodes}, never beside it**, so the order reads cannot add
+ * the summary and forget the strip. It adds nothing priced that the customer API does not already
+ * show its owner: no floor, no negotiated-price internals (`CustomerOrderItemDto` carries none).
+ */
+export function toBotOrderDetail<T extends BotOrderDetailInput>(order: T): Omit<T, 'items'> & {
+    items: Array<T['items'][number] & { unitPrice: number }>;
+    deliveryFee: number;
+} {
+    const stripped = stripDeliveryCodes(order);
+    return {
+        ...stripped,
+        items: stripped.items.map((item) => ({ ...item, unitPrice: item.price })),
+        deliveryFee: (stripped.priceBreakdown.delivery ?? 0) + (stripped.priceBreakdown.deliveryCash ?? 0),
+        total: stripped.total,
+    };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5b · The repeat price — what a returning customer would pay (catalog_repeat_price)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** What {@link toBotRepeatPriceDto} needs about the variant, from the PUBLIC catalogue. */
+export interface BotRepeatPriceSubject {
+    productId: string;
+    variantId: string;
+    /** The displayed price — the ask on a bargainable variant. Public. Never the floor. */
+    listedPrice: number;
+    currency: string;
+}
+
+export type BotRepeatPriceKind = RepeatPriceVerdict['kind'];
+
+/**
+ * `catalog_repeat_price`'s answer (REPEAT-PURCHASE-PRICE-PLAN D-8).
+ *
+ *   `kind`          `repeat` · `listed_is_lower` · `price_went_up` · `lapsed` · `none`
+ *   `unitPrice`     what the customer pays for ONE if they add it now: the previous price on
+ *                   `repeat`, the listed price on `listed_is_lower`; null on the other three
+ *   `previousPrice` what they paid last time; null on `none`
+ *   `listedPrice`   the price the shop shows today
+ *   `orderNumber`   the earlier order; null on `none`
+ *   `orderedAt`     when it was placed; null on `none` and on `listed_is_lower` (the rule's verdict
+ *                   for that case carries no date)
+ *
+ * ⛔ **Never a floor, in any kind.** The verdict is projected FIELD BY FIELD, never spread: the rule
+ * reads the vendor's minimum to decide, and a `price_went_up` answer says only that the price rose
+ * — it names no minimum and no amount the shop would accept. `test:bot-surface` § 7 plants a
+ * distinctive floor through the real rule and asserts it appears in no kind's answer.
+ */
+export interface BotRepeatPriceDto {
+    productId: string;
+    variantId: string;
+    kind: BotRepeatPriceKind;
+    unitPrice: number | null;
+    previousPrice: number | null;
+    listedPrice: number;
+    currency: string;
+    orderNumber: string | null;
+    orderedAt: Date | null;
+}
+
+export function toBotRepeatPriceDto(verdict: RepeatPriceVerdict, subject: BotRepeatPriceSubject): BotRepeatPriceDto {
+    const base = {
+        productId: subject.productId,
+        variantId: subject.variantId,
+        listedPrice: subject.listedPrice,
+        currency: subject.currency,
+    };
+    switch (verdict.kind) {
+        case 'repeat':
+            return {
+                ...base,
+                kind: 'repeat',
+                unitPrice: verdict.unitPrice,
+                previousPrice: verdict.unitPrice,
+                orderNumber: verdict.orderNumber,
+                orderedAt: verdict.orderedAt,
+            };
+        case 'listed_is_lower':
+            return {
+                ...base,
+                kind: 'listed_is_lower',
+                unitPrice: subject.listedPrice,
+                previousPrice: verdict.previousPrice,
+                orderNumber: verdict.orderNumber,
+                orderedAt: null,
+            };
+        case 'price_went_up':
+        case 'lapsed':
+            return {
+                ...base,
+                kind: verdict.kind,
+                unitPrice: null,
+                previousPrice: verdict.previousPrice,
+                orderNumber: verdict.orderNumber,
+                orderedAt: verdict.orderedAt,
+            };
+        case 'none':
+        default:
+            return { ...base, kind: 'none', unitPrice: null, previousPrice: null, orderNumber: null, orderedAt: null };
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

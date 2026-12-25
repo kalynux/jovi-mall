@@ -21,7 +21,7 @@ import { botCallerOf, botResponseLanguageOf } from '../middlewares/bot-identity.
 import { setBotReply, withholdFromRecentlySent } from '../middlewares/bot-reply.middleware';
 import { ORDERS_SCREEN_DOOR, openInAppScreen } from './bot-inapp.controller';
 import { BotActionHandlers, ParsedBotAction, unknownBotAction } from '../domain/bot-action-dispatch';
-import { stripDeliveryCodes } from '../dto/bot-projections';
+import { toBotOrderDetail } from '../dto/bot-projections';
 import { botChrome } from '../domain/bot-chrome-copy';
 import { BotReplyOption } from '../domain/channel-reply';
 import { formatBotPrice } from '../domain/product-card';
@@ -292,7 +292,7 @@ export class BotOrderController {
             totalAmount: orders.reduce((sum, o) => sum + o.total_amount, 0),
             orderCount: orders.length,
             paymentStatus: aggregatePaymentStatus(orders.map((o) => o.payment_status)),
-            orders: dtos.map(stripDeliveryCodes),
+            orders: dtos.map(toBotOrderDetail),
         });
     });
 
@@ -674,7 +674,7 @@ async function showOrderCard(req: Request, res: Response, orderRef: string): Pro
 
     setOrderCardReply(req, dto);
 
-    sendSuccess(res, stripDeliveryCodes(dto));
+    sendSuccess(res, toBotOrderDetail(dto));
 }
 
 /** The parcels on one order — for `POST /orders/:orderId/shipments` and `shp:<orderId>`. */

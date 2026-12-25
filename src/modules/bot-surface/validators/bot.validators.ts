@@ -632,6 +632,20 @@ export const BotWishlistItemParamSchema = z.object({ itemId: objectId });
 
 export const BotEntitlementSchema = z.object({ entitlementId: objectId }).strict();
 
+/**
+ * `catalog_repeat_price` — what this customer would pay for a variant they bought before
+ * (REPEAT-PURCHASE-PRICE-PLAN D-8). A `variantId`, or a `productId` alone for a product with
+ * exactly ONE variant (the controller refuses a product with several, naming nothing). Both may be
+ * sent; the variant must then belong to the product.
+ */
+export const BotRepeatPriceSchema = z
+    .object({ variantId: objectId.optional(), productId: objectId.optional() })
+    .strict()
+    .refine((v) => v.variantId !== undefined || v.productId !== undefined, {
+        message: 'Send a variantId, or the productId of a product with one variant',
+        path: ['variantId'],
+    });
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Product cards
 // ─────────────────────────────────────────────────────────────────────────────

@@ -3711,6 +3711,9 @@
           "orders[].items[].variantTitle",
           "orders[].items[].quantity",
           "orders[].items[].price",
+          "orders[].items[].unitPrice",
+          "orders[].deliveryFee",
+          "orders[].total",
           "orders[].codCollections[].shipmentId",
           "orders[].codCollections[].expectedAmount",
           "orders[].codCollections[].status"
@@ -3815,6 +3818,8 @@
           "items[].variantTitle",
           "items[].quantity",
           "items[].price",
+          "items[].unitPrice",
+          "deliveryFee",
           "items[].delivery.status",
           "items[].delivery.shipmentId",
           "updatedAt"
@@ -3843,7 +3848,7 @@
       "audit": true,
       "requires_customer_role": true,
       "platform_notes": {
-        "whatsapp": "Who pays delivery: deliveryFees[] has one row per parcel and amount is what THE CUSTOMER pays for that parcel. 0 means the shop pays that delivery and it costs the customer nothing — say so plainly. Quote only these figures; never work out a fee."
+        "whatsapp": "Who pays delivery: deliveryFees[] has one row per parcel and amount is what THE CUSTOMER pays for that parcel. 0 means the shop pays that delivery and it costs the customer nothing — say so plainly. Quote only these figures; never work out a fee. What an item cost is items[].unitPrice (for ONE); deliveryFee is what delivery cost them on this order; total is the whole order. Never quote total or a line as the price of an item."
       },
       "commands": [
         "order",
@@ -7460,6 +7465,99 @@
       "context_resolution": {
         "subject": "product",
         "policy": "explicit_only"
+      }
+    },
+    {
+      "name": "catalog_repeat_price",
+      "version": 1,
+      "title": "What a returning customer pays for an item again",
+      "tier": "core",
+      "status": "available",
+      "service": "jovi-mall",
+      "surface": "bot_internal",
+      "description": "Whether the customer gets the price they paid last time for an item they bought before, and what they would pay for one now. Sends them the question \"shall I add it?\" with [Yes, add it] and [No thanks] buttons (every kind but none). Writes nothing and adds nothing to the basket: the Yes button does that.",
+      "when_to_use": "The customer asks about a price, a past purchase, or for \"the same again\" / \"same price as last time\" on something they bought.",
+      "when_not_to_use": "Never to add the item yourself: the question it sends carries the Yes button, which adds at the right price. Not for a product they never bought (catalog_get_product has its price).",
+      "operation": {
+        "method": "POST",
+        "path": "/api/internal/bot/catalog/repeat-price"
+      },
+      "doc": "n8n/bot-surface.md#6g--catalog_repeat_price--the-same-again-for-the-same-price",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "variantId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{24}$",
+            "description": "The variant the customer means, from catalog_get_product variants[].id or the order's items[].variantId."
+          },
+          "productId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{24}$",
+            "description": "The product, when it has only ONE variant. With several, send variantId instead."
+          }
+        }
+      },
+      "request": {
+        "body": [
+          "variantId",
+          "productId"
+        ]
+      },
+      "response": {
+        "source": "body.data",
+        "type": "object",
+        "important_fields": [
+          "productId",
+          "variantId",
+          "kind",
+          "unitPrice",
+          "previousPrice",
+          "listedPrice",
+          "currency",
+          "orderNumber",
+          "orderedAt"
+        ],
+        "result_kind": "status"
+      },
+      "errors": [
+        {
+          "code": "CATALOG_PRODUCT_NOT_FOUND",
+          "status": 404,
+          "category": "not_found",
+          "when": "The product is not on sale any more.",
+          "customer_action": "explain"
+        },
+        {
+          "code": "CATALOG_VARIANT_NOT_FOUND",
+          "status": 404,
+          "category": "not_found",
+          "when": "That option is not on sale, or is not one of this product's.",
+          "customer_action": "explain"
+        },
+        {
+          "code": "CART_VARIANT_REQUIRED",
+          "status": 400,
+          "category": "validation",
+          "when": "Only a productId was sent and the product has several options. Ask which one, then send its variantId.",
+          "customer_action": "disambiguate"
+        }
+      ],
+      "mutating": false,
+      "idempotent": true,
+      "requires_confirmation": false,
+      "risk": "none",
+      "audit": false,
+      "requires_customer_role": true,
+      "side_effects": [],
+      "platform_notes": {
+        "whatsapp": "When the answer carries reply (kinds repeat, listed_is_lower, price_went_up, lapsed), it is the question with its two buttons and it is sent for you: your whole answer is [sent]. Do not repeat the price or ask again. kind repeat: they get unitPrice again (what they paid on orderNumber). listed_is_lower: the shop's price is now below what they paid, so they pay listedPrice. price_went_up: the price has gone up since; if they make an offer, bargain normally from listedPrice — never name a minimum. lapsed: that purchase is too long ago for the same price. none: no reply is sent — answer in your own words (there is no earlier purchase of this to go on). Never explain how prices are kept."
+      },
+      "context_resolution": {
+        "subject": "product",
+        "policy": "single_unambiguous_focus",
+        "must_echo": true
       }
     },
     {

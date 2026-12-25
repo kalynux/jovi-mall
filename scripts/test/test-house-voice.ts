@@ -311,6 +311,23 @@ function main(): void {
             /[?؟]\s*$/.test(__CHROME_TABLE.bargainInvitePrompt.copy[lang])
             && /[?؟]\s*$/.test(__CHROME_TABLE.addedThenBargainPrompt.copy[lang])));
 
+    // ═══ REPEAT-PURCHASE-PRICE ticket 03 + O-13 (2026-12-25): the returning-customer lines ════
+    const REPEAT_KEYS = ['addedAtRepeatPrice', 'repeatPriceSame', 'repeatPriceCheaperNow', 'repeatPriceWentUp', 'repeatPriceLapsed'] as const;
+    assert('the repeat-price lines carry {price} in all five languages', () =>
+        REPEAT_KEYS.every((key) => BOT_COPY_LANGUAGES.every((lang) => __CHROME_TABLE[key].copy[lang].includes('{price}'))));
+    assert('…and never say HOW: no lock, no "used" price, no minimum or floor (en + fr)', () =>
+        REPEAT_KEYS.every((key) => !/lock|verrouill|\bused\b|utilisé|minimum|floor|plancher/i.test(
+            __CHROME_TABLE[key].copy.en + __CHROME_TABLE[key].copy.fr)));
+    assert('the add at the repeat price asks nothing and invites no offer: the customer already has their price', () =>
+        BOT_COPY_LANGUAGES.every((lang) => !/[?؟]\s*$/.test(__CHROME_TABLE.addedAtRepeatPrice.copy[lang]))
+        && !/offer|offre/i.test(__CHROME_TABLE.addedAtRepeatPrice.copy.en + __CHROME_TABLE.addedAtRepeatPrice.copy.fr));
+    assert('the three questions that offer the add END ON A QUESTION in every language (the Yes is a tap)', () =>
+        (['repeatPriceSame', 'repeatPriceCheaperNow', 'repeatPriceLapsed'] as const).every((key) =>
+            BOT_COPY_LANGUAGES.every((lang) => /[?؟]\s*$/.test(__CHROME_TABLE[key].copy[lang]))));
+    assert('the price that has gone up still opens the door to an offer (en + fr)', () =>
+        /offer/.test(__CHROME_TABLE.repeatPriceWentUp.copy.en) && /offre/.test(__CHROME_TABLE.repeatPriceWentUp.copy.fr)
+        && /gone up/.test(__CHROME_TABLE.repeatPriceWentUp.copy.en) && /augmenté/.test(__CHROME_TABLE.repeatPriceWentUp.copy.fr));
+
     // ═══ Ticket 09: the remaining customer tables ═══════════════════════════════════════════
     const more = ticket09Lines();
 

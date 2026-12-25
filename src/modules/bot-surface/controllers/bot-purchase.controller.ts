@@ -26,11 +26,13 @@ import {
 import { inAppBaseUrl, inAppScreenUrl } from '../domain/inapp-url';
 import { PurchaseVerb, resolvePurchaseAffordance } from '../domain/purchase-affordance';
 import {
+    addedAtRepeatPricePrompt,
     addedThenBargainPrompt,
     addedToCartActions,
     bookInviteActions,
     purchaseInvitePrompt,
     purchaseInviteTitle,
+    repeatPricedLine,
 } from '../domain/purchase-chat-copy';
 import { formatBotPrice } from '../domain/product-card';
 import { ListedPrice, listPriceActions } from '../domain/list-price-option';
@@ -280,6 +282,11 @@ async function handlePurchaseTap(req: Request, res: Response, action: ParsedBotA
         ...(result.verb === 'bargain' ? { productTitle: result.productTitle } : {}),
         // Add to cart on a bargainable item: it IS in the basket, and the haggle is open too.
         ...(result.addedToCart ? { addedToCart: true } : {}),
+        /**
+         * ⭐ Same price as last time (REPEAT-PURCHASE-PRICE-PLAN D-3): the line was priced at what the
+         * customer paid on `repeatOf.orderNumber`. The reply already says so; this is for the model.
+         */
+        ...(result.priceSource ? { priceSource: result.priceSource, repeatOf: result.repeatOf ?? null } : {}),
         ...(result.outcome === 'checkout' ? { url: result.url } : {}),
     });
 }
@@ -437,6 +444,14 @@ export interface PurchaseResult {
      * opens that step instead of drawing the Book question.
      */
     needsAddress?: boolean;
+    /**
+     * `'repeat'` when the basket line this press wrote is priced at what the customer paid last time
+     * (REPEAT-PURCHASE-PRICE-PLAN D-3) — set on the Add-to-cart press of a bargainable item, which
+     * then answers `add` / `cart` instead of opening a haggle. Absent otherwise.
+     */
+    priceSource?: 'repeat';
+    /** On a `repeat` result: the earlier order the price came from, as the cart reports it. */
+    repeatOf?: { orderNumber: string | null; orderedAt: Date | null } | null;
 }
 
 /**
@@ -561,7 +576,31 @@ export async function executePurchase(ctx: PurchaseContext): Promise<PurchaseRes
              * (`CartService.addToCart`, "A LOCKED add SETS the line") — never a second line.
              */
             if (ctx.pressed === 'add') {
-                await cartService.addToCart(customerId, productId, variant!.id, 1);
+                const added = await cartService.addToCart(customerId, productId, variant!.id, 1);
+                /**
+                 * ⭐ **A returning customer: same price as last time, and NO haggle**
+                 * (REPEAT-PURCHASE-PRICE-PLAN D-3 / O-1, ticket 03). The cart has already priced the
+                 * line at what they last paid; opening a bargain now would start from the listed
+                 * price, ABOVE that, which is the 2026-12-24 defect. So it is answered as a plain
+                 * `add` / `cart` — the automation layer opens no haggle on that — with the "same price
+                 * as last time" line and the basket's three buttons.
+                 */
+                const repeatLine = repeatPricedLine(added.items, variant!.id);
+                if (repeatLine) {
+                    return {
+                        ...base,
+                        verb: 'add',
+                        outcome: 'cart',
+                        message: addedAtRepeatPricePrompt(
+                            purchaseInviteTitle(product.title, product.variants.length > 1 ? variant!.name : null),
+                            formatBotPrice(repeatLine.price, repeatLine.currency),
+                            language,
+                        ),
+                        url: null,
+                        priceSource: 'repeat',
+                        repeatOf: repeatLine.repeatOf ?? null,
+                    };
+                }
                 return {
                     ...base,
                     outcome: 'chat',
