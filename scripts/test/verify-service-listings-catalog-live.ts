@@ -133,7 +133,7 @@ const ADMIN = { userId: new Types.ObjectId().toString(), source: 'admin' as cons
 const SECRET = {
     whatsapp: '+237699111222',
     phone: '+237699333444',
-    email: 'secret.owner@poison.example',
+    email: 'secret.owner@poison.wi-mall.com',
     website: 'https://poison-site.example',
     video: 'https://youtu.be/POISONVIDEO1',
     address: '12 Rue Secrete, Akwa',

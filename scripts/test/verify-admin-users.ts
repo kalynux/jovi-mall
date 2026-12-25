@@ -53,9 +53,9 @@ async function call(method: string, path: string, body?: unknown) {
     const users = mongoose.connection.db!.collection('users');
 
     const stamp = Date.now();
-    const emailA = `verify-admin-users-${stamp}@example.test`;
-    const emailB = `verify-admin-users-${stamp}-b@example.test`;
-    const occupied = `verify-admin-users-${stamp}-occupied@example.test`;
+    const emailA = `verify-admin-users-${stamp}@verify.wi-mall.com`;
+    const emailB = `verify-admin-users-${stamp}-b@verify.wi-mall.com`;
+    const occupied = `verify-admin-users-${stamp}-occupied@verify.wi-mall.com`;
 
     const mine = await users.insertOne({
         login_email: emailA, login_phone: `+23767${String(stamp).slice(-7)}`,
