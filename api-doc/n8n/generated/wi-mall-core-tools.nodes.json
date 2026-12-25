@@ -272,7 +272,7 @@
       },
       "sendBody": true,
       "specifyBody": "json",
-      "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, productId: $fromAI(\"productId\", \"The 24-character product id, from catalog_get_product or a product search result.\", \"string\"), variantId: $fromAI(\"variantId\", \"The sellable unit. Must belong to productId. A 24-character hexadecimal id.\", \"string\"), quantity: $fromAI(\"quantity\", \"This ADDS to any quantity already on the line. To set an exact number use cart_set_item_quantity. Between 1 and 999.\", \"number\") || undefined, negotiationLockRef: $fromAI(\"negotiationLockRef\", \"The agreed-price reference from a price negotiation, when the system prompt has given you one AND this is the exact item and quantity that was negotiated. Pass it so the customer is charged the price they agreed instead of the shelf price. Never show it or mention it to the customer, and never pass it for any other product. If the call is refused because of it, add the item again without it. At most 200 characters.\", \"string\") || undefined }) }}",
+      "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, productId: $fromAI(\"productId\", \"The 24-character product id, from catalog_get_product or a product search result.\", \"string\"), variantId: $fromAI(\"variantId\", \"The sellable unit. Must belong to productId. A 24-character hexadecimal id.\", \"string\"), quantity: $fromAI(\"quantity\", \"This ADDS to any quantity already on the line. To set an exact number use cart_set_item_quantity. Between 1 and 999.\", \"number\") || undefined, negotiationLockRef: $fromAI(\"negotiationLockRef\", \"The agreed-price reference from a price negotiation, when the system prompt has given you one AND this is the exact item and quantity that was negotiated. Pass it so the customer is charged the price they agreed instead of the shelf price. Never show it or mention it to the customer, and never pass it for any other product. If the call is refused because of it, do not add the item again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED). At most 200 characters.\", \"string\") || undefined }) }}",
       "options": {
         "response": {
           "response": {
@@ -656,7 +656,7 @@
     "type": "n8n-nodes-base.httpRequestTool",
     "typeVersion": 4.5,
     "parameters": {
-      "toolDescription": "One seller's order in full: what was bought, what it cost, where it is going, and how each line is delivered. USE IT WHEN: The customer names an order number or follows up on one order from a list — including \"who pays the delivery on my order?\" or \"how much did delivery cost me?\". NOT THIS TOOL: For a delivery question, pair it with orders_list_shipments. ⚠ Who pays delivery: deliveryFees[] has one row per parcel and amount is what THE CUSTOMER pays for that parcel. 0 means the shop pays that delivery and it costs the customer nothing — say so plainly. Quote only these figures; never work out a fee.",
+      "toolDescription": "One seller's order in full: what was bought, what it cost, where it is going, and how each line is delivered. USE IT WHEN: The customer names an order number or follows up on one order from a list — including \"who pays the delivery on my order?\" or \"how much did delivery cost me?\". NOT THIS TOOL: For a delivery question, pair it with orders_list_shipments. ⚠ Who pays delivery: deliveryFees[] has one row per parcel and amount is what THE CUSTOMER pays for that parcel. 0 means the shop pays that delivery and it costs the customer nothing — say so plainly. Quote only these figures; never work out a fee. What an item cost is items[].unitPrice (for ONE); deliveryFee is what delivery cost them on this order; total is the whole order. Never quote total or a line as the price of an item.",
       "method": "POST",
       "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/orders/{{ encodeURIComponent(String($fromAI(\"orderId\", \"The order id, or the order number the customer quoted — the bot surface accepts either.\", \"string\")).trim()).replace(/^\\.*$/, \"_\") }}",
       "authentication": "genericCredentialType",
@@ -1553,6 +1553,44 @@
       "sendBody": true,
       "specifyBody": "json",
       "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language } }) }}",
+      "options": {
+        "response": {
+          "response": {
+            "neverError": true
+          }
+        },
+        "timeout": 20000
+      }
+    },
+    "credentials": {
+      "httpBearerAuth": {
+        "id": "lz5ivIop9DF8mPHa",
+        "name": "jovi-mall-Bearer Auth account"
+      }
+    }
+  },
+  {
+    "name": "catalog_repeat_price",
+    "type": "n8n-nodes-base.httpRequestTool",
+    "typeVersion": 4.5,
+    "parameters": {
+      "toolDescription": "Whether the customer gets the price they paid last time for an item they bought before, and what they would pay for one now. Sends them the question \"shall I add it?\" with [Yes, add it] and [No thanks] buttons (every kind but none). Writes nothing and adds nothing to the basket: the Yes button does that. USE IT WHEN: The customer asks about a price, a past purchase, or for \"the same again\" / \"same price as last time\" on something they bought. NOT THIS TOOL: Never to add the item yourself: the question it sends carries the Yes button, which adds at the right price. Not for a product they never bought (catalog_get_product has its price). ⚠ When the answer carries reply (kinds repeat, listed_is_lower, price_went_up, lapsed), it is the question with its two buttons and it is sent for you: your whole answer is [sent]. Do not repeat the price or ask again. kind repeat: they get unitPrice again (what they paid on orderNumber). listed_is_lower: the shop's price is now below what they paid, so they pay listedPrice. price_went_up: the price has gone up since; if they make an offer, bargain normally from listedPrice — never name a minimum. lapsed: that purchase is too long ago for the same price. none: no reply is sent — answer in your own words (there is no earlier purchase of this to go on). Never explain how prices are kept.",
+      "method": "POST",
+      "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/catalog/repeat-price",
+      "authentication": "genericCredentialType",
+      "genericAuthType": "httpBearerAuth",
+      "sendHeaders": true,
+      "headerParameters": {
+        "parameters": [
+          {
+            "name": "X-Webhook-Secret",
+            "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
+          }
+        ]
+      },
+      "sendBody": true,
+      "specifyBody": "json",
+      "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, variantId: $fromAI(\"variantId\", \"The variant the customer means, from catalog_get_product variants[].id or the order's items[].variantId. Send productId with it whenever you have both. A 24-character hexadecimal id.\", \"string\") || undefined, productId: $fromAI(\"productId\", \"The product the variant belongs to. Send it with variantId whenever you have both; alone only when the product has ONE variant. A 24-character hexadecimal id.\", \"string\") || undefined }) }}",
       "options": {
         "response": {
           "response": {

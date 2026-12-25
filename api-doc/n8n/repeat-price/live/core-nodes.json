@@ -1,0 +1,226 @@
+{
+  "_source": {
+    "workflow": "UP-wi-mall-core",
+    "id": "vvbouV2136P5weCs",
+    "versionId": "1ef1f409-0330-4824-8402-d423b3f81366",
+    "activeVersionId": "1ef1f409-0330-4824-8402-d423b3f81366",
+    "fetched": "2026-12-25"
+  },
+  "nodes": [
+    {
+      "name": "open_negotiation",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "parameters": {
+        "description": "Hand the PRICE conversation for one specific product over to the seller who is allowed to move it. Call this when the customer pushes on price for a product you have identified: they say it is too expensive, ask for your last price or dernier prix, ask if you can do better, or name a lower figure. Pass the product id, the variant id if you know which one, the quantity, and the figure they named if they named one. It does not reply to the customer. It answers handedOver true when the handover worked, in which case say one short line that you are seeing what can be done on the price and say nothing about numbers; negotiable false when this product has a fixed price, in which case say so plainly once; or negotiable null when it could not be checked, in which case quote the listed price and offer to look again. Never call it for a product you have not identified, and never negotiate yourself.",
+        "workflowId": {
+          "__rl": true,
+          "value": "lJdli0uwOtWBGx5R",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/lJdli0uwOtWBGx5R",
+          "cachedResultName": "UP-wi-mall-bargain"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "mode": "open",
+            "channel": "={{ $('Inbound').first().json.channel }}",
+            "externalId": "={{ $('Inbound').first().json.externalId }}",
+            "messageId": "={{ $('Inbound').first().json.messageId }}",
+            "text": "={{ $('Inbound').first().json.text }}",
+            "language": "={{ $('sync identity').first().json.data?.customer?.language }}",
+            "variantId": "={{ $fromAI('variantId', 'The 24-character variant id, when you know which variant the customer means. Leave it out and the cheapest negotiable variant of the product is used.', 'string') }}",
+            "productId": "={{ $fromAI('productId', 'The 24-character product id, from catalog_get_product or a product search result. Give this whenever you have it.', 'string') }}",
+            "quantity": "={{ $fromAI('quantity', 'How many units the customer wants. Leave it out if they have not said.', 'number') }}",
+            "customerOffer": "={{ $fromAI('customerOffer', 'The figure the customer just named, in whole XAF. Leave it out if they named none.', 'number') }}",
+            "memoryEpoch": "={{ String($('sync identity').isExecuted ? ($('sync identity').first().json.data?.customer?.memoryEpoch ?? 0) : 0) }}"
+          },
+          "schema": [
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "externalId",
+              "displayName": "externalId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "messageId",
+              "displayName": "messageId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "language",
+              "displayName": "language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "variantId",
+              "displayName": "variantId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "productId",
+              "displayName": "productId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "quantity",
+              "displayName": "quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "customerOffer",
+              "displayName": "customerOffer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "memoryEpoch",
+              "displayName": "memoryEpoch",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "name": "cart_add_item",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "parameters": {
+        "toolDescription": "Puts a product variant in the basket; if that exact variant is already there, its quantity goes up. USE IT WHEN: The customer asks to add something and you hold the variant id from catalog_get_product. NOT THIS TOOL: Never guess a variant id, and never add a product with more than one variant without asking which one (or open it with inapp_open_product). Never a service — services are booked, not added. ⚠ A basket may hold items from several shops but only ONE product type, and never a service.",
+        "method": "POST",
+        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/cart/items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Webhook-Secret",
+              "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $execution.id }}-{{ $now.toMillis() }}-cart_add_item"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, productId: $fromAI(\"productId\", \"The 24-character product id, from catalog_get_product or a product search result.\", \"string\"), variantId: $fromAI(\"variantId\", \"The sellable unit. Must belong to productId. A 24-character hexadecimal id.\", \"string\"), quantity: $fromAI(\"quantity\", \"This ADDS to any quantity already on the line. To set an exact number use cart_set_item_quantity. Between 1 and 999.\", \"number\") || undefined, negotiationLockRef: $fromAI(\"negotiationLockRef\", \"The agreed-price reference from a price negotiation, when the system prompt has given you one AND this is the exact item and quantity that was negotiated. Pass it so the customer is charged the price they agreed instead of the shelf price. Never show it or mention it to the customer, and never pass it for any other product. If the call is refused because of it, add the item again without it. At most 200 characters.\", \"string\") || undefined }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "lz5ivIop9DF8mPHa",
+          "name": "jovi-mall-Bearer Auth account"
+        }
+      }
+    },
+    {
+      "name": "orders_get_order",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "parameters": {
+        "toolDescription": "One seller's order in full: what was bought, what it cost, where it is going, and how each line is delivered. USE IT WHEN: The customer names an order number or follows up on one order from a list — including \"who pays the delivery on my order?\" or \"how much did delivery cost me?\". NOT THIS TOOL: For a delivery question, pair it with orders_list_shipments. ⚠ Who pays delivery: deliveryFees[] has one row per parcel and amount is what THE CUSTOMER pays for that parcel. 0 means the shop pays that delivery and it costs the customer nothing — say so plainly. Quote only these figures; never work out a fee.",
+        "method": "POST",
+        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/orders/{{ encodeURIComponent(String($fromAI(\"orderId\", \"The order id, or the order number the customer quoted — the bot surface accepts either.\", \"string\")).trim()).replace(/^\\.*$/, \"_\") }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Webhook-Secret",
+              "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "lz5ivIop9DF8mPHa",
+          "name": "jovi-mall-Bearer Auth account"
+        }
+      }
+    }
+  ]
+}

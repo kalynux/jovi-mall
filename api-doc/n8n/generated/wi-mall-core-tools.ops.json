@@ -2,11 +2,11 @@
   [
     {
       "type": "updateNodeParameters",
-      "nodeName": "wishlist_list",
+      "nodeName": "cart_add_item",
       "parameters": {
-        "toolDescription": "What the customer saved for later, newest first: products and service listings (businesses such as plumbers or printers) in one list. Each entry has kind \"product\" or \"listing\". USE IT WHEN: They ask what they saved, or want to buy something saved earlier. To show them, pass the productIds to Show-Products and the listingIds to listings_display. NOT THIS TOOL: Not as a way to browse the catalogue. ⚠ product or listing null means it is no longer available — say 'no longer available' and offer to remove it; never skip the row or say why.",
+        "toolDescription": "Puts a product variant in the basket; if that exact variant is already there, its quantity goes up. USE IT WHEN: The customer asks to add something and you hold the variant id from catalog_get_product. NOT THIS TOOL: Never guess a variant id, and never add a product with more than one variant without asking which one (or open it with inapp_open_product). Never a service — services are booked, not added. ⚠ A basket may hold items from several shops but only ONE product type, and never a service.",
         "method": "POST",
-        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/wishlist/list",
+        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/cart/items",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBearerAuth",
         "sendHeaders": true,
@@ -15,12 +15,16 @@
             {
               "name": "X-Webhook-Secret",
               "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $execution.id }}-{{ $now.toMillis() }}-cart_add_item"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, kind: $fromAI(\"kind\", \"Only one kind. Leave it out for both. One of: product, listing.\", \"string\") || undefined }) }}",
+        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, productId: $fromAI(\"productId\", \"The 24-character product id, from catalog_get_product or a product search result.\", \"string\"), variantId: $fromAI(\"variantId\", \"The sellable unit. Must belong to productId. A 24-character hexadecimal id.\", \"string\"), quantity: $fromAI(\"quantity\", \"This ADDS to any quantity already on the line. To set an exact number use cart_set_item_quantity. Between 1 and 999.\", \"number\") || undefined, negotiationLockRef: $fromAI(\"negotiationLockRef\", \"The agreed-price reference from a price negotiation, when the system prompt has given you one AND this is the exact item and quantity that was negotiated. Pass it so the customer is charged the price they agreed instead of the shelf price. Never show it or mention it to the customer, and never pass it for any other product. If the call is refused because of it, do not add the item again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED). At most 200 characters.\", \"string\") || undefined }) }}",
         "options": {
           "response": {
             "response": {
@@ -34,11 +38,11 @@
     },
     {
       "type": "updateNodeParameters",
-      "nodeName": "wishlist_add",
+      "nodeName": "orders_get_order",
       "parameters": {
-        "toolDescription": "Adds a product or a service listing to the customer's saved list. Send exactly one of productId and listingId. Saving a listing reveals no contact, costs nothing and tells the business nothing. USE IT WHEN: They like something but are not buying it now, or want to keep a business to contact later. NOT THIS TOOL: Not instead of the basket when they said they want to buy it.",
+        "toolDescription": "One seller's order in full: what was bought, what it cost, where it is going, and how each line is delivered. USE IT WHEN: The customer names an order number or follows up on one order from a list — including \"who pays the delivery on my order?\" or \"how much did delivery cost me?\". NOT THIS TOOL: For a delivery question, pair it with orders_list_shipments. ⚠ Who pays delivery: deliveryFees[] has one row per parcel and amount is what THE CUSTOMER pays for that parcel. 0 means the shop pays that delivery and it costs the customer nothing — say so plainly. Quote only these figures; never work out a fee. What an item cost is items[].unitPrice (for ONE); deliveryFee is what delivery cost them on this order; total is the whole order. Never quote total or a line as the price of an item.",
         "method": "POST",
-        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/wishlist",
+        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/orders/{{ encodeURIComponent(String($fromAI(\"orderId\", \"The order id, or the order number the customer quoted — the bot surface accepts either.\", \"string\")).trim()).replace(/^\\.*$/, \"_\") }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBearerAuth",
         "sendHeaders": true,
@@ -47,46 +51,6 @@
             {
               "name": "X-Webhook-Secret",
               "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
-            },
-            {
-              "name": "Idempotency-Key",
-              "value": "={{ $execution.id }}-{{ $now.toMillis() }}-wishlist_add"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, productId: $fromAI(\"productId\", \"The 24-character product id to save, from catalog_get_product or a product search result. Not with listingId.\", \"string\") || undefined, listingId: $fromAI(\"listingId\", \"The 24-character listing id to save, from a search result with kind \\\"listing\\\" or listings_get. Not with productId.\", \"string\") || undefined }) }}",
-        "options": {
-          "response": {
-            "response": {
-              "neverError": true
-            }
-          },
-          "timeout": 20000
-        }
-      },
-      "replace": true
-    },
-    {
-      "type": "updateNodeParameters",
-      "nodeName": "wishlist_remove",
-      "parameters": {
-        "toolDescription": "Takes a product or a service listing off the customer's saved list. USE IT WHEN: They are no longer interested, or clear an unavailable entry. NOT THIS TOOL: Not just because they added it to the basket — they did not ask.",
-        "method": "DELETE",
-        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/wishlist/{{ encodeURIComponent(String($fromAI(\"itemId\", \"The 24-character id to drop: productId for a product, listingId for a listing, from wishlist_list.\", \"string\")).trim()).replace(/^\\.*$/, \"_\") }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBearerAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Webhook-Secret",
-              "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
-            },
-            {
-              "name": "Idempotency-Key",
-              "value": "={{ $execution.id }}-{{ $now.toMillis() }}-wishlist_remove"
             }
           ]
         },
@@ -105,68 +69,55 @@
       "replace": true
     },
     {
-      "type": "updateNodeParameters",
-      "nodeName": "reviews_check_eligibility",
-      "parameters": {
-        "toolDescription": "Whether the customer may review a product, a delivery or a service listing, and if not, why. A listing can be reviewed once the customer has unlocked at least one of its contacts. USE IT WHEN: Before offering to take a review, so nobody ineligible is asked for one. NOT THIS TOOL: Not after a failed submission — this is the check that avoids one. ⚠ eligible false is a normal answer, not a failure.",
-        "method": "POST",
-        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/reviews/eligibility",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBearerAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Webhook-Secret",
-              "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, subjectType: $fromAI(\"subjectType\", \"delivery takes a SHIPMENT id, not an order id. listing takes the listing id. One of: product, delivery, listing.\", \"string\"), subjectId: $fromAI(\"subjectId\", \"The id of the thing being reviewed: a product id when subjectType is product, a SHIPMENT id when it is delivery — never an order id — and a LISTING id when it is listing.\", \"string\") }) }}",
-        "options": {
-          "response": {
-            "response": {
-              "neverError": true
-            }
+      "type": "addNode",
+      "node": {
+        "name": "catalog_repeat_price",
+        "type": "n8n-nodes-base.httpRequestTool",
+        "typeVersion": 4.5,
+        "position": [
+          3360,
+          3360
+        ],
+        "parameters": {
+          "toolDescription": "Whether the customer gets the price they paid last time for an item they bought before, and what they would pay for one now. Sends them the question \"shall I add it?\" with [Yes, add it] and [No thanks] buttons (every kind but none). Writes nothing and adds nothing to the basket: the Yes button does that. USE IT WHEN: The customer asks about a price, a past purchase, or for \"the same again\" / \"same price as last time\" on something they bought. NOT THIS TOOL: Never to add the item yourself: the question it sends carries the Yes button, which adds at the right price. Not for a product they never bought (catalog_get_product has its price). ⚠ When the answer carries reply (kinds repeat, listed_is_lower, price_went_up, lapsed), it is the question with its two buttons and it is sent for you: your whole answer is [sent]. Do not repeat the price or ask again. kind repeat: they get unitPrice again (what they paid on orderNumber). listed_is_lower: the shop's price is now below what they paid, so they pay listedPrice. price_went_up: the price has gone up since; if they make an offer, bargain normally from listedPrice — never name a minimum. lapsed: that purchase is too long ago for the same price. none: no reply is sent — answer in your own words (there is no earlier purchase of this to go on). Never explain how prices are kept.",
+          "method": "POST",
+          "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/catalog/repeat-price",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpBearerAuth",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "X-Webhook-Secret",
+                "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
+              }
+            ]
           },
-          "timeout": 20000
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, variantId: $fromAI(\"variantId\", \"The variant the customer means, from catalog_get_product variants[].id or the order's items[].variantId. Send productId with it whenever you have both. A 24-character hexadecimal id.\", \"string\") || undefined, productId: $fromAI(\"productId\", \"The product the variant belongs to. Send it with variantId whenever you have both; alone only when the product has ONE variant. A 24-character hexadecimal id.\", \"string\") || undefined }) }}",
+          "options": {
+            "response": {
+              "response": {
+                "neverError": true
+              }
+            },
+            "timeout": 20000
+          }
+        },
+        "credentials": {
+          "httpBearerAuth": {
+            "id": "lz5ivIop9DF8mPHa",
+            "name": "jovi-mall-Bearer Auth account"
+          }
         }
-      },
-      "replace": true
+      }
     },
     {
-      "type": "updateNodeParameters",
-      "nodeName": "reviews_list_mine",
-      "parameters": {
-        "toolDescription": "Reviews the customer wrote, newest first — products, deliveries and service listings, including any an administrator hid. USE IT WHEN: 'What have I reviewed', 'did my review go up', 'why can't I see my review', or to check whether they already rated something. NOT THIS TOOL: Not other people's reviews (catalog_list_product_reviews). ⚠ Whether a review is visible is publiclyVisible, NEVER status — a delivery review shows status published but appears nowhere, it is internal. subjectLabel null: refer to the order instead of reading an id aloud.",
-        "method": "POST",
-        "url": "={{ $env.JOVI_MALL_BASE_URL }}/api/internal/bot/reviews/list",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBearerAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Webhook-Secret",
-              "value": "={{ $env.BOT_WEBHOOK_SECRET }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ identity: { channel: $('Inbound').first().json.channel, externalId: $('Inbound').first().json.externalId, displayName: $('Inbound').first().json.displayName, handle: $('Inbound').first().json.handle, language: $('Inbound').first().json.language }, status: $fromAI(\"status\", \"Narrow to one state: published, or unpublished (an administrator hid it). Leave empty unless the customer asked for one — the default returns both, which is usually what they mean. One of: published, unpublished.\", \"string\") || undefined }) }}",
-        "options": {
-          "response": {
-            "response": {
-              "neverError": true
-            }
-          },
-          "timeout": 20000
-        }
-      },
-      "replace": true
+      "type": "addConnection",
+      "source": "catalog_repeat_price",
+      "target": "AI Agent",
+      "connectionType": "ai_tool"
     }
   ]
 ]

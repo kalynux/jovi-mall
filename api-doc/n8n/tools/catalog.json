@@ -1833,7 +1833,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The agreed-price reference from a price negotiation, when the system prompt has given you one AND this is the exact item and quantity that was negotiated. Pass it so the customer is charged the price they agreed instead of the shelf price. Never show it or mention it to the customer, and never pass it for any other product. If the call is refused because of it, add the item again without it."
+            "description": "The agreed-price reference from a price negotiation, when the system prompt has given you one AND this is the exact item and quantity that was negotiated. Pass it so the customer is charged the price they agreed instead of the shelf price. Never show it or mention it to the customer, and never pass it for any other product. If the call is refused because of it, do not add the item again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED)."
           }
         }
       },
@@ -1853,7 +1853,8 @@
           "totalItems",
           "items[].sku",
           "items[].quantity",
-          "items[].price"
+          "items[].price",
+          "items[].priceSource"
         ],
         "result_kind": "cart_summary"
       },
@@ -1869,35 +1870,35 @@
           "code": "NEGOTIATION_LOCK_INVALID",
           "status": 404,
           "category": "not_found",
-          "when": "A negotiationLockRef was passed and no such agreed price exists. Add the item again WITHOUT it",
+          "when": "A negotiationLockRef was passed and no such agreed price exists. Do not add it again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED)",
           "customer_action": "explain"
         },
         {
           "code": "NEGOTIATION_LOCK_EXPIRED",
           "status": 422,
           "category": "business_rule",
-          "when": "The agreed price aged out. Add the item again WITHOUT it, at the shelf price",
+          "when": "The agreed price aged out. Do not add it again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED)",
           "customer_action": "explain"
         },
         {
           "code": "NEGOTIATION_LOCK_CONSUMED",
           "status": 409,
           "category": "conflict",
-          "when": "The agreed price was already spent on an order. Add the item again WITHOUT it",
+          "when": "The agreed price was already spent on an order. Do not add it again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED)",
           "customer_action": "explain"
         },
         {
           "code": "NEGOTIATION_LOCK_VARIANT_MISMATCH",
           "status": 422,
           "category": "business_rule",
-          "when": "The agreed price was for a different item or quantity. Add the item again WITHOUT it",
+          "when": "The agreed price was for a different item or quantity. Do not add it again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED)",
           "customer_action": "explain"
         },
         {
           "code": "NEGOTIATION_LOCK_WINDOW_MOVED",
           "status": 409,
           "category": "conflict",
-          "when": "The seller changed this price since it was agreed. Offer to check the price again rather than dead-ending",
+          "when": "The seller changed this price since it was agreed. Do not add it again on your own: call catalog_repeat_price and ask the customer first (system prompt, A PRICE ALREADY AGREED), and offer to look at the price again rather than dead-ending",
           "customer_action": "explain"
         },
         {
@@ -7490,12 +7491,12 @@
           "variantId": {
             "type": "string",
             "pattern": "^[a-f0-9]{24}$",
-            "description": "The variant the customer means, from catalog_get_product variants[].id or the order's items[].variantId."
+            "description": "The variant the customer means, from catalog_get_product variants[].id or the order's items[].variantId. Send productId with it whenever you have both."
           },
           "productId": {
             "type": "string",
             "pattern": "^[a-f0-9]{24}$",
-            "description": "The product, when it has only ONE variant. With several, send variantId instead."
+            "description": "The product the variant belongs to. Send it with variantId whenever you have both; alone only when the product has ONE variant."
           }
         }
       },

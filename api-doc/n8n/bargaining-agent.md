@@ -162,6 +162,19 @@ Bargain Agent finishes → read gate echo ┘ → clear gate echo → decide sen
 | gate refused the *call* (session expired / unknown / no longer negotiable) | nothing — hand back | closed |
 | no gate call at all | the model's own words | open — a turn with no price in it |
 | `#HANDBACK#`, or the agent errored / no playbook | nothing — hand back | closed on `#HANDBACK#` only |
+| ⭐ `unreadable` — neither of the agent's outputs could be read (2026-12-25, O-14) | nothing — hand back | **closed** |
+
+⚠ **The "no gate call at all" row did not work until REPEAT-PURCHASE-PRICE ticket 05 (O-14).** `decide send`
+read `$('Bargain Agent').first()` with no branch, and with no branch n8n resolves to the output that
+is wired **directly** to the reading node — here the agent's **error** output (`onError:
+continueErrorOutput`), since the success path reaches `decide send` through `read gate echo` → `clear
+gate echo`. On a successful turn that called no gate the error branch is empty, so the read was
+`undefined` and the next line threw: the question the model wrote ("what price did you pay for it
+last time?") was never sent, though it stayed in Bargain Memory and the routing flag stayed set
+(execution 219137, 2026-12-24 04:46Z). The node now reads output 1 and then output 0 **by
+index**, never throws, and a turn whose output cannot be read at all hands back and closes the item
+(`unreadable`) rather than leaving a haggle open that the customer cannot see. Draft
+`899cd848-73af-443f-a6eb-5c0d4a8a262b`; record `repeat-price/`.
 
 ### ⭐ A DEAL NOW HAS TWO CLOSERS — the model, and the customer's own button (2026-09-20)
 
@@ -331,9 +344,13 @@ customer who removed the line and asks for it again inside the lock's life.
 Three pieces, and the middle one is the interesting part:
 
 1. **The catalogue** gained `negotiationLockRef` on `cart_add_item` (plus the five
-   `NEGOTIATION_LOCK_*` failures, each telling the model to retry **without** it), and
-   `npm run gen:mcp-workflow` re-rendered the node. One `updateNodeParameters` was applied to the
-   live `wi-mall-mcp`; nothing else on that server was touched.
+   `NEGOTIATION_LOCK_*` failures), and `npm run gen:mcp-workflow` re-rendered the node. One
+   `updateNodeParameters` was applied to the live `wi-mall-mcp`; nothing else on that server was
+   touched. ⚠ **Each failure used to tell the model to retry WITHOUT the ref. Since
+   REPEAT-PURCHASE-PRICE ticket 05 (O-15, 2026-12-25) it says the opposite:** never add the item
+   again on its own; drop the ref, call `catalog_repeat_price` and ask the customer first. A silent
+   re-add charged a returning customer the shelf price for an item they had asked about
+   (ORD-2026-000039, 2026-12-24). Record: `repeat-price/README.md`.
 2. **The reference travels through Redis, not through the model.** `decide send` reads
    `lock.ref` off the gate echo and `store price lock` writes
    `wi-mall:bargain:lock:{channel}:{externalId}`. wi-mall-core's `check price lock` reads it back
@@ -355,13 +372,19 @@ in a sentence to a customer.
 ⚠ **The variant and quantity in the prompt come from the routing flag, not from the gate** — the
 gate's response does not echo them. A model that pivoted to a different variant mid-haggle
 therefore produces a hint that is wrong. It fails safely: the server re-checks the binding and
-answers `NEGOTIATION_LOCK_VARIANT_MISMATCH`, and the assistant is told to add the item again
-without the ref.
+answers `NEGOTIATION_LOCK_VARIANT_MISMATCH`. The assistant then writes nothing: it drops the
+ref, reads `catalog_repeat_price` and asks the customer before any add (O-15). Until 2026-12-25
+it was told to add the item again without the ref.
 
 ⚠ **A spent ref stays in Redis until it expires** (the n8n Redis node's `set` has no TTL), so a
 customer adding the same item again inside the lock's 20 minutes can present a consumed one. That
-is a `NEGOTIATION_LOCK_CONSUMED` refusal the prompt handles by retrying without it — the customer
-pays the shelf price and is told so, rather than the add failing.
+is a `NEGOTIATION_LOCK_CONSUMED` refusal. ⚠ **The prompt used to handle it by retrying without
+the ref**, which put the item in the basket at the shelf price on a turn where the customer had
+only asked about a price — exactly what happened on ORD-2026-000039 (execution 219137, 2026-12-24 04:46Z). Since
+ticket 05 (O-15) the basket is never written on that refusal: the assistant reads
+`catalog_repeat_price` (which, inside 14 days of the earlier order, offers the price they paid) and
+asks; it adds only on a yes. The stale key itself is still never cleared when the order is placed —
+open, recorded in `repeat-price/README.md`.
 
 ### The better shape, if this is ever revisited
 
@@ -782,7 +805,7 @@ Always present. Flat, with explicit nulls, so the model reads one shape whatever
   "unitPrice": 70000,               // repeat only: the price they get again; else null
   "listedPrice": null,              // listed_is_lower only: the shelf price, lower than what they paid
   "orderNumber": "ORD-2026-000039", // null on none
-  "orderedAt": "2026-12-24T11:42:00.000Z", // null on none and on listed_is_lower
+  "orderedAt": "2026-12-24T04:42:29.000Z", // null on none and on listed_is_lower
   "ceiling": 70000                  // the cap the gate applies on THIS session, or null
 }
 ```

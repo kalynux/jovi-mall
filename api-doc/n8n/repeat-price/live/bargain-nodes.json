@@ -1,0 +1,73 @@
+{
+  "_source": {
+    "workflow": "UP-wi-mall-bargain",
+    "id": "lJdli0uwOtWBGx5R",
+    "versionId": "faa9f357-7709-4623-b909-14a6a2ebd70b",
+    "activeVersionId": "faa9f357-7709-4623-b909-14a6a2ebd70b",
+    "fetched": "2026-12-25"
+  },
+  "connections": {
+    "Bargain Agent": {
+      "main": [
+        [
+          {
+            "node": "read gate echo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "decide send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "clear gate echo": {
+      "main": [
+        [
+          {
+            "node": "decide send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "playbook ok?": {
+      "main": [
+        [
+          {
+            "node": "Bargain Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "decide send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodes": [
+    {
+      "name": "decide send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "note": "jsCode is live/decide-send.js"
+      }
+    }
+  ],
+  "bargainAgentSettings": {
+    "onError": "continueErrorOutput",
+    "type": "@n8n/n8n-nodes-langchain.agent",
+    "typeVersion": 3.1
+  }
+}
