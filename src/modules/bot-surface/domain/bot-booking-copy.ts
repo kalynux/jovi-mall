@@ -113,8 +113,8 @@ const MOVE_REQUESTED_ACK: Record<Language, string> = {
  * the same distinction `toBotBookingDto` refuses to relay as a payment state.
  */
 const AWAITING_SHOP: Record<Language, string> = {
-    en: 'The shop still has to accept it — I will tell you as soon as they do.',
-    fr: "Le salon doit encore l'accepter — je vous préviens dès que c'est fait.",
+    en: "The shop still has to accept it — I'll let you know as soon as they do.",
+    fr: "La boutique doit encore l'accepter — je vous préviens dès que c'est fait.",
     pt: 'A loja ainda tem de aceitar — aviso assim que o fizer.',
     es: 'La tienda todavía debe aceptarla — te aviso en cuanto lo haga.',
     ar: 'لا يزال المتجر بحاجة إلى قبوله — سأخبرك بمجرد أن يفعل.',
@@ -206,7 +206,7 @@ export interface BookingScreenCopy {
 const SCREEN: Record<Language, BookingScreenCopy> = {
     en: {
         listTitle: 'Your appointments',
-        listEmpty: 'You have no appointments yet.',
+        listEmpty: "You don't have any appointments yet.",
         pickTitle: 'Pick a time',
         pickDay: 'Choose a day',
         pickTime: 'Choose a time',
@@ -220,19 +220,19 @@ const SCREEN: Record<Language, BookingScreenCopy> = {
         payNumberHint: 'Leave empty to use the number on your account.',
         payButton: 'Pay now',
         paySent: 'I\'ve sent the request to your phone. Approve it there and I\'ll tell you in the chat.',
-        sent: 'Done — I have told you in the chat.',
-        slotTaken: 'Somebody just took that time. Ask me again in the chat and I will show you what is left.',
-        payNothingDue: 'There is nothing to pay on this appointment.',
+        sent: "Done — I've told you in the chat.",
+        slotTaken: "Somebody just took that time. Ask me again in the chat and I'll show you what's left.",
+        payNothingDue: "There's nothing to pay on this appointment.",
         payRow: 'Pay now',
-        listChanged: 'That appointment has changed. Here is where it stands now.',
+        listChanged: "That appointment's changed — here's where it stands now.",
         acceptPrice: "Accept price",
         declinePrice: "Decline price",
         priceOffer: "New price proposed: {price}, instead of {previous}.",
         priceMove: "New time proposed: {when}, at {price} instead of {previous}.",
         priceDeclineNote: "If you decline, you can cancel with a full refund.",
         priceAccepted: "Done — your appointment is updated. If anything is owed, you can pay it below.",
-        priceDeclined: "Got it — nothing has changed. You can still cancel with a full refund.",
-        priceBusy: "A payment is still going through. Please wait a moment and try again.",
+        priceDeclined: "Got it — nothing's changed. You can still cancel with a full refund.",
+        priceBusy: "A payment's still going through. Give it a moment, then try again.",
     },
     fr: {
         listTitle: 'Vos rendez-vous',
@@ -250,11 +250,11 @@ const SCREEN: Record<Language, BookingScreenCopy> = {
         payNumberHint: 'Laissez vide pour utiliser le numéro de votre compte.',
         payButton: 'Payer maintenant',
         paySent: 'J\'ai envoyé la demande sur votre téléphone. Validez-la et je vous préviens dans la conversation.',
-        sent: "C'est fait — je vous l'ai dit dans la conversation.",
-        slotTaken: "Quelqu'un vient de prendre cet horaire. Redemandez-moi dans la conversation et je vous montrerai ce qui reste.",
+        sent: "C'est fait, je vous l'ai dit dans la conversation.",
+        slotTaken: "Quelqu'un vient de prendre cet horaire. Redemandez-moi dans la conversation et je vous montre ce qui reste.",
         payNothingDue: "Il n'y a rien à payer pour ce rendez-vous.",
         payRow: 'Payer maintenant',
-        listChanged: "Ce rendez-vous a changé. Voici où il en est.",
+        listChanged: "Ce rendez-vous a changé — voici où il en est.",
         acceptPrice: "Accepter le prix",
         declinePrice: "Refuser le prix",
         priceOffer: "Nouveau prix proposé : {price}, au lieu de {previous}.",
@@ -513,3 +513,13 @@ export function bookingChatReceipt(
     const headline = pick(outcome.moved ? MOVED : BOOKED, language)(receipt);
     return outcome.awaitingShop ? `${headline} ${pick(AWAITING_SHOP, language)}` : headline;
 }
+
+/** ⚠ Exported for `test:house-voice`, which scans the fixed sentences in all five languages. */
+export const __BOOKING_COPY = Object.freeze({
+    screen: SCREEN,
+    place: PLACE,
+    awaitingShop: AWAITING_SHOP,
+    moveRequestedAck: MOVE_REQUESTED_ACK,
+    bookedAck: BOOKED_ACK,
+    movedAck: MOVED_ACK,
+});

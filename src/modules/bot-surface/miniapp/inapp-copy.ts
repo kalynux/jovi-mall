@@ -43,11 +43,11 @@ const LOADING: Copy = {
 
 /** A request that failed for a reason the page cannot explain. */
 const FAILED: Copy = {
-    en: 'Something went wrong. Close this and ask me again in the chat.',
-    fr: "Une erreur s'est produite. Fermez cette page et redemandez-moi dans la discussion.",
-    pt: 'Algo falhou. Feche esta página e pergunte-me outra vez na conversa.',
-    es: 'Algo salió mal. Cierra esta página y vuelve a pedírmelo en el chat.',
-    ar: 'حدث خطأ ما. أغلق هذه الصفحة واطلب مني مرة أخرى في المحادثة.',
+    en: 'Sorry, something went wrong. Close this and ask me again in the chat.',
+    fr: 'Désolé, un souci est survenu. Fermez cette page et redemandez-moi dans la discussion.',
+    pt: 'Desculpe, algo falhou. Feche esta página e pergunte-me outra vez na conversa.',
+    es: 'Perdona, algo salió mal. Cierra esta página y vuelve a pedírmelo en el chat.',
+    ar: 'عذرًا، حدث خطأ ما. أغلق هذه الصفحة واطلب مني مرة أخرى في المحادثة.',
 };
 
 /**
@@ -58,8 +58,8 @@ const FAILED: Copy = {
  * plumbing. What they need is the one action that works.
  */
 const EXPIRED: Copy = {
-    en: 'This page is no longer available. Ask me again in the chat and I will open a fresh one.',
-    fr: "Cette page n'est plus disponible. Redemandez-moi dans la discussion et j'en ouvrirai une nouvelle.",
+    en: "This page isn't available any more. Ask me again in the chat and I'll open a fresh one.",
+    fr: "Cette page n'est plus disponible. Redemandez-moi dans la discussion et je vous en ouvre une nouvelle.",
     pt: 'Esta página já não está disponível. Pergunte-me outra vez na conversa e abro uma nova.',
     es: 'Esta página ya no está disponible. Pídemelo otra vez en el chat y abriré una nueva.',
     ar: 'هذه الصفحة لم تعد متاحة. اطلب مني مرة أخرى في المحادثة وسأفتح صفحة جديدة.',
@@ -86,8 +86,8 @@ const LISTING_HEADING: Copy = {
 };
 
 const LISTING_EMPTY: Copy = {
-    en: 'Nothing here yet. Ask me in the chat and I will look for something else.',
-    fr: "Rien ici pour le moment. Demandez-moi dans la discussion et je chercherai autre chose.",
+    en: "Nothing here yet. Ask me in the chat and I'll look for something else.",
+    fr: "Rien ici pour l'instant. Demandez-moi dans la discussion et je cherche autre chose.",
     pt: 'Ainda não há nada aqui. Pergunte-me na conversa e procuro outra coisa.',
     es: 'Aquí no hay nada todavía. Pídemelo en el chat y buscaré otra cosa.',
     ar: 'لا يوجد شيء هنا بعد. اسألني في المحادثة وسأبحث عن شيء آخر.',
@@ -252,8 +252,8 @@ const CHECKOUT_ADDRESS: Copy = {
  * say "send me your address in the chat", which contradicted that rule.
  */
 const CHECKOUT_NO_ADDRESS: Copy = {
-    en: 'You have no saved delivery address yet. Add one on our website, then come back to the chat and I will reopen checkout.',
-    fr: "Vous n'avez pas encore d'adresse de livraison enregistrée. Ajoutez-en une sur notre site, puis revenez dans la discussion et je rouvrirai la commande.",
+    en: "You don't have a saved delivery address yet. Add one on our website, then come back to the chat and I'll reopen checkout.",
+    fr: "Vous n'avez pas encore d'adresse de livraison enregistrée. Ajoutez-en une sur notre site, puis revenez dans la discussion et je vous rouvre la commande.",
     pt: 'Ainda não tem uma morada de entrega guardada. Adicione uma no nosso site e volte à conversa — depois reabro a finalização.',
     es: 'Todavía no tienes una dirección de entrega guardada. Añade una en nuestra web y vuelve al chat; después reabriré el pago.',
     ar: 'لا يوجد لديك عنوان توصيل محفوظ بعد. أضف عنوانًا على موقعنا، ثم عُد إلى المحادثة وسأعيد فتح إتمام الطلب.',
@@ -333,11 +333,11 @@ const CHECKOUT_PAY: Copy = {
  * chat, and the chat delivers it.
  */
 const CHECKOUT_WATCH_CHAT: Copy = {
-    en: 'Approve the payment on your phone. I will tell you in the chat as soon as it lands.',
-    fr: "Validez le paiement sur votre téléphone. Je vous le dirai dans la discussion dès qu'il est reçu.",
-    pt: 'Aprove o pagamento no seu telefone. Digo-lhe na conversa assim que entrar.',
-    es: 'Aprueba el pago en tu teléfono. Te lo diré en el chat en cuanto llegue.',
-    ar: 'وافق على الدفع من هاتفك. سأخبرك في المحادثة بمجرد وصوله.',
+    en: "Approve the payment on your phone. I'll let you know in the chat as soon as it comes through.",
+    fr: "Validez le paiement sur votre téléphone. Je vous préviens dans la discussion dès qu'il est reçu.",
+    pt: 'Aprove o pagamento no seu telefone. Aviso-o na conversa assim que entrar.',
+    es: 'Aprueba el pago en tu teléfono. Te aviso en el chat en cuanto llegue.',
+    ar: 'وافق على الدفع من هاتفك. سأُعلمك في المحادثة بمجرد وصوله.',
 };
 
 /** The checkout screen's second button, beside Pay now (owner decision, 2026-09-27). */
@@ -354,11 +354,11 @@ const CHECKOUT_PAY_ON_DELIVERY: Copy = {
  * send": the delivery code goes to the customer's notification channel, not always this chat.
  */
 const CHECKOUT_COD_PLACED: Copy = {
-    en: 'Order placed. Pay the delivery agent in cash when it arrives — you will receive a delivery code for each parcel.',
-    fr: 'Commande passée. Payez le livreur en espèces à la réception — vous recevrez un code de livraison pour chaque colis.',
-    pt: 'Encomenda feita. Pague ao estafeta em dinheiro quando chegar — vai receber um código de entrega para cada encomenda.',
-    es: 'Pedido hecho. Paga al repartidor en efectivo cuando llegue — recibirás un código de entrega por cada paquete.',
-    ar: 'تم الطلب. ادفع لمندوب التوصيل نقدًا عند الاستلام — ستتلقى رمز توصيل لكل طرد.',
+    en: "Done — your order's placed. Pay the delivery agent in cash when it arrives. You'll receive a delivery code for each parcel.",
+    fr: "C'est fait, votre commande est passée. Payez le livreur en espèces à la réception. Vous recevrez un code de livraison pour chaque colis.",
+    pt: 'Feito — a sua encomenda está registada. Pague ao estafeta em dinheiro quando chegar. Vai receber um código de entrega para cada encomenda.',
+    es: 'Listo, tu pedido está hecho. Paga al repartidor en efectivo cuando llegue. Recibirás un código de entrega por cada paquete.',
+    ar: 'تم، سُجّل طلبك. ادفع لمندوب التوصيل نقدًا عند الاستلام. ستتلقى رمز توصيل لكل طرد.',
 };
 
 /**

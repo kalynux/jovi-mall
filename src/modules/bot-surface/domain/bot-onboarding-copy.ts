@@ -83,7 +83,7 @@ const PHONE_TELEGRAM: Copy = {
 };
 
 const PHONE_TYPED: Copy = {
-    en: 'First, what is your phone number? Please send it with the country code, like +237600000000.',
+    en: "First, what's your phone number? Send it with the country code, like +237600000000.",
     fr: "D'abord, quel est votre numéro de téléphone ? Envoyez-le avec l'indicatif du pays, par exemple +237600000000.",
     pt: 'Primeiro, qual é o seu número de telefone? Envie-o com o indicativo do país, por exemplo +237600000000.',
     es: 'Primero, ¿cuál es tu número de teléfono? Envíalo con el código del país, por ejemplo +237600000000.',
@@ -103,14 +103,14 @@ const PROMPTS: Readonly<Record<Exclude<BotOnboardingStep, 'phone'>, Copy>> = Obj
      */
     language: {
         en: 'Which language would you like me to use?',
-        fr: 'Dans quelle langue souhaitez-vous que je vous écrive ?',
+        fr: 'Dans quelle langue voulez-vous que je vous écrive ?',
         pt: 'Em que idioma prefere que eu escreva?',
         es: '¿En qué idioma prefieres que te escriba?',
         ar: 'بأي لغة تفضّل أن أتواصل معك؟',
     },
     name: {
-        en: 'What name should I use for you? This is the name that goes on your deliveries.',
-        fr: 'Quel nom dois-je utiliser pour vous ? C\'est le nom qui figurera sur vos livraisons.',
+        en: "What name should I use for you? It's the name that goes on your deliveries.",
+        fr: 'Quel nom dois-je utiliser pour vous ? C\'est celui qui apparaîtra sur vos livraisons.',
         pt: 'Que nome devo usar para si? É o nome que aparece nas suas entregas.',
         es: '¿Qué nombre debo usar para ti? Es el nombre que aparecerá en tus entregas.',
         ar: 'ما الاسم الذي أستخدمه لك؟ هذا هو الاسم الذي سيظهر على طلباتك.',
@@ -135,7 +135,7 @@ const PROMPTS: Readonly<Record<Exclude<BotOnboardingStep, 'phone'>, Copy>> = Obj
      */
     email: {
         en: 'Would you like to add an email address? Send it here.',
-        fr: "Souhaitez-vous ajouter une adresse e-mail ? Envoyez-la ici.",
+        fr: "Vous voulez ajouter une adresse e-mail ? Envoyez-la ici.",
         pt: 'Quer adicionar um endereço de e-mail? Envie-o aqui.',
         es: '¿Quieres añadir un correo electrónico? Envíalo aquí.',
         ar: 'هل تودّ إضافة بريد إلكتروني؟ أرسله هنا.',
@@ -146,7 +146,7 @@ const PROMPTS: Readonly<Record<Exclude<BotOnboardingStep, 'phone'>, Copy>> = Obj
      */
     address: {
         en: 'Almost done: where should I deliver to? Tap the button to send your location, or type a street and city.',
-        fr: "Presque fini : où dois-je livrer ? Appuyez sur le bouton pour envoyer votre position, ou tapez une rue et une ville.",
+        fr: "On y est presque : où dois-je vous livrer ? Appuyez sur le bouton pour envoyer votre position, ou tapez une rue et une ville.",
         pt: 'Quase a terminar: onde devo entregar? Toque no botão para enviar a sua localização, ou escreva uma rua e cidade.',
         es: 'Ya casi terminamos: ¿dónde te entrego? Toca el botón para enviar tu ubicación, o escribe una calle y ciudad.',
         ar: 'اقتربنا من الانتهاء: إلى أين أوصل طلبك؟ اضغط على الزر لإرسال موقعك، أو اكتب اسم شارع ومدينة.',
@@ -178,7 +178,7 @@ const PROMPTS: Readonly<Record<Exclude<BotOnboardingStep, 'phone'>, Copy>> = Obj
  */
 const ONBOARDING_INTRO: Copy = {
     en: "Hi! Before I can help with your request, I need to set up your account. It only takes a minute, and I'll come back to your message as soon as we're done.",
-    fr: "Bonjour ! Avant de pouvoir répondre à votre demande, je dois créer votre compte. Cela ne prend qu'une minute, et je reviens à votre message dès que c'est fait.",
+    fr: "Bonjour ! Avant de pouvoir répondre à votre demande, je dois créer votre compte. Ça ne prend qu'une minute, et je reviens à votre message dès que c'est fait.",
     pt: 'Olá! Antes de poder ajudar com o seu pedido, preciso de criar a sua conta. Leva só um minuto, e volto à sua mensagem assim que terminarmos.',
     es: '¡Hola! Antes de poder ayudarte con tu solicitud, necesito crear tu cuenta. Solo toma un minuto, y volveré a tu mensaje en cuanto terminemos.',
     ar: 'مرحبًا! قبل أن أتمكن من مساعدتك في طلبك، أحتاج إلى إنشاء حسابك. لن يستغرق ذلك سوى دقيقة، وسأعود إلى رسالتك فور الانتهاء.',
@@ -332,6 +332,14 @@ export function assertBotOnboardingCopyComplete(): void {
  * The refusal is a button now, so finding that word again would mean somebody had put the
  * interface back into the prose.
  */
+/** ⚠ Exported for `test:house-voice`, which scans every customer sentence here in all five languages. */
+export const __ONBOARDING_COPY: Readonly<Record<string, Copy>> = Object.freeze({
+    phoneTelegram: PHONE_TELEGRAM,
+    phoneTyped: PHONE_TYPED,
+    intro: ONBOARDING_INTRO,
+    ...PROMPTS,
+});
+
 export const __SKIPPABLE_STEPS: readonly BotOnboardingStep[] = Object.freeze(
     BOT_ONBOARDING_STEPS.filter(({ step }) => !isRequiredStep(step)).map(({ step }) => step),
 );

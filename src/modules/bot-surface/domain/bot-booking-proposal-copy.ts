@@ -23,8 +23,8 @@ export interface ProposalAnswerCopy {
 const COPY: Record<Language, ProposalAnswerCopy> = {
     en: {
         accepted: (when) => `Done — your appointment is now ${when}.`,
-        declined: (when) => `Got it — your appointment stays ${when}. If that no longer works for you, you can cancel it with a full refund.`,
-        gone: 'That new time is no longer waiting for an answer — your appointment is as shown in your bookings.',
+        declined: (when) => `Got it — your appointment stays ${when}. If that doesn't work for you any more, you can cancel it with a full refund.`,
+        gone: "That new time isn't waiting for an answer any more — your appointment is as shown in your bookings.",
     },
     fr: {
         accepted: (when) => `C'est fait — votre rendez-vous est maintenant le ${when}.`,
@@ -73,8 +73,8 @@ export interface PriceAnswerCopy {
 const PRICE_COPY: Record<Language, PriceAnswerCopy> = {
     en: {
         accepted: (price) => `Done — your appointment is confirmed at ${price}.`,
-        declined: (price) => `Got it — the price stays at ${price}, and the provider can answer you. If you would rather not wait, you can cancel with a full refund.`,
-        gone: 'That price is no longer waiting for an answer — your booking is as shown in your bookings.',
+        declined: (price) => `Got it — the price stays at ${price}, and the provider can answer you. If you'd rather not wait, you can cancel with a full refund.`,
+        gone: "That price isn't waiting for an answer any more — your booking is as shown in your bookings.",
     },
     fr: {
         accepted: (price) => `C'est fait — votre rendez-vous est confirmé à ${price}.`,

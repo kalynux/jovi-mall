@@ -79,7 +79,7 @@ const CONNECT: Copy = {
 
 /** The sentence above the list in `/help`. */
 const HELP_INTRO: Copy = {
-    en: 'Here is what you can type:',
+    en: "Here's what you can type:",
     fr: 'Voici ce que vous pouvez taper :',
     pt: 'Eis o que pode escrever:',
     es: 'Esto es lo que puedes escribir:',
@@ -102,7 +102,7 @@ const HELP_OUTRO: Copy = {
 
 /** `/xyz` matched nothing and one canonical name is within two edits. */
 const DID_YOU_MEAN: Copy = {
-    en: 'I do not know that command. Did you mean {{suggestion}}?',
+    en: "I don't know that command. Did you mean {{suggestion}}?",
     fr: 'Je ne connais pas cette commande. Vouliez-vous dire {{suggestion}} ?',
     pt: 'Não conheço esse comando. Queria dizer {{suggestion}}?',
     es: 'No conozco ese comando. ¿Querías decir {{suggestion}}?',
@@ -111,7 +111,7 @@ const DID_YOU_MEAN: Copy = {
 
 /** `/xyz` matched nothing and nothing is close enough. */
 const UNKNOWN_COMMAND: Copy = {
-    en: 'I do not know that command. Send /help to see what I can do.',
+    en: "I don't know that command. Send /help to see what I can do.",
     fr: 'Je ne connais pas cette commande. Envoyez /help pour voir ce que je peux faire.',
     pt: 'Não conheço esse comando. Envie /help para ver o que posso fazer.',
     es: 'No conozco ese comando. Envía /help para ver lo que puedo hacer.',
@@ -120,7 +120,7 @@ const UNKNOWN_COMMAND: Copy = {
 
 /** `/start`, for somebody the platform has just met. */
 const WELCOME: Copy = {
-    en: 'Welcome to wi-mall. Tell me what you are looking for, or send /help to see what I can do.',
+    en: "Welcome to wi-mall. Tell me what you're looking for, or send /help to see what I can do.",
     fr: 'Bienvenue sur wi-mall. Dites-moi ce que vous cherchez, ou envoyez /help pour voir ce que je peux faire.',
     pt: 'Bem-vindo à wi-mall. Diga-me o que procura, ou envie /help para ver o que posso fazer.',
     es: 'Bienvenido a wi-mall. Dime qué buscas, o envía /help para ver lo que puedo hacer.',

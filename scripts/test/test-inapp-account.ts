@@ -464,7 +464,7 @@ function main(): void {
     assert('the language question is English AND French, whatever language was guessed', () =>
         ['en', 'fr', 'ar', null].every((guess) => {
             const { prompt } = onboardingPromptFor('language', 'whatsapp', guess);
-            return prompt === 'Which language would you like me to use?\nDans quelle langue souhaitez-vous que je vous écrive ?';
+            return prompt === 'Which language would you like me to use?\nDans quelle langue voulez-vous que je vous écrive ?';
         }));
 
     assert('⛔ an anonymous Telegram chat is still asked for its CONTACT first — nowhere to keep a language', () =>

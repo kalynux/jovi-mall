@@ -323,7 +323,7 @@ const CLOSE_TICKET_BUTTON: Copy = {
  * one-way — which is exactly why the tap carries a signed confirmation.
  */
 const CLOSE_TICKET_PROMPT: Copy = {
-    en: 'Close this request? Support can reopen it, but you will not be able to write in it any more.',
+    en: "Close this request? Support can reopen it, but you won't be able to write in it any more.",
     fr: 'Fermer cette demande ? Le support pourra la rouvrir, mais vous ne pourrez plus y écrire.',
     pt: 'Fechar este pedido? O apoio pode reabri-lo, mas deixará de poder escrever nele.',
     es: '¿Cerrar esta solicitud? El soporte puede reabrirla, pero ya no podrás escribir en ella.',
@@ -331,27 +331,27 @@ const CLOSE_TICKET_PROMPT: Copy = {
 };
 
 const TICKET_CLOSED: Copy = {
-    en: 'Done — I have closed this request.',
-    fr: "C'est fait — j'ai fermé cette demande.",
+    en: "Done — I've closed this request.",
+    fr: "C'est fait, j'ai fermé cette demande.",
     pt: 'Feito — fechei este pedido.',
     es: 'Hecho — he cerrado esta solicitud.',
     ar: 'تم — أغلقت هذا الطلب.',
 };
 
 const SEND_PHOTO_PROMPT: Copy = {
-    en: 'Send the photo here in this chat, and I will ask which request it belongs to.',
-    fr: "Envoyez la photo ici, dans cette discussion, et je vous demanderai à quelle demande la joindre.",
+    en: "Send the photo here in this chat, and I'll ask which request it belongs to.",
+    fr: "Envoyez la photo ici, dans cette discussion, et je vous laisserai choisir la demande à laquelle la joindre.",
     pt: 'Envie a foto aqui, nesta conversa, e eu pergunto a que pedido pertence.',
     es: 'Envía la foto aquí, en este chat, y te preguntaré a qué solicitud pertenece.',
     ar: 'أرسل الصورة هنا في هذه المحادثة، وسأسألك إلى أي طلب تنتمي.',
 };
 
 const FILE_ATTACHED: Copy = {
-    en: 'Added to your request.',
-    fr: 'Ajouté à votre demande.',
-    pt: 'Adicionado ao seu pedido.',
-    es: 'Añadido a tu solicitud.',
-    ar: 'تمت الإضافة إلى طلبك.',
+    en: "Done — I've added it to your request.",
+    fr: "C'est fait, je l'ai ajouté à votre demande.",
+    pt: 'Feito — adicionei-o ao seu pedido.',
+    es: 'Listo, lo he añadido a tu solicitud.',
+    ar: 'تم، أضفته إلى طلبك.',
 };
 
 const NO_REPLIES_YET: Copy = {
@@ -380,7 +380,7 @@ const AUTHOR_SUPPORT: Copy = {
 };
 
 const NO_TICKETS: Copy = {
-    en: 'You have no support requests yet.',
+    en: "You don't have any support requests yet.",
     fr: "Vous n'avez encore aucune demande d'assistance.",
     pt: 'Ainda não tem pedidos de apoio.',
     es: 'Todavía no tienes solicitudes de soporte.',
@@ -393,11 +393,11 @@ const NO_TICKETS: Copy = {
  * the photo that was about a problem, and says plainly that ignoring it is fine.
  */
 const FILE_REQUEST_OFFER: Copy = {
-    en: 'Did you send this for one of your support requests? If not, you can ignore this message.',
-    fr: "Avez-vous envoyé ceci pour l'une de vos demandes d'assistance ? Sinon, vous pouvez ignorer ce message.",
-    pt: 'Enviou isto para um dos seus pedidos de apoio? Se não, pode ignorar esta mensagem.',
-    es: '¿Enviaste esto para una de tus solicitudes de soporte? Si no, puedes ignorar este mensaje.',
-    ar: 'هل أرسلت هذا لأحد طلبات الدعم الخاصة بك؟ إن لم يكن كذلك، يمكنك تجاهل هذه الرسالة.',
+    en: 'Was this for one of your support requests? If not, you can just ignore this message.',
+    fr: "C'était pour l'une de vos demandes d'assistance ? Sinon, ignorez simplement ce message.",
+    pt: 'Isto era para um dos seus pedidos de apoio? Se não, pode simplesmente ignorar esta mensagem.',
+    es: '¿Era para una de tus solicitudes de soporte? Si no, puedes ignorar este mensaje sin más.',
+    ar: 'هل هذا لأحد طلبات الدعم الخاصة بك؟ إن لم يكن كذلك، يمكنك ببساطة تجاهل هذه الرسالة.',
 };
 
 const ADD_TO_REQUEST_BUTTON: Copy = {
@@ -572,7 +572,7 @@ const FORM_COPY = Object.freeze({
         ar: 'تم الإرسال',
     },
     sentBody: {
-        en: 'Your request is in. We will reply in the chat — you can close this page.',
+        en: "Your request is in. We'll reply in the chat — you can close this page.",
         fr: 'Votre demande est envoyée. Nous vous répondrons dans la discussion — vous pouvez fermer cette page.',
         pt: 'O seu pedido foi enviado. Responderemos na conversa — pode fechar esta página.',
         es: 'Tu solicitud se ha enviado. Te responderemos en el chat — puedes cerrar esta página.',
@@ -598,11 +598,11 @@ export function botTicketFormCopy(language: string | null): Record<BotTicketForm
  * belongs in the chat, where it stays. `{subject}` is substituted by the caller.
  */
 const TICKET_OPENED_PUSH: Copy = {
-    en: 'Your request “{subject}” has been sent. We will reply in this chat.',
-    fr: 'Votre demande « {subject} » a bien été envoyée. Nous vous répondrons dans cette discussion.',
-    pt: 'O seu pedido “{subject}” foi enviado. Responderemos nesta conversa.',
-    es: 'Tu solicitud «{subject}» se ha enviado. Te responderemos en este chat.',
-    ar: 'تم إرسال طلبك «{subject}». سنرد عليك في هذه المحادثة.',
+    en: 'Done — your request “{subject}” has been sent. We\'ll reply in this chat.',
+    fr: 'C\'est fait, votre demande « {subject} » est bien envoyée. Nous vous répondrons dans cette discussion.',
+    pt: 'Feito — o seu pedido “{subject}” foi enviado. Responderemos nesta conversa.',
+    es: 'Listo, tu solicitud «{subject}» se ha enviado. Te responderemos en este chat.',
+    ar: 'تم، أُرسل طلبك «{subject}». سنرد عليك في هذه المحادثة.',
 };
 
 export function botTicketOpenedPush(subject: string, language: string | null): string {

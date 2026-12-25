@@ -582,7 +582,7 @@ export function botShipmentStateLabel(
 /** The line above a list of the customer's orders. */
 const WHICH_ORDER: Copy = {
     en: 'Which order would you like to see?',
-    fr: 'Quelle commande souhaitez-vous voir ?',
+    fr: 'Quelle commande voulez-vous voir ?',
     pt: 'Que encomenda quer ver?',
     es: '¿Qué pedido quieres ver?',
     ar: 'أي طلب تريد أن ترى؟',
@@ -614,8 +614,8 @@ const PARCEL_LABEL: Copy = {
 
 /** What to say once a delivery has been confirmed. */
 const DELIVERY_CONFIRMED: Copy = {
-    en: 'Thank you — I have marked this parcel as received.',
-    fr: "Merci — j'ai noté que ce colis est bien reçu.",
+    en: "Thanks — I've marked this parcel as received.",
+    fr: "Merci, j'ai noté que ce colis est bien reçu.",
     pt: 'Obrigado — registei esta encomenda como recebida.',
     es: 'Gracias — he marcado este paquete como recibido.',
     ar: 'شكرًا — سجّلت استلام هذا الطرد.',
@@ -629,7 +629,7 @@ const DELIVERY_CONFIRMED: Copy = {
  * — rather than promising an investigation that nothing starts.
  */
 const DELIVERY_NOT_RECEIVED: Copy = {
-    en: 'Understood — I have not marked it as received. Tell me what happened and I will get you help.',
+    en: "Understood — I haven't marked it as received. Tell me what happened and I'll get you help.",
     fr: "Compris — je ne l'ai pas marqué comme reçu. Dites-moi ce qui s'est passé et je vous trouve de l'aide.",
     pt: 'Entendido — não a registei como recebida. Diga-me o que aconteceu e eu arranjo-lhe ajuda.',
     es: 'Entendido — no lo he marcado como recibido. Cuéntame qué ha pasado y te consigo ayuda.',
@@ -645,8 +645,8 @@ const DELIVERY_NOT_RECEIVED: Copy = {
  * would actually read it.
  */
 const DELIVERY_FAILED_PROMPT: Copy = {
-    en: 'The courier could not deliver this parcel. What would you like to do?',
-    fr: 'Le livreur n’a pas pu remettre ce colis. Que souhaitez-vous faire ?',
+    en: "The courier couldn't deliver this parcel. What would you like to do?",
+    fr: 'Le livreur n’a pas pu remettre ce colis. Que voulez-vous faire ?',
     pt: 'O estafeta não conseguiu entregar esta encomenda. O que quer fazer?',
     es: 'El repartidor no ha podido entregar este paquete. ¿Qué quieres hacer?',
     ar: 'لم يتمكّن المندوب من تسليم هذا الطرد. ماذا تريد أن تفعل؟',
@@ -693,7 +693,7 @@ const ASK_ADDRESS_FIX_BUTTON: Copy = {
  * look into it" would be the platform speaking for a vendor who has not been asked.
  */
 const CANCEL_REASON_RECORDED: Copy = {
-    en: 'Thank you — I have added that to the order, so the shop can see why.',
+    en: "Thanks — I've added that to the order, so the shop can see why.",
     fr: "Merci — je l'ai ajouté à la commande, pour que la boutique sache pourquoi.",
     pt: 'Obrigado — adicionei isso à encomenda, para a loja saber o motivo.',
     es: 'Gracias — lo he añadido al pedido, para que la tienda sepa el motivo.',
@@ -709,19 +709,19 @@ const CANCEL_REASON_RECORDED: Copy = {
  * over a refused send points somebody at nothing. The second names the way out that always works.
  */
 const ORDER_SENT_TO_CHAT: Copy = {
-    en: 'I have sent this order to the chat. Choose what to do there.',
-    fr: "J'ai envoyé cette commande dans la discussion. Choisissez-y quoi faire.",
-    pt: 'Enviei esta encomenda para a conversa. Escolha lá o que fazer.',
-    es: 'He enviado este pedido al chat. Elige allí qué hacer.',
-    ar: 'أرسلتُ هذا الطلب إلى المحادثة. اختر هناك ما تريد فعله.',
+    en: "I've sent this order to the chat — you can choose what to do there.",
+    fr: "J'ai envoyé cette commande dans la discussion — vous pourrez y choisir quoi faire.",
+    pt: 'Enviei esta encomenda para a conversa — pode escolher lá o que fazer.',
+    es: 'He enviado este pedido al chat; allí puedes elegir qué hacer.',
+    ar: 'أرسلتُ هذا الطلب إلى المحادثة، ويمكنك هناك اختيار ما تريد فعله.',
 };
 
 const ORDER_NOT_SENT_TO_CHAT: Copy = {
-    en: 'I could not send this order to the chat. Go back to the chat and ask me about it.',
-    fr: "Je n'ai pas pu envoyer cette commande dans la discussion. Retournez-y et demandez-la-moi.",
-    pt: 'Não consegui enviar esta encomenda para a conversa. Volte à conversa e pergunte-me por ela.',
-    es: 'No he podido enviar este pedido al chat. Vuelve al chat y pregúntame por él.',
-    ar: 'تعذّر إرسال هذا الطلب إلى المحادثة. عُد إلى المحادثة واسألني عنه.',
+    en: "Sorry, I couldn't send this order to the chat. Go back to the chat and ask me about it.",
+    fr: "Désolé, je n'ai pas pu envoyer cette commande dans la discussion. Retournez-y et demandez-la-moi.",
+    pt: 'Desculpe, não consegui enviar esta encomenda para a conversa. Volte à conversa e pergunte-me por ela.',
+    es: 'Perdona, no he podido enviar este pedido al chat. Vuelve al chat y pregúntame por él.',
+    ar: 'عذرًا، تعذّر إرسال هذا الطلب إلى المحادثة. عُد إلى المحادثة واسألني عنه.',
 };
 
 const ORDER_COPY = Object.freeze({
