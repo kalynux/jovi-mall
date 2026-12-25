@@ -1,3 +1,4 @@
+import { onboardingPhoneStatus } from '../../../core/accounts/onboarding-phone';
 import mongoose from 'mongoose';
 import { DeliveryAgencyRepository } from '../delivery-agency.repository';
 import { accountActivationService } from '../../users/services/account-activation.service';
@@ -248,7 +249,8 @@ export class AgencyProfileService {
         if (!updated) throw createAppError(ERROR_CODES.DELIVERY_AGENCY_NOT_FOUND, 404);
 
         const newStep = await this.recalculateOnboardingStep(updated);
-        if (newStep !== updated.onboarding_step) {
+        // An unconfirmed number holds the step where it is, as it does on the step routes.
+        if (newStep !== updated.onboarding_step && !onboardingPhoneStatus(updated).required) {
             await this.agencyRepo.updateOnboardingStep(agencyId, newStep);
             updated.onboarding_step = newStep;
         }
@@ -729,6 +731,7 @@ export class AgencyProfileService {
             isComplete: step === AgencyOnboardingStep.COMPLETED,
             missingFields: missing,
             stepLabel: stepLabels[step] ?? `Step ${step}`,
+            phoneVerification: onboardingPhoneStatus(agency),
         };
     }
 

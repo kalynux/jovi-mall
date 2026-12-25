@@ -1,3 +1,4 @@
+import { OnboardingPhoneStatus } from '../../../core/accounts/onboarding-phone';
 import { effectiveTrustScore } from '../domain/services/agent-trust-override';
 import {
     IDeliveryAgent,
@@ -108,6 +109,8 @@ export interface AgentCompletionStatusDto {
     isComplete: boolean;
     missingFields: string[];
     stepLabel: string;
+    /** `required`: ask for the WhatsApp code before any other step. */
+    phoneVerification: OnboardingPhoneStatus;
 }
 
 /** Compact shape for agency roster lists. */

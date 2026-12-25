@@ -1,3 +1,4 @@
+import { OnboardingPhoneStatus, onboardingPhoneStatus } from '../../../core/accounts/onboarding-phone';
 import mongoose from 'mongoose';
 import { IVendor, IVendorBusinessAddress, IVendorOperatingHours, IVendorKycDetails, IVendorSocialLinks, IVendorPolicies } from '../../vendors/vendor.model';
 import { withGeoAddress } from '../../../core/types/geo-address.types';
@@ -85,6 +86,8 @@ export interface VendorCompletionStatusDto {
   isComplete: boolean;
   missingFields: string[];
   stepLabel: string;
+  /** `required`: ask for the WhatsApp code before any other step. */
+  phoneVerification: OnboardingPhoneStatus;
 }
 
 export interface VendorOnboardingStatusDto {
@@ -101,6 +104,8 @@ export interface VendorOnboardingStatusDto {
     required: boolean;
   }>;
   warnings: string[];
+  /** `required`: ask for the WhatsApp code before any other step. */
+  phoneVerification: OnboardingPhoneStatus;
 }
 
 // ─── Mapper ───────────────────────────────────────────────────────────────────
@@ -265,6 +270,7 @@ export class VendorProfileMapper {
       missingFields,
       steps: stepDefs.map((s) => ({ ...s, status: stepStatus(s.step) })),
       warnings,
+      phoneVerification: onboardingPhoneStatus(vendor),
     };
   }
 

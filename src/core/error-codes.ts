@@ -996,6 +996,9 @@ export const ERROR_CODES = Object.freeze({
     // AUTHENTICATION template is not approved on the WABA — which is the current
     // state of this deployment, measured 2026-09-14.
     PHONE_VERIFICATION_DELIVERY_FAILED: 'PHONE_VERIFICATION_DELIVERY_FAILED',
+    // An onboarding step (or a provider's listing submission) before the WhatsApp number is
+    // confirmed. The remedy is POST /api/me/phone/verify/request, then /confirm.
+    ONBOARDING_PHONE_UNVERIFIED: 'ONBOARDING_PHONE_UNVERIFIED',
 
     // ── MAIL ──────────────────────────────────────────────────────────────────
     MAIL_TEMPLATE_NOT_FOUND: 'MAIL_TEMPLATE_NOT_FOUND',

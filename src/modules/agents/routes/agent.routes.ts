@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireOnboardingPhone } from '../../../api/middlewares/onboarding-phone.middleware';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { AgentSelfController } from '../controllers/agent-self.controller';
 
@@ -41,7 +42,7 @@ router.get('/profile/completion-status', AgentSelfController.getCompletionStatus
  *   Step 1: { vehicle_info: { vehicle_type, color, plate_number?, photo_file_id? } }
  *   Step 2: { skip?: boolean, avatar_url?, timezone? }
  */
-router.patch('/onboarding/step', AgentSelfController.completeOnboardingStep);
+router.patch('/onboarding/step', requireOnboardingPhone, AgentSelfController.completeOnboardingStep);
 
 // ─── Preferences & settings ──────────────────────────────────────────────────
 

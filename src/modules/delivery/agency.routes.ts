@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireOnboardingPhone } from '../../api/middlewares/onboarding-phone.middleware';
 import { requireAuth, requireRole } from '../../api/middlewares/auth.middleware';
 import { requirePermission } from '../../api/middlewares/team-permission.middleware';
 import { DeliveryAnalyticsController } from '../earnings/analytics/delivery-analytics.controller';
@@ -68,28 +69,28 @@ router.get('/onboarding/status', requirePermission.personal(), AgencyProfileCont
  * Step 1 (Required): coverage_areas (min 1), headquarters_addresses (min 1; first = primary)
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/logistics', requirePermission('magazin.edit'), AgencyProfileController.completeLogisticsSetup);
+router.put('/onboarding/logistics', requirePermission('magazin.edit'), requireOnboardingPhone, AgencyProfileController.completeLogisticsSetup);
 
 /**
  * PUT /api/agency/onboarding/payout
  * Step 2 (Required): payout_details
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/payout', requirePermission.ownerOnly(), AgencyProfileController.completePayoutSetup);
+router.put('/onboarding/payout', requirePermission.ownerOnly(), requireOnboardingPhone, AgencyProfileController.completePayoutSetup);
 
 /**
  * PUT /api/agency/onboarding/branding
  * Step 3 (Optional/Skippable): { skip?: boolean, logo_file_id?, timezone? }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/branding', requirePermission('magazin.edit'), AgencyProfileController.completeBrandingSetup);
+router.put('/onboarding/branding', requirePermission('magazin.edit'), requireOnboardingPhone, AgencyProfileController.completeBrandingSetup);
 
 /**
  * PUT /api/agency/onboarding/policies
  * Step 4 (Required): { policies: { pricing, returns, damage } }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/policies', requirePermission('magazin.edit'), AgencyProfileController.completePolicySetup);
+router.put('/onboarding/policies', requirePermission('magazin.edit'), requireOnboardingPhone, AgencyProfileController.completePolicySetup);
 
 /**
  * POST /api/agency/profile/policy-documents

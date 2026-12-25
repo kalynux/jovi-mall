@@ -558,6 +558,7 @@ export const DEFAULT_ERROR_MESSAGES: Partial<Record<ErrorCode, string>> = Object
     [ERROR_CODES.PHONE_VERIFICATION_TOO_MANY_ATTEMPTS]: 'Too many incorrect codes. Request a new one.',
     [ERROR_CODES.PHONE_VERIFICATION_RESEND_TOO_SOON]: 'A code was sent recently. Please wait before requesting another.',
     [ERROR_CODES.PHONE_VERIFICATION_DELIVERY_FAILED]: 'The verification code could not be delivered',
+    [ERROR_CODES.ONBOARDING_PHONE_UNVERIFIED]: 'Confirm your WhatsApp number to continue setting up your account',
 
     /**
      * These seven matter more than most registry entries, because every one of them is

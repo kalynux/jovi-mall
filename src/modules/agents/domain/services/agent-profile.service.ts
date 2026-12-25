@@ -1,3 +1,4 @@
+import { onboardingPhoneStatus } from '../../../../core/accounts/onboarding-phone';
 import { AgentRepository, agentRepository } from '../../repositories/agent.repository';
 import { createAppError } from '../../../../core/errors';
 import { ERROR_CODES } from '../../../../core/error-codes';
@@ -170,7 +171,8 @@ export class AgentProfileService {
     if (!updated) throw createAppError(ERROR_CODES.AGENT_NOT_FOUND, 404);
 
     const newStep = this.recalculateOnboardingStep(updated);
-    if (newStep !== updated.onboarding_step) {
+    // An unconfirmed number holds the step where it is, as it does on the step routes.
+    if (newStep !== updated.onboarding_step && !onboardingPhoneStatus(updated).required) {
       await this.agents.updateOnboardingStep(agentId, newStep);
       updated.onboarding_step = newStep;
     }
@@ -355,6 +357,7 @@ export class AgentProfileService {
       isComplete: step === AgentOnboardingStep.COMPLETED,
       missingFields: missing,
       stepLabel: stepLabels[step] ?? `Step ${step}`,
+      phoneVerification: onboardingPhoneStatus(agent),
     };
   }
 }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../api/middlewares/vendor-kind.middleware';
 import { requirePermission } from '../../api/middlewares/team-permission.middleware';
+import { requireOnboardingPhone } from '../../api/middlewares/onboarding-phone.middleware';
 import { VendorProfileController, uploadVendorPolicyDocuments } from './controller/vendor-profile.controller';
 import { VendorCalendarController } from './controller/vendor-calendar.controller';
 import { VendorOrderController } from './controller/vendor-order.controller';
@@ -239,28 +240,28 @@ router.get('/onboarding/status', BOTH, requirePermission.personal(), VendorProfi
  * Step 1 (Required): country, timezone, payout_details
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/basic-setup', SELLER, requirePermission.ownerOnly(), VendorProfileController.completeBasicSetup);
+router.put('/onboarding/basic-setup', SELLER, requirePermission.ownerOnly(), requireOnboardingPhone, VendorProfileController.completeBasicSetup);
 
 /**
  * PUT /api/vendor/onboarding/delivery-linking
  * Step 2 (Optional/Skippable): { skip?: boolean, default_delivery_agency_id? }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/delivery-linking', SELLER, requirePermission('delivery.manage'), VendorProfileController.completeDeliveryLinking);
+router.put('/onboarding/delivery-linking', SELLER, requirePermission('delivery.manage'), requireOnboardingPhone, VendorProfileController.completeDeliveryLinking);
 
 /**
  * PUT /api/vendor/onboarding/branding
  * Step 3 (Optional/Skippable): { skip?: boolean, branding?, business_addresses? }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/branding', SELLER, requirePermission('store.edit'), VendorProfileController.completeBrandingSetup);
+router.put('/onboarding/branding', SELLER, requirePermission('store.edit'), requireOnboardingPhone, VendorProfileController.completeBrandingSetup);
 
 /**
  * PUT /api/vendor/onboarding/policy-setup
  * Step 4 (Optional/Skippable): { skip?: boolean, return_policy?, cancellation_policy?, support_policy? }
  * Optional: { version } for optimistic concurrency
  */
-router.put('/onboarding/policy-setup', SELLER, requirePermission('store.edit'), VendorProfileController.completePolicySetup);
+router.put('/onboarding/policy-setup', SELLER, requirePermission('store.edit'), requireOnboardingPhone, VendorProfileController.completePolicySetup);
 
 /**
  * POST /api/vendor/profile/policy-documents

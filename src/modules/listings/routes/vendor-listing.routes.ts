@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireOnboardingPhone } from '../../../api/middlewares/onboarding-phone.middleware';
 import { requireAuth, requireRole } from '../../../api/middlewares/auth.middleware';
 import { requireVendorKind } from '../../../api/middlewares/vendor-kind.middleware';
 import { requirePermission } from '../../../api/middlewares/team-permission.middleware';
@@ -29,7 +30,7 @@ router.get('/', requirePermission('listings.manage'), VendorListingController.li
 router.post('/', requirePermission('listings.manage'), VendorListingController.create);
 router.get('/:id', requirePermission('listings.manage'), VendorListingController.get);
 router.patch('/:id', requirePermission('listings.manage'), VendorListingController.update);
-router.post('/:id/submit', requirePermission('listings.manage'), VendorListingController.submit);
+router.post('/:id/submit', requirePermission('listings.manage'), requireOnboardingPhone, VendorListingController.submit);
 router.post('/:id/withdraw', requirePermission('listings.manage'), VendorListingController.withdraw);
 router.delete('/:id/revision', requirePermission('listings.manage'), VendorListingController.discardRevision);
 router.post('/:id/archive', requirePermission('listings.manage'), VendorListingController.archive);

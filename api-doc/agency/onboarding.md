@@ -32,6 +32,14 @@ The onboarding is a **4-step process** entered after the user adds the "agency" 
 
 ---
 
+## Before step 1: the WhatsApp number
+
+The status response also carries `phoneVerification: { required, verified }`. When `required` is
+`true`, every step answers `422 ONBOARDING_PHONE_UNVERIFIED` until the number is confirmed with
+[`/api/me/phone/verify/*`](../me/phone-verification.md). It is always `false` until the server
+turns `ONBOARDING_PHONE_REQUIRED` on. Screen and app work:
+[FRONTEND-CHANGELOG-onboarding-whatsapp.md](FRONTEND-CHANGELOG-onboarding-whatsapp.md).
+
 ## 1. Check Onboarding Status
 
 Call this on every login to determine which onboarding screen to show.

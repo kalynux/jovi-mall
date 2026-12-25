@@ -1,3 +1,4 @@
+import { OnboardingPhoneStatus, onboardingPhoneStatus } from '../../../core/accounts/onboarding-phone';
 import mongoose from 'mongoose';
 import { IDeliveryAgency, IAgencyKycDetails, IAgencyPolicies } from '../delivery-agency.model';
 import {
@@ -90,6 +91,8 @@ export interface AgencyCompletionStatusDto {
     isComplete: boolean;
     missingFields: string[];
     stepLabel: string;
+    /** `required`: ask for the WhatsApp code before any other step. */
+    phoneVerification: OnboardingPhoneStatus;
 }
 
 // ─── Onboarding Status DTO ────────────────────────────────────────────────────
@@ -116,6 +119,8 @@ export interface AgencyOnboardingStatusDto {
     }>;
     /** Optional warnings (e.g., KYC not verified) */
     warnings: string[];
+    /** `required`: ask for the WhatsApp code before any other step. */
+    phoneVerification: OnboardingPhoneStatus;
 }
 
 // ─── Create Agency Response ───────────────────────────────────────────────────
@@ -336,6 +341,7 @@ export class AgencyProfileMapper {
                 { step: 4, label: STEP_LABELS[4], status: getStepStatus(4), required: true },
             ],
             warnings,
+            phoneVerification: onboardingPhoneStatus(agency),
         };
     }
 

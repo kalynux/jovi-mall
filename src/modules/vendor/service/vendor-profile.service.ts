@@ -1,3 +1,4 @@
+import { onboardingPhoneStatus } from '../../../core/accounts/onboarding-phone';
 import mongoose from 'mongoose';
 import { VendorRepository } from '../../vendors/vendor.repository';
 import { VendorProfileMapper, GetVendorProfileResponseDto, VendorCompletionStatusDto, VendorOnboardingStatusDto } from '../dto/vendor-profile.dto';
@@ -380,7 +381,8 @@ export class VendorProfileService {
 
     // Recalculate onboarding step from field presence
     const newStep = this.recalculateOnboardingStep(updated);
-    if (newStep !== updated.onboarding_step) {
+    // An unconfirmed number holds the step where it is, as it does on the step routes.
+    if (newStep !== updated.onboarding_step && !onboardingPhoneStatus(updated).required) {
       await this.vendorRepo.updateOnboardingStep(vendorId, newStep);
       updated.onboarding_step = newStep;
     }
@@ -763,6 +765,7 @@ export class VendorProfileService {
       isComplete: step === VendorOnboardingStep.COMPLETED,
       missingFields: missing,
       stepLabel: stepLabels[step] ?? `Step ${step}`,
+      phoneVerification: onboardingPhoneStatus(vendor),
     };
   }
 
