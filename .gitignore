@@ -21,3 +21,6 @@
 # Purging them needs a history rewrite (git filter-repo) and a force-push, which
 # is a separate, deliberate operation.
 storage/
+
+# Claude Code per-machine settings (enabled plugins, local permissions)
+.claude/settings.local.json
