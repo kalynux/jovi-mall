@@ -1,6 +1,7 @@
 import { createAppError } from '../../../core/errors';
 import { ERROR_CODES } from '../../../core/error-codes';
-import { Language, DEFAULT_LANGUAGE } from '../../../core/constants/languages';
+import { DEFAULT_LANGUAGE } from '../../../core/constants/languages';
+import { isSupportedLanguage } from '../../notifications/catalog/notification-i18n';
 import { contactChangeService, ContactChangeActor } from '../../users/services/contact-change.service';
 import { phoneVerificationService } from './phone-verification.service';
 import { readOtp } from './otp.store';
@@ -31,7 +32,16 @@ export interface VerificationState {
 }
 
 export class PhoneVerificationCoordinator {
-    async request(actor: ContactChangeActor): Promise<{ phoneMasked: string; expiresAt: Date; delivery: 'text' | 'template' }> {
+    /**
+     * `language` is the PERSON's (`personalLanguage(req)`), never the business's on a staff
+     * session. Unknown or unsupported falls back to the default: a language we cannot write in
+     * is no reason to withhold the code. Which languages the TEMPLATE exists in is a separate
+     * question, answered at the send by `templateLanguage`.
+     */
+    async request(
+        actor: ContactChangeActor,
+        language: string | null,
+    ): Promise<{ phoneMasked: string; expiresAt: Date; delivery: 'text' | 'template' }> {
         const target = await contactChangeService.resolveVerificationTarget(actor.userId);
 
         if (!target.phone) {
@@ -51,7 +61,7 @@ export class PhoneVerificationCoordinator {
             subject: platformSubject(actor.userId),
             phone: target.phone,
             intent: target.completePendingChange ? 'complete_change' : 'verify_current',
-            language: languageOf(actor),
+            language: isSupportedLanguage(language) ? language : DEFAULT_LANGUAGE,
         });
     }
 
@@ -83,17 +93,6 @@ export class PhoneVerificationCoordinator {
             expiresAt: live ? record!.expiresAt : null,
         };
     }
-}
-
-/**
- * ⚠ The actor carries no language today, so this is the platform default.
- *
- * Stated rather than silently defaulted: the role entity holds `preferred_language` and reading
- * it would mean a query on the request path for a single string. When the actor grows a
- * language — `requireAuth` already loads the role entity — take it from there and delete this.
- */
-function languageOf(_actor: ContactChangeActor): Language {
-    return DEFAULT_LANGUAGE;
 }
 
 function mask(phone: string): string {

@@ -23,6 +23,7 @@ import { referralAttributionService } from '../referrals/services/referral-attri
 import { referredCategoryOf } from '../referrals/domain/referral-rules';
 import { createAppError } from '../../core/errors';
 import { ERROR_CODES } from '../../core/error-codes';
+import { Language } from '../../core/constants/languages';
 import { getJwtRefreshSecret } from '../../config/secrets.config';
 import { isTokenPredatingPasswordChange } from '../../core/auth/password-epoch';
 import { isSessionCapReached, resolveAuthTime } from '../../core/auth/session-cap';
@@ -39,7 +40,7 @@ import { staffRoleEntityView } from '../team/domain/team-session';
 import { becomesShopper, decideLogin } from './domain/workspace-decision';
 import { transactionManager } from '../../core/database/transaction.manager';
 import { UserModel } from '../users/user.model';
-import { CustomerModel } from '../customers/customer.model';
+import { CustomerModel, ICustomerPreferences } from '../customers/customer.model';
 import { TeamMemberModel } from '../team/models/team-member.model';
 import { SignedInSession, workspaceService, workspaceView } from './services/workspace.service';
 
@@ -64,6 +65,19 @@ export type LoginResult =
   | { step: 'handoff'; handoff: { app: string; url: string | null } };
 
 const EMAIL_VERIFY_EXPIRE = 86400; // 24 hours
+
+/**
+ * The sign-up language as each new profile stores it: customers under `preferences`, the other
+ * three as `preferred_language`. Nothing at all when none was sent, so the model default applies.
+ */
+function businessLanguage(language?: Language): { preferred_language?: Language } {
+  return language ? { preferred_language: language } : {};
+}
+
+function customerLanguage(language?: Language): { preferences?: ICustomerPreferences } {
+  // Partial on purpose: the sub-schema fills in the other preferences.
+  return language ? { preferences: { language } as ICustomerPreferences } : {};
+}
 
 // Public base URL of this API, used to build links emailed to users (e.g. the
 // email-verification link). Defaults to localhost for local dev; set
@@ -340,7 +354,8 @@ export class AuthService {
       case 'customer':
         roleEntity = await this.customerRepo.create({
           user_id: user._id, name: input.name, email: input.email, phone: input.phone,
-          email_verified: false, phone_verified: false
+          email_verified: false, phone_verified: false,
+          ...customerLanguage(input.preferred_language),
         });
         break;
       case 'vendor': {
@@ -349,6 +364,7 @@ export class AuthService {
           user_id: user._id, display_name: input.name,
           email: input.email, phone: input.phone, email_verified: false, phone_verified: false,
           ...newVendorKindFields(kind, input.phone),
+          ...businessLanguage(input.preferred_language),
         });
         // The business name lives on the Store (source of truth) — provision it now.
         // A PROVIDER gets no Store (L-2): it is the store page that would publish their
@@ -361,7 +377,8 @@ export class AuthService {
       case 'agency':
         roleEntity = await this.agencyRepo.create({
           user_id: user._id, display_name: input.name,
-          email: input.email, phone: input.phone, email_verified: false, phone_verified: false, legit_verified: false
+          email: input.email, phone: input.phone, email_verified: false, phone_verified: false, legit_verified: false,
+          ...businessLanguage(input.preferred_language),
         });
         // The business name lives on the Magazin (source of truth) — provision it now.
         await this.magazinProvisioning.ensureMagazinForAgency(roleEntity._id.toString(), input.agency_name || input.name);
@@ -370,6 +387,7 @@ export class AuthService {
         roleEntity = await this.agentRepo.create({
           user_id: user._id, name: input.name, email: input.email, phone: input.phone,
           email_verified: false, phone_verified: false,
+          ...businessLanguage(input.preferred_language),
         });
         break;
       // No 'admin' case, deliberately — it falls through to `default` and is
@@ -712,6 +730,7 @@ export class AuthService {
         roleEntity = await this.customerRepo.create({
           user_id: user._id, name: input.name || '', email: user.login_email, phone: user.login_phone,
           email_verified: false, phone_verified: false,
+          ...customerLanguage(input.preferred_language),
         });
         break;
       case 'vendor': {
@@ -721,6 +740,7 @@ export class AuthService {
           email: user.login_email, phone: user.login_phone,
           email_verified: false, phone_verified: false,
           ...newVendorKindFields(kind, user.login_phone),
+          ...businessLanguage(input.preferred_language),
         });
         // The business name lives on the Store (source of truth) — provision it now.
         // Not for a provider: no Store (L-2), see `register`.
@@ -737,6 +757,7 @@ export class AuthService {
           user_id: user._id, display_name: input.name || undefined,
           email: user.login_email, phone: user.login_phone,
           email_verified: false, phone_verified: false, legit_verified: false,
+          ...businessLanguage(input.preferred_language),
         });
         // The business name lives on the Magazin (source of truth) — provision it now.
         await this.magazinProvisioning.ensureMagazinForAgency(
@@ -748,6 +769,7 @@ export class AuthService {
         roleEntity = await this.agentRepo.create({
           user_id: user._id, name: input.name || '', email: user.login_email, phone: user.login_phone,
           email_verified: false, phone_verified: false,
+          ...businessLanguage(input.preferred_language),
         });
         break;
       // No 'admin' case — see the note in register(). An existing user must never

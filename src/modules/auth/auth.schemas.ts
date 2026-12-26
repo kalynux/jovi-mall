@@ -14,6 +14,7 @@ import {
 // The documented single source of truth for password strength — shared with
 // `PATCH /api/me/password` so a reset cannot land on a weaker rule than a change.
 import { PasswordStrengthSchema } from '../users/user.validator';
+import { SUPPORTED_LANGUAGES } from '../../core/constants/languages';
 import { VENDOR_KINDS } from '../vendors/domain/vendor-kind';
 import { CALLING_APPS } from './domain/workspace-decision';
 
@@ -134,6 +135,16 @@ const TermsAcceptedSchema = z.boolean().optional();
  */
 const VendorKindSchema = z.enum(VENDOR_KINDS).optional();
 
+/**
+ * The language on screen when the account is created (owner decision 2026-12-26). It is written
+ * to the NEW role profile only, so the first WhatsApp code and every notification after it are
+ * in that language instead of the model's default, `en`.
+ *
+ * Never refuses a registration: a missing or unknown value is dropped and the profile keeps the
+ * default, so older clients are unaffected.
+ */
+const PreferredLanguageSchema = z.enum(SUPPORTED_LANGUAGES).optional().catch(undefined);
+
 function requireVendorKindOnlyForVendor(
   value: { role: string; vendorKind?: string },
   ctx: z.RefinementCtx,
@@ -176,6 +187,7 @@ export const RegisterSchema = z.object({
   agency_name: z.string().optional(), // For agencies
   vendorKind: VendorKindSchema,         // For vendors — see VendorKindSchema
   terms_accepted: TermsAcceptedSchema,
+  preferred_language: PreferredLanguageSchema,
   // Optional, and a bad one never refuses a registration: it is simply ignored.
   referral_code: z.string().trim().max(40).optional(),
 })
@@ -299,6 +311,7 @@ export const AddRoleSchema = z.object({
   agency_name: z.string().optional(),                            // agency
   vendorKind: VendorKindSchema,                                  // vendor
   terms_accepted: TermsAcceptedSchema,
+  preferred_language: PreferredLanguageSchema,
 }).superRefine((value, ctx) => {
   requireTermsForRole(value, ctx);
   requireVendorKindOnlyForVendor(value, ctx);

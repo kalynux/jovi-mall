@@ -326,6 +326,7 @@
         "test:account-activation": "ts-node scripts/test/test-account-activation.ts",
         "test:connection-counterparty": "ts-node scripts/test/test-connection-counterparty.ts",
         "test:role-provisioning": "ts-node scripts/test/test-role-provisioning.ts",
+        "test:signup-language": "ts-node scripts/test/test-signup-language.ts",
         "test:payout-verification": "ts-node scripts/test/test-payout-verification.ts"
     },
     "keywords": [],

@@ -49,6 +49,13 @@ import { WhatsAppPolicyValidator } from '../../src/modules/whatsapp/validation/p
 import * as redisFactory from '../../src/infra/redis/redis.factory';
 import { WhatsAppSendPayload } from '../../src/modules/whatsapp/types/whatsapp-message.types';
 import { SUPPORTED_LANGUAGES } from '../../src/core/constants/languages';
+import { Request } from 'express';
+// Types only: declares `req.auth`, which ts-node sees only through the import graph.
+import type {} from '../../src/api/middlewares/auth.middleware';
+import { PhoneVerificationCoordinator } from '../../src/modules/phone-verification/services/phone-verification.coordinator';
+import { phoneVerificationService } from '../../src/modules/phone-verification/services/phone-verification.service';
+import { contactChangeService } from '../../src/modules/users/services/contact-change.service';
+import { personalLanguage } from '../../src/modules/team/services/personal-actor';
 
 const originalConsole = { log: console.log.bind(console), error: console.error.bind(console) };
 
@@ -540,6 +547,120 @@ async function windowKeySection(): Promise<void> {
     }
 }
 
+/**
+ * ⭐ The code is written in the PERSON's language. Driven from a `req.auth` through the real
+ * lookup, coordinator and send service, down to the payload WhatsApp would receive; only the
+ * account read, Redis, the window and the sender are fakes.
+ */
+async function languageSection(): Promise<void> {
+    section('10. The language — the person\'s own, never the business\'s');
+
+    const USER_ID = '507f1f77bcf86cd799439011';
+    const MEMBER_ID = '507f1f77bcf86cd799439022';
+
+    const ownerReq = (role: string, roleEntity: unknown): Request => ({
+        auth: { user: { _id: USER_ID }, role, role_entity: roleEntity, team: { isOwner: true, memberId: null } },
+    } as unknown as Request);
+    // On a staff session `role_entity` is the BUSINESS — a French one here.
+    const staffReq = {
+        auth: {
+            user: { _id: USER_ID },
+            role: 'vendor',
+            role_entity: { preferred_language: 'fr' },
+            team: { isOwner: false, memberId: MEMBER_ID },
+        },
+    } as unknown as Request;
+    const staffLookups = (seat: unknown, profile: unknown) => ({
+        seatLanguage: async (id: string) => (id === MEMBER_ID ? seat : 'WRONG_ID'),
+        profileLanguage: async (id: string) => (id === USER_ID ? profile : 'WRONG_ID'),
+    });
+
+    const send = phoneVerificationService as unknown as { window: unknown; messaging: unknown };
+    const contact = contactChangeService as unknown as { resolveVerificationTarget: unknown };
+    const factory = redisFactory as unknown as { getRedisClient: unknown };
+    const original = {
+        window: send.window, messaging: send.messaging,
+        resolve: contact.resolveVerificationTarget, redis: factory.getRedisClient,
+    };
+
+    /** What the person receives: the free-form payload, or the template's Meta language code. */
+    async function received(language: string | null, withinWindow: boolean): Promise<string> {
+        const payloads: WhatsAppSendPayload[] = [];
+        send.window = { canSendFreeMessage: async () => withinWindow };
+        send.messaging = () => ({
+            send: async (payload: WhatsAppSendPayload) => {
+                payloads.push(payload);
+                return { success: true, messageId: 'wamid.test' };
+            },
+        });
+        const result = await new PhoneVerificationCoordinator()
+            .request({ userId: USER_ID, role: 'vendor', roleEntityId: null }, language);
+        if (payloads.length !== 1 || result.delivery !== (withinWindow ? 'text' : 'template')) {
+            return `UNEXPECTED ${result.delivery}`;
+        }
+        return withinWindow
+            ? JSON.stringify(payloads[0])
+            : (payloads[0].message as { language: string }).language;
+    }
+
+    const PHRASE = {
+        en: 'Your Wi-Mall verification code',
+        fr: 'Votre code de vérification Wi-Mall',
+        pt: 'O seu código de verificação',
+        es: 'Tu código de verificación',
+        ar: 'رمز التحقق الخاص بك',
+    };
+
+    try {
+        contact.resolveVerificationTarget = async () => ({ phone: '+237600001234', completePendingChange: false });
+        // Holds nothing, so the resend cooldown never applies between sends.
+        factory.getRedisClient = async () => ({ get: async () => null, set: async () => 'OK', del: async () => 0 });
+
+        const french = await personalLanguage(ownerReq('vendor', { preferred_language: 'fr' }));
+        assert('⭐ a French vendor gets the free-form code in French',
+            (await received(french, true)).includes(PHRASE.fr));
+        assert('⭐ …and the French template outside the window', await received(french, false) === 'fr');
+
+        assert('a customer\'s language is read from `preferences.language`',
+            await personalLanguage(ownerReq('customer', { preferences: { language: 'fr' } })) === 'fr');
+
+        for (const lang of ['es', 'pt', 'ar'] as const) {
+            assert(`[${lang}] free-form text goes out in the person's own language`,
+                (await received(lang, true)).includes(PHRASE[lang]));
+            assert(`⭐ [${lang}] the template falls back to English, which Meta approved`,
+                await received(lang, false) === 'en');
+        }
+
+        for (const bad of ['de', 'FR', '', null]) {
+            assert(`an unsupported or unknown language (${JSON.stringify(bad)}) falls back to English, text and template`,
+                (await received(bad, true)).includes(PHRASE.en) && await received(bad, false) === 'en');
+        }
+        assert('…and so does a profile storing an unsupported one',
+            await personalLanguage(ownerReq('vendor', { preferred_language: 'de' })) === 'en');
+
+        const unknown = await personalLanguage(staffReq, staffLookups(null, null));
+        assert('⛔ a team member of a FRENCH business whose own language is unknown gets English',
+            unknown === null
+            && (await received(unknown, true)).includes(PHRASE.en) && await received(unknown, false) === 'en');
+        assert('a team member\'s own seat language wins',
+            await personalLanguage(staffReq, staffLookups('es', 'pt')) === 'es');
+        assert('…else the language on a profile of their own',
+            await personalLanguage(staffReq, staffLookups(null, 'pt')) === 'pt');
+        assert('…and unsupported values count as unknown',
+            await personalLanguage(staffReq, staffLookups('de', 'xx')) === null);
+    } finally {
+        send.window = original.window;
+        send.messaging = original.messaging;
+        contact.resolveVerificationTarget = original.resolve;
+        factory.getRedisClient = original.redis;
+    }
+
+    const controller = readFileSync(
+        join(__dirname, '..', '..', 'src', 'modules/phone-verification/phone-verification.controller.ts'), 'utf8');
+    assert('⭐ the request route passes `personalLanguage(req)`',
+        /phoneVerificationCoordinator\.request\([\s\S]{0,300}await personalLanguage\(req\)/.test(controller));
+}
+
 function summary(): void {
     originalConsole.log(`\n${'═'.repeat(72)}`);
     originalConsole.log(`  ${passed} passed, ${failed} failed`);
@@ -547,7 +668,7 @@ function summary(): void {
     if (failed > 0) process.exit(1);
 }
 
-deliverySection().then(windowKeySection).then(summary).catch((err) => {
+deliverySection().then(windowKeySection).then(languageSection).then(summary).catch((err) => {
     originalConsole.error('test:phone-verification crashed:', err);
     process.exit(1);
 });

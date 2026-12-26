@@ -70,6 +70,23 @@ to ask in support when a code did not arrive.
 (see below) and both report `"template"` — deliberately, so a client cannot come to depend on a
 fallback that is meant to be retired. Which one carried the code is in the server log.
 
+#### The language of the message
+
+The code is written to the **person**, in their own preferred language. The client sends nothing:
+the server reads it from the account. Change it with the ordinary profile update.
+
+| Session | Language used |
+|---|---|
+| vendor · agency · agent | `preferred_language` on their profile |
+| customer | `preferences.language` on their profile |
+| team member | the language they chose for this seat (`PATCH /api/me/team-settings`), else the one on a profile of their own, else English. **Never the business's language** |
+
+A missing or unsupported value falls back to English (`en`). Supported: `en`, `fr`, `pt`, `es`, `ar`.
+
+⚠ **The two deliveries do not cover the same languages.** Free-form text (`delivery: "text"`) exists
+in all five. The approved template (`delivery: "template"`) exists in `en` and `fr` only, so a
+person who reads `pt`, `es` or `ar` gets the **English** template. The code still arrives.
+
 ### `POST /api/me/phone/verify/confirm`
 
 ```json

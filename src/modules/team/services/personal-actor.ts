@@ -1,6 +1,10 @@
 import { Request } from 'express';
 import { VendorModel } from '../../vendors/vendor.model';
 import { DeliveryAgencyModel } from '../../delivery/delivery-agency.model';
+import { Language } from '../../../core/constants/languages';
+import { isSupportedLanguage, resolveLanguage } from '../../notifications/catalog/notification-i18n';
+import { teamMemberRepository } from '../repositories/team-member.repository';
+import { personLanguage } from './team-people';
 
 /**
  * Who a `requirePermission.personal()` route acts on (TEAM-ACCOUNTS-PLAN § WP-4, the personal-route
@@ -35,4 +39,40 @@ export async function personalRoleEntityId(req: Request): Promise<string | null>
       ? await DeliveryAgencyModel.findOne({ user_id: userId }).select('_id').lean<{ _id: unknown }>()
       : null;
   return own?._id ? String(own._id) : null;
+}
+
+/** The two reads a staff session needs. Injectable so the rule is testable without a database. */
+export interface PersonalLanguageLookups {
+  /** `team_members.personal.language` — what the member chose for this seat; null when unset. */
+  seatLanguage(memberId: string): Promise<unknown>;
+  /** The language on a profile the person holds themselves; null when they hold none. */
+  profileLanguage(userId: string): Promise<unknown>;
+}
+
+const databaseLookups: PersonalLanguageLookups = {
+  seatLanguage: async (memberId) => (await teamMemberRepository.findById(memberId))?.personal?.language ?? null,
+  profileLanguage: personLanguage,
+};
+
+/**
+ * The language to write to the PERSON behind this session in, or `null` when theirs is not known.
+ *
+ *   - owner / customer / agent session → the profile `requireAuth` already loaded (no query);
+ *   - staff session                    → the language they chose for this seat, else the one on a
+ *                                        profile of their own, else `null`.
+ *
+ * ⛔ The business's language is never returned for a staff session. `role_entity` is the business
+ * there, and what its owner reads says nothing about what the member reads.
+ */
+export async function personalLanguage(
+  req: Request,
+  lookups: PersonalLanguageLookups = databaseLookups,
+): Promise<Language | null> {
+  const auth = req.auth!;
+  if (!isStaffSession(req)) return auth.role_entity ? resolveLanguage(auth.role_entity) : null;
+
+  const seat = await lookups.seatLanguage(auth.team!.memberId!);
+  if (isSupportedLanguage(seat)) return seat;
+  const own = await lookups.profileLanguage(auth.user._id.toString());
+  return isSupportedLanguage(own) ? own : null;
 }

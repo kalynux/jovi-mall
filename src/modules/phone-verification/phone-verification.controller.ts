@@ -6,7 +6,7 @@ import { phoneVerificationService } from './services/phone-verification.service'
 import { phoneVerificationCoordinator } from './services/phone-verification.coordinator';
 // A staff session's `role_entity` is the BUSINESS (TEAM-ACCOUNTS-PLAN WP-5); the person's own
 // profile is resolved instead, and is null when they hold none (WP-4 personal-route audit).
-import { personalRoleEntityId } from '../team/services/personal-actor';
+import { personalLanguage, personalRoleEntityId } from '../team/services/personal-actor';
 
 /**
  * WhatsApp phone verification — the HTTP surface.
@@ -40,11 +40,14 @@ export class PhoneVerificationController {
      * already on the account. The caller does not choose — see {@link ConfirmSchema}.
      */
     static request = asyncHandler(async (req: Request, res: Response) => {
-        const result = await phoneVerificationCoordinator.request({
-            userId: req.auth!.user._id.toString(),
-            role: req.auth!.role,
-            roleEntityId: await personalRoleEntityId(req),
-        });
+        const result = await phoneVerificationCoordinator.request(
+            {
+                userId: req.auth!.user._id.toString(),
+                role: req.auth!.role,
+                roleEntityId: await personalRoleEntityId(req),
+            },
+            await personalLanguage(req),
+        );
 
         sendSuccess(res, result, {
             message: `A verification code was sent to ${result.phoneMasked} on WhatsApp. It expires in a few minutes.`,
