@@ -32,7 +32,9 @@ export function toCheckoutScreen(view: CheckoutView, copy: FlowCopy): FlowRespon
         .map((line) => `• ${joinFitted(
             [line.variantLabel ? `${line.title} (${line.variantLabel})` : line.title,
                 `× ${line.quantity}`,
-                line.lineTotalText],
+                line.lineTotalText,
+                // REPEAT-PURCHASE-PRICE: the same label the Telegram page draws under the line.
+                line.priceSource === 'repeat' && copy.checkoutRepeatPrice],
             FLOW_CAPS.caption,
         )}`)
         .join('\n');

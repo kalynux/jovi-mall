@@ -384,6 +384,29 @@ function main(): void {
                 .every((k) => typeof c[k] === 'string' && c[k].trim().length > 0);
         }));
 
+    console.log('\n── REPEAT-PURCHASE-PRICE (2026-12-26): the returning-customer label on a basket line ──');
+
+    assert('the checkout line carries the cart\'s own priceSource, passed through', () =>
+        /priceSource: item\.priceSource,/.test(screenCode())
+        && /priceSource: CartPriceSource;/.test(screenCode()));
+
+    assert('co.html labels a "repeat" line with copy.checkoutRepeatPrice, and only that line', () =>
+        /line\.priceSource === "repeat" && copy\.checkoutRepeatPrice/.test(page())
+        && /esc\(copy\.checkoutRepeatPrice\)/.test(page()));
+
+    assert('the label resolves in all five languages (en + fr worded as the owner asked)', () =>
+        BOT_COPY_LANGUAGES.every((lang) => inAppCopy(lang).checkoutRepeatPrice.trim().length > 0)
+        && inAppCopy('en').checkoutRepeatPrice === 'Same price as last time'
+        && inAppCopy('fr').checkoutRepeatPrice === 'Même prix que la dernière fois');
+
+    assert('⛔ the label says WHAT, never HOW: no lock, minimum, floor, day count or "used" (all five)', () =>
+        BOT_COPY_LANGUAGES.every((lang) =>
+            !/lock|verrouill|minim|floor|plancher|\bused\b|utilisé|\d|jour|day|días|dias|piso|mínimo|chão/i
+                .test(__IN_APP_COPY.checkoutRepeatPrice[lang])));
+
+    assert('⛔ the page never reads a floor or minimum off a line (it has none to show)', () =>
+        !/line\.(floor|minPrice|minimum|bargain)/.test(page()));
+
     console.log('\n══ § 2 · Stream D\'s own assertions ══');
 
     console.log('\n── 5 · The write spends the handle, and spends it FIRST ──');

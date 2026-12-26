@@ -1302,6 +1302,7 @@ async function main(): Promise<void> {
         listingHeading: 'Browse', listingEmpty: 'Nothing here yet.', outOfStock: 'Out of stock',
         detailChoose: 'Choose', checkoutTotal: 'Total', checkoutAddress: 'Deliver to', checkoutDigitalDelivery: 'Sent to your account',
         checkoutNoAddress: 'No address.', checkoutPay: 'Pay now', checkoutWatchChat: 'Watch the chat.',
+        checkoutRepeatPrice: 'Same price as last time',
         expired: 'No longer available.', failed: 'Something went wrong.',
         flowOpenProduct: 'View product', flowBackToChat: 'Back to chat',
         flowPhoneLabel: 'Mobile money number', flowPhoneHint: 'Leave empty for your account number.',
@@ -1581,7 +1582,7 @@ async function main(): Promise<void> {
     section('12 · The checkout adapter — the four protections, and failure after the spend');
 
     const view = (over: Partial<CheckoutView> = {}): CheckoutView => ({
-        lines: [{ title: 'Kettle', variantLabel: 'Size: M', quantity: 2, lineTotalText: '25 000 FCFA', imageUrl: null }],
+        lines: [{ title: 'Kettle', variantLabel: 'Size: M', quantity: 2, lineTotalText: '25 000 FCFA', imageUrl: null, priceSource: 'listed' }],
         totalText: '25 000 FCFA',
         address: { text: 'Akwa, Douala' },
         payment: { phoneMasked: '+2376••••4417', dialCountry: 'CM' },
@@ -1600,6 +1601,22 @@ async function main(): Promise<void> {
         typeof reviewAnswer.data.lines === 'string'
         && String(reviewAnswer.data.lines).startsWith('• Kettle (Size: M)')
         && String(reviewAnswer.data.lines).includes('25 000 FCFA'));
+    {
+        // REPEAT-PURCHASE-PRICE (2026-12-26): the returning-customer label, on that line only.
+        const repeat = toCheckoutScreen(view({
+            lines: [
+                { title: 'Kettle', variantLabel: 'Size: M', quantity: 2, lineTotalText: '25 000 FCFA', imageUrl: null, priceSource: 'repeat' },
+                { title: 'Mug', variantLabel: null, quantity: 1, lineTotalText: '2 000 FCFA', imageUrl: null, priceSource: 'negotiated' },
+            ],
+        }), copy);
+        const [first, second] = String(repeat.data.lines).split('\n');
+        assert('a line at the repeat price carries copy.checkoutRepeatPrice; a listed or haggled line does not',
+            first.endsWith(`25 000 FCFA · ${copy.checkoutRepeatPrice}`)
+            && !second.includes(copy.checkoutRepeatPrice)
+            && !String(reviewAnswer.data.lines).includes(copy.checkoutRepeatPrice));
+        assert('⛔ the repeat label names no floor, minimum or lock',
+            !/floor|minimum|plancher|lock|verrouill/i.test(String(repeat.data.lines)));
+    }
     assert('a digital basket swaps the address label, as the page does',
         toCheckoutScreen(view({ address: { text: 'you@example.com', digital: true } }), copy)
             .data.addressLabel === copy.checkoutDigitalDelivery
@@ -1749,7 +1766,7 @@ async function main(): Promise<void> {
             storeName: 'Chez Awa', inStock: true, imageSourceUrl: null, image: null }],
     };
     const checkoutFixture = (over: Partial<CheckoutView> = {}): CheckoutView => ({
-        lines: [{ title: 'Kettle', variantLabel: null, quantity: 1, lineTotalText: '12 500 FCFA', imageUrl: null }],
+        lines: [{ title: 'Kettle', variantLabel: null, quantity: 1, lineTotalText: '12 500 FCFA', imageUrl: null, priceSource: 'listed' }],
         totalText: '12 500 FCFA', address: { text: 'Akwa, Douala' },
         payment: { phoneMasked: '+2376••••4417', dialCountry: 'CM' }, language: 'fr', ...over,
     });

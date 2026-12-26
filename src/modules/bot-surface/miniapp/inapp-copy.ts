@@ -399,6 +399,22 @@ const CHECKOUT_DELIVERY_CASH_NOW: Copy = {
     ar: 'المدفوع الآن',
 };
 
+/**
+ * Under a basket line that is at the returning customer's previous price (REPEAT-PURCHASE-PRICE,
+ * the cart's `priceSource: 'repeat'`). Drawn on the Telegram page and appended to the line on the
+ * WhatsApp form, so it is capped there as part of a 409-character caption (`FLOW_CAPS` below).
+ *
+ * ⚠ **It says WHAT, never HOW** — no lock, no minimum, no floor, no day count, no "used" price.
+ * The customer needs to know they got their price again, nothing about how it is kept.
+ */
+const CHECKOUT_REPEAT_PRICE: Copy = {
+    en: 'Same price as last time',
+    fr: 'Même prix que la dernière fois',
+    pt: 'O mesmo preço da última vez',
+    es: 'El mismo precio que la última vez',
+    ar: 'نفس سعر المرة الماضية',
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  Orders and stores — screens are a later milestone, contract frozen here
 // ─────────────────────────────────────────────────────────────────────────────
@@ -562,6 +578,7 @@ const PAGE = Object.freeze({
     checkoutDeliveryCashNow: CHECKOUT_DELIVERY_CASH_NOW,
     checkoutPartial: CHECKOUT_PARTIAL,
     checkoutPartialAmount: CHECKOUT_PARTIAL_AMOUNT,
+    checkoutRepeatPrice: CHECKOUT_REPEAT_PRICE,
 
     ordersHeading: ORDERS_HEADING,
     storesHeading: STORES_HEADING,
@@ -622,6 +639,8 @@ const FLOW_CAPS: Partial<Record<InAppCopyKey, number>> = Object.freeze({
     paymentCodeLabel: 20,
     // 409 less room for the longest `{ussd}` we would ever substitute.
     paymentCodeHint: 380,
+    // Appended to a basket line inside one 409 caption; kept short so the line keeps its room.
+    checkoutRepeatPrice: 60,
 });
 
 export function assertInAppCopyComplete(): void {

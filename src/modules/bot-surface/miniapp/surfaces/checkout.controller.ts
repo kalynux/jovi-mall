@@ -4,7 +4,7 @@ import { asyncHandler } from '../../../../api/middlewares/async-handler';
 import { sendSuccess } from '../../../../core/responses';
 import { AppError, createAppError } from '../../../../core/errors';
 import { ERROR_CODES } from '../../../../core/error-codes';
-import { CartService, CartResponse } from '../../../cart/services/cart.service';
+import { CartService, CartResponse, CartPriceSource } from '../../../cart/services/cart.service';
 import { CustomerModel, ICustomer, ICustomerSavedAddress } from '../../../customers/customer.model';
 import { OrderService } from '../../../orders/order.service';
 import { cartQuoteService, CartQuote } from '../../../orders/services/cart-quote.service';
@@ -157,6 +157,12 @@ export interface CheckoutLine {
     quantity: number;
     lineTotalText: string;
     imageUrl: string | null;
+    /**
+     * The cart's own `priceSource`, passed through. `repeat` → the screen labels the line
+     * `checkoutRepeatPrice` ("Same price as last time"). A label only: never a floor, a minimum
+     * or the earlier order, which the screen has no use for.
+     */
+    priceSource: CartPriceSource;
 }
 
 /**
@@ -1200,6 +1206,7 @@ async function toCheckoutLines(cart: CartResponse): Promise<CheckoutLine[]> {
         quantity: item.quantity,
         lineTotalText: formatBotPrice(item.price * item.quantity, item.currency),
         imageUrl: images.get(item.productId) ?? null,
+        priceSource: item.priceSource,
     }));
 }
 

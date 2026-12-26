@@ -51,6 +51,7 @@ import {
 } from '../../src/modules/cart/domain/ports/repeat-price.port';
 import { OrderService } from '../../src/modules/orders/order.service';
 import { orderLinePriceSourceOf } from '../../src/modules/orders/domain/order-line-price-source';
+import { toCustomerOrderDto } from '../../src/modules/orders/dto/customer-order.dto';
 import { AppError, createAppError } from '../../src/core/errors';
 import { ERROR_CODES } from '../../src/core/error-codes';
 
@@ -994,6 +995,33 @@ async function cartAndCheckoutSections(): Promise<void> {
         const src = stripComments(read(SRC, 'modules', 'orders', 'vendor-order.service.ts'));
         if (!src.includes('priceSource: orderLinePriceSourceOf(item)')) throw new Error('no priceSource on the vendor line');
         if (!src.includes('repeatOfOrderId:')) throw new Error('no repeatOfOrderId on the vendor line');
+    });
+
+    // 2026-12-26: the customer's own order history carries the label too.
+    await assert('the CUSTOMER order DTO labels each line through the same helper: repeat · negotiated · listed', () => {
+        const earlier = new Types.ObjectId();
+        const line = (over: Record<string, unknown>) => ({
+            _id: new Types.ObjectId(), product_id: new Types.ObjectId(), variant_id: new Types.ObjectId(),
+            sku: 'S', title: 'T', variant_title: 'V', price: 9_000, currency: 'XAF', quantity: 1,
+            floor_price_snapshot: 7_000, negotiated_unit_price: null, repeat_of_order_id: null, delivery: null, ...over,
+        });
+        const order = {
+            _id: new Types.ObjectId(), order_number: 'ORD-2', cart_id: null, vendor_id: new Types.ObjectId(),
+            order_type: 'digital', payment_method: 'online', payment_status: 'paid', fulfillment_status: 'processing',
+            currency: 'XAF',
+            items: [line({ repeat_of_order_id: earlier }), line({ negotiated_unit_price: 8_000 }), line({})],
+            price_breakdown: { base: 26_000, delivery: 0, tax: 0, discount: 0, total: 26_000 },
+            total_amount: 26_000, delivery_address: null, completion: null,
+            created_at: new Date('2026-12-20T10:00:00Z'), updated_at: new Date('2026-12-20T10:00:00Z'),
+        };
+        const dto = toCustomerOrderDto({
+            order, storeName: 'Shop', storeSlug: 'shop', storeVerified: false, imagesByKey: new Map(),
+        } as unknown as Parameters<typeof toCustomerOrderDto>[0]);
+        eq(dto.items.map((i) => i.priceSource).join(','), 'repeat,negotiated,listed', 'priceSource per line');
+        // ⛔ Leak check: no floor, no minimum, no id of the earlier order, no internal marker field.
+        const body = JSON.stringify(dto.items);
+        if (body.includes(earlier.toString())) throw new Error('the earlier order id reached the customer DTO');
+        if (/7000|floor|minimum|repeat_of|repeatOf|negotiated_unit/i.test(body)) throw new Error(`a floor or internal marker leaked: ${body}`);
     });
 
     await assert('⛔ the cart reaches negotiation ONLY through the port (the deal-basket require cycle)', () => {

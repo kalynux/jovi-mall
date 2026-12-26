@@ -53,6 +53,7 @@ import { amountPaidOnlineOf } from '../domain/partial-payment';
 import type { DeliveryPayer, DeliveryPayerReason } from '../../vendors/domain/delivery-terms';
 import { customerRefundPosition, DeliveryFeeRefundStatus } from '../../delivery-fee-proposals/domain/customer-fee-change.rules';
 import type { CustomerRefundBlock } from '../../payments/dto/customer-refund.dto';
+import { OrderLinePriceSource, orderLinePriceSourceOf } from '../domain/order-line-price-source';
 
 export interface CustomerOrderItemDto {
     id: string;
@@ -66,6 +67,16 @@ export interface CustomerOrderItemDto {
     currency: string;
     /** Live-resolved thumbnail. `null` when the product has no usable image. */
     image: FileDetail | null;
+    /**
+     * Where this line's price came from (REPEAT-PURCHASE-PRICE-PLAN): `repeat` is the customer's
+     * own previous price ("Same price as last time"), `negotiated` a price they haggled, `listed`
+     * everything else. Derived through the same `orderLinePriceSourceOf` the vendor view uses.
+     *
+     * ⚠ **A label, never a figure.** It carries no floor, no minimum and no id of the earlier
+     * order: the order item stores only that internal id (no number), so naming the order would
+     * cost a query per order. There is deliberately no `repeatOf` here.
+     */
+    priceSource: OrderLinePriceSource;
     /** Per-line delivery state — an order can be split across several parcels. */
     delivery: {
         status: string | null;
@@ -383,6 +394,7 @@ export function toCustomerOrderDto(input: CustomerOrderDtoInput): CustomerOrderD
                 // `[0]` is the thumbnail by convention — resolveProductImages returns the
                 // gallery thumbnail-first.
                 image: gallery[0] ?? null,
+                priceSource: orderLinePriceSourceOf(item),
                 delivery: item.delivery
                     ? {
                         status: item.delivery.status ?? null,

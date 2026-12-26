@@ -20,6 +20,8 @@ export interface FlowCopy {
     checkoutNoAddress: string;
     checkoutPay: string;
     checkoutWatchChat: string;
+    /** "Same price as last time" — appended to a basket line at the repeat price. ≤ 60. */
+    checkoutRepeatPrice: string;
     expired: string;
     failed: string;
     /** "View product". Footer label, ≤ 35. */

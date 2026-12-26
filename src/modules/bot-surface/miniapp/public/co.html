@@ -301,7 +301,8 @@
    *         variantLabel: string | null,
    *         quantity:     number,
    *         lineTotalText:string,          // FORMATTED — the page does no money maths
-   *         imageUrl:     string | null
+   *         imageUrl:     string | null,
+   *         priceSource:  "listed" | "negotiated" | "repeat"  // "repeat" → copy.checkoutRepeatPrice
    *       }],
    *       totalText: string,               // the one figure the customer is agreeing to pay
    *       address:   { text: string, digital?: true } | null,  // ⚠ MASKED. null → no-address
@@ -339,6 +340,10 @@
         + '<div class="row__main">'
         + '<div class="row__title">' + esc(line.title) + "</div>"
         + '<div class="row__sub">' + esc([line.variantLabel, "× " + line.quantity].filter(Boolean).join(" · ")) + "</div>"
+        /* REPEAT-PURCHASE-PRICE: the returning customer's previous price, labelled — never explained. */
+        + (line.priceSource === "repeat" && copy.checkoutRepeatPrice
+          ? '<div class="row__sub">' + esc(copy.checkoutRepeatPrice) + "</div>"
+          : "")
         + "</div>"
         + '<div class="row__end money">' + esc(line.lineTotalText) + "</div>";
       el.lines.appendChild(row);
@@ -732,6 +737,7 @@
     checkoutHeading: "Checkout",
     checkoutPartial: "Pay part now, the rest in cash at delivery",
     checkoutPartialAmount: "How much now? From {{minimum}} to {{maximum}}",
+    checkoutRepeatPrice: "Same price as last time",
     checkoutTotal: "Total",
     checkoutAddress: "Deliver to",
     checkoutNoAddress: "You have no saved delivery address yet. Add one on our website, then come back to the chat and I will reopen checkout.",
