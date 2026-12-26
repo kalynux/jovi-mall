@@ -165,18 +165,39 @@ section('5 · the update_workflow operations');
     const lc = live.nodes.find((n) => n.name === 'cart_add_item').parameters;
     return Object.keys(Object.assign({}, lc, cart.parameters)).every((k) => k === 'jsonBody' || JSON.stringify(lc[k]) === JSON.stringify(cart.parameters[k]));
   })());
-  check('orders_get_order is NOT in the applied set (it goes to the owner first)', !core.some((o) => o.nodeName === 'orders_get_order'));
+  // orders_get_order: held back on 2026-12-25, approved by the owner on 2026-12-26, applied as draft 3.
+  const orders = core.filter((o) => o.nodeName === 'orders_get_order');
+  const generatedOps = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'generated', 'wi-mall-core-tools.ops.json'), 'utf8')).flat();
+  check('orders_get_order: applied once, exactly as generated', orders.length === 1
+    && JSON.stringify(orders[0]) === JSON.stringify(generatedOps.find((o) => o.nodeName === 'orders_get_order')));
+  check('orders_get_order: only toolDescription differs from live, and it gains the unitPrice rule', (() => {
+    const lp = liveOrders.parameters;
+    const gp = orders[0] && orders[0].parameters;
+    if (!gp) { return false; }
+    const changed = Object.keys(Object.assign({}, lp, gp)).filter((k) => JSON.stringify(lp[k]) !== JSON.stringify(gp[k]));
+    return changed.length === 1 && changed[0] === 'toolDescription'
+      && gp.toolDescription.startsWith(lp.toolDescription)
+      && gp.toolDescription.includes('What an item cost is items[].unitPrice (for ONE)')
+      && gp.toolDescription.includes('Never quote total or a line as the price of an item.');
+  })());
+  check('draft 3 carries the orders_get_order op alone', (() => {
+    const d3 = JSON.parse(read('core.draft3.ops.json'));
+    return d3.length === 1 && JSON.stringify(d3[0]) === JSON.stringify(orders[0]);
+  })());
+  check('every generated op is in the applied set (nothing held back any more)', generatedOps.every((g) => core.some((o) => JSON.stringify(o) === JSON.stringify(g))));
   const on = core.filter((o) => o.nodeName === 'open_negotiation');
   check('open_negotiation: variantId, quantity, customerOffer get defaults; productId untouched', on.length === 3
     && on.some((o) => o.path.endsWith('/variantId') && /'string', ''\) \}\}$/.test(o.value))
     && on.some((o) => o.path.endsWith('/quantity') && /'number', 1\) \}\}$/.test(o.value))
     && on.some((o) => o.path.endsWith('/customerOffer') && /'number', 0\) \}\}$/.test(o.value)));
   check('bargain: one op, decide send jsCode = bargain.decide-send.js', bargain.length === 1 && bargain[0].nodeName === 'decide send' && bargain[0].path === '/jsCode' && bargain[0].value === read('bargain.decide-send.js'));
-  check('the generated nodes file agrees with the applied cart_add_item and catalog_repeat_price', (() => {
+  check('the generated nodes file agrees with the applied cart_add_item, orders_get_order and catalog_repeat_price', (() => {
     const gen = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'generated', 'wi-mall-core-tools.nodes.json'), 'utf8'));
     const g1 = gen.find((n) => n.name === 'cart_add_item');
     const g2 = gen.find((n) => n.name === 'catalog_repeat_price');
-    return g1 && g2 && JSON.stringify(g1.parameters) === JSON.stringify(cart.parameters) && JSON.stringify(g2.parameters) === JSON.stringify(p);
+    const g3 = gen.find((n) => n.name === 'orders_get_order');
+    return g1 && g2 && g3 && JSON.stringify(g1.parameters) === JSON.stringify(cart.parameters) && JSON.stringify(g2.parameters) === JSON.stringify(p)
+      && JSON.stringify(g3.parameters) === JSON.stringify(orders[0].parameters);
   })());
 }
 

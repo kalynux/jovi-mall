@@ -196,13 +196,17 @@ fs.writeFileSync(here('bargain.decide-send.js'), ds);
 // 3 · The update_workflow operations, exactly as applied to the DRAFTS
 // ─────────────────────────────────────────────────────────────────────────────
 const generated = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'generated', 'wi-mall-core-tools.ops.json'), 'utf8')).flat();
-// ⚠ Only these generated ops. The generator also lists `updateNodeParameters orders_get_order` (ticket
-// 03's D-10 description); per ticket 05 that one goes to the owner first and is NOT in this set.
+// ⚠ Only these generated ops, and every one of them is applied exactly as generated.
+// `updateNodeParameters orders_get_order` (ticket 03's D-10 description: what an item cost is
+// items[].unitPrice) was held back for the owner on 2026-12-25 and approved on 2026-12-26; it went
+// into its own draft (3 of 3), on top of the system-message draft. See README § Versions.
 const APPLY = (o) => (o.type === 'updateNodeParameters' && o.nodeName === 'cart_add_item')
+  || (o.type === 'updateNodeParameters' && o.nodeName === 'orders_get_order')
   || (o.type === 'addNode' && o.node && o.node.name === 'catalog_repeat_price')
   || (o.type === 'addConnection' && o.source === 'catalog_repeat_price');
 const fromGenerator = generated.filter(APPLY);
-if (fromGenerator.length !== 3) throw new Error('expected 3 generated ops for cart_add_item + catalog_repeat_price, got ' + fromGenerator.length);
+if (fromGenerator.length !== 4) throw new Error('expected 4 generated ops (cart_add_item, orders_get_order, catalog_repeat_price node + connection), got ' + fromGenerator.length);
+if (fromGenerator.length !== generated.length) throw new Error('the generator lists an op this record does not apply: ' + generated.filter((o) => !APPLY(o)).map((o) => o.type + ' ' + (o.nodeName || o.source || (o.node && o.node.name))).join(', '));
 
 const live = JSON.parse(fs.readFileSync(here('live/core-nodes.json'), 'utf8'));
 const openNeg = live.nodes.find((n) => n.name === 'open_negotiation');
@@ -224,6 +228,8 @@ const coreOps = [
   { type: 'setNodeParameter', nodeName: 'open_negotiation', path: '/workflowInputs/value/customerOffer', value: withDefault(value.customerOffer, '0') },
 ];
 fs.writeFileSync(here('core.ops.json'), JSON.stringify(coreOps, null, 2) + '\n');
+// Draft 3 of 3 carries this one op alone; core.ops.json above is the whole set, drafts 1–3 together.
+fs.writeFileSync(here('core.draft3.ops.json'), JSON.stringify(coreOps.filter((o) => o.nodeName === 'orders_get_order'), null, 2) + '\n');
 
 const bargainOps = [
   { type: 'setNodeParameter', nodeName: 'decide send', path: '/jsCode', value: ds },
