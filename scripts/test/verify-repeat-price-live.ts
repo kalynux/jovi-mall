@@ -55,6 +55,7 @@ import { OrderService } from '../../src/modules/orders/order.service';
 import { initializeNegotiationDomain } from '../../src/modules/negotiation/negotiation.bootstrap';
 import { MONGO_REPEAT_PRICE } from '../../src/modules/negotiation/services/repeat-price.service';
 import { getRepeatPriceSource } from '../../src/modules/cart/domain/ports/repeat-price.port';
+import { PricingPlanModel } from '../../src/modules/billing/models/pricing-plan.model';
 import { generateSystemPassword } from '../../src/core/auth/system-password';
 import { IGeoAddress, GeoAddressInput } from '../../src/core/types/geo-address.types';
 
@@ -209,6 +210,14 @@ async function main(): Promise<void> {
   for (const model of Object.values(mongoose.models)) {
     await model.createCollection().catch(() => undefined);
     await model.init().catch(() => undefined);
+  }
+  // Checkout prices every vendor order against a pricing plan, and CI seeds the plans into the
+  // database this suite moved away from (DB_NAME). Copy them across, as verify:partial-payment does;
+  // without them the first checkout throws BILLING_PLAN_NOT_FOUND (CI run 51907094304, 2026-12-26).
+  if (DB_NAME) {
+    const seeded = mongoose.connection.useDb(new URL(MONGO_URI).pathname.slice(1));
+    const plans = await seeded.collection(PricingPlanModel.collection.name).find().toArray();
+    for (const plan of plans) await PricingPlanModel.collection.replaceOne({ _id: plan._id }, plan, { upsert: true });
   }
   const realNow = MONGO_REPEAT_PRICE.now;
 
